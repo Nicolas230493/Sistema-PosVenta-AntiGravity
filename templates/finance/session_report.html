@@ -3,60 +3,60 @@
 {% block page_title %}Reporte de Cierre — Caja #{{ session.id }}{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+<div class="page-head">
     <div>
-        <h4 class="fw-bold mb-0">Caja #{{ session.id }} — {{ session.user.username|default:"N/A" }}</h4>
-        <div class="small opacity-75">
-            {{ session.start_date|date:"d/m/Y H:i" }} → {% if session.end_date %}{{ session.end_date|date:"d/m/Y H:i" }}{% else %}<span class="badge bg-success">ABIERTA</span>{% endif %}
-        </div>
+        <h2>Caja #{{ session.id }} — {{ session.user.username|default:"N/A" }}</h2>
+        <p class="num">
+            {{ session.start_date|date:"d/m/Y H:i" }} → {% if session.end_date %}{{ session.end_date|date:"d/m/Y H:i" }}{% else %}<span class="chip is-ok">Abierta</span>{% endif %}
+        </p>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
         {% if not session.is_open %}
-        <a href="{% url 'finance:whatsapp_report' pk=session.pk %}" target="_blank" class="btn btn-outline-success rounded-pill btn-sm"><i class="bi bi-whatsapp me-1"></i>Enviar al administrador</a>
+        <a href="{% url 'finance:whatsapp_report' pk=session.pk %}" target="_blank" class="btn btn-outline-success"><i class="bi bi-whatsapp me-1"></i>Enviar al administrador</a>
         {% endif %}
         {% if not blind %}
-        <a href="{% url 'finance:export_cash_report' pk=session.pk %}" target="_blank" class="btn btn-outline-secondary rounded-pill btn-sm"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+        <a href="{% url 'finance:export_cash_report' pk=session.pk %}" target="_blank" class="btn btn-outline-secondary"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
         {% endif %}
     </div>
 </div>
 
 {% if session.is_open %}
-<div class="alert alert-info border-0">La caja sigue abierta: los valores son parciales y la diferencia se calcula al cerrar.{% if blind %} <strong>Arqueo ciego:</strong> el esperado y los cobros del turno se muestran recién al cerrar.{% endif %}</div>
+<div class="alert alert-info">La caja sigue abierta: los valores son parciales y la diferencia se calcula al cerrar.{% if blind %} <strong>Arqueo ciego:</strong> el esperado y los cobros del turno se muestran recién al cerrar.{% endif %}</div>
 {% else %}
-<div class="card border-0 shadow-sm rounded-4 mb-4 {% if session.difference is None %}{% elif session.difference == 0 %}bg-success-subtle{% elif session.difference > 0 %}bg-info-subtle{% else %}bg-danger-subtle{% endif %}">
-    <div class="card-body p-4 text-center">
-        <div class="small fw-bold text-uppercase opacity-75">Resultado del arqueo ciego</div>
-        <div class="display-6 fw-bold">{{ difference_label }}</div>
-    </div>
+<div class="kpi is-hero mb-3 text-center {% if session.difference is None %}{% elif session.difference == 0 %}is-ok{% elif session.difference > 0 %}is-accent{% else %}is-danger{% endif %}">
+    <div class="kpi-label justify-content-center">Resultado del arqueo ciego</div>
+    <div class="kpi-value num fs-2">{{ difference_label }}</div>
 </div>
 {% endif %}
 
-<div class="row g-4 mb-4">
+<div class="row g-3 mb-3">
     <div class="col-md-6">
-        <div class="card border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4">
-                <h6 class="fw-bold mb-3">Efectivo</h6>
-                <div class="d-flex justify-content-between small mb-1"><span>Monto inicial</span><span>${{ session.initial_amount }}</span></div>
-                {% if not blind %}<div class="d-flex justify-content-between small mb-1"><span>Ingresos en efectivo</span><span>${{ session.total_sales_cash }}</span></div>{% endif %}
-                <div class="d-flex justify-content-between small mb-1"><span>Egresos</span><span>-${{ session.total_expenses }}</span></div>
-                <hr class="my-2">
-                {% if not blind %}<div class="d-flex justify-content-between"><span>Esperado</span><span class="fw-bold">${{ session.expected_cash|default:session.expected_final_amount }}</span></div>{% endif %}
-                <div class="d-flex justify-content-between"><span>Declarado</span><span class="fw-bold">{% if session.declared_cash is not None %}${{ session.declared_cash }}{% else %}—{% endif %}</span></div>
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-cash-stack"></i>Efectivo</h3>
+            </div>
+            <div class="panel-body">
+                <div class="kv"><span>Monto inicial</span><span>${{ session.initial_amount }}</span></div>
+                {% if not blind %}<div class="kv"><span>Ingresos en efectivo</span><span>${{ session.total_sales_cash }}</span></div>{% endif %}
+                <div class="kv"><span>Egresos</span><span>-${{ session.total_expenses }}</span></div>
+                {% if not blind %}<div class="kv"><span>Esperado</span><span>${{ session.expected_cash|default:session.expected_final_amount }}</span></div>{% endif %}
+                <div class="kv"><span>Declarado</span><span>{% if session.declared_cash is not None %}${{ session.declared_cash }}{% else %}—{% endif %}</span></div>
             </div>
         </div>
     </div>
     <div class="col-md-6">
-        <div class="card border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4">
-                <h6 class="fw-bold mb-3">Cobros por medio de pago</h6>
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-credit-card"></i>Cobros por medio de pago</h3>
+            </div>
+            <div class="panel-body">
                 {% for row in payment_summary %}
-                <div class="d-flex justify-content-between small mb-1"><span>{{ row.payment_method__name|default:"Sin especificar" }}</span><span>${{ row.total }}</span></div>
+                <div class="kv"><span>{{ row.payment_method__name|default:"Sin especificar" }}</span><span>${{ row.total }}</span></div>
                 {% empty %}
-                <div class="small opacity-75">{% if blind %}Se muestran al cerrar la caja.{% else %}Sin cobros en este turno.{% endif %}</div>
+                <div class="small text-muted mb-2">{% if blind %}Se muestran al cerrar la caja.{% else %}Sin cobros en este turno.{% endif %}</div>
                 {% endfor %}
-                <hr class="my-2">
-                {% if not blind %}<div class="d-flex justify-content-between"><span>Digital esperado</span><span class="fw-bold">${{ session.expected_digital|default:session.total_sales_digital }}</span></div>{% endif %}
-                <div class="d-flex justify-content-between"><span>Digital declarado</span><span class="fw-bold">{% if session.declared_digital is not None %}${{ session.declared_digital }}{% else %}—{% endif %}</span></div>
+                {% if not blind %}<div class="kv"><span>Digital esperado</span><span>${{ session.expected_digital|default:session.total_sales_digital }}</span></div>{% endif %}
+                <div class="kv"><span>Digital declarado</span><span>{% if session.declared_digital is not None %}${{ session.declared_digital }}{% else %}—{% endif %}</span></div>
             </div>
         </div>
     </div>
@@ -64,30 +64,34 @@
 
 {% include 'finance/_forced_adjustments.html' %}
 
-<div class="row g-4">
+<div class="row g-3">
     <div class="col-md-6">
-        <div class="card border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4">
-                <h6 class="fw-bold mb-3">Egresos</h6>
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-box-arrow-up"></i>Egresos</h3>
+            </div>
+            <div class="panel-body">
                 {% for e in expenses %}
-                <div class="d-flex justify-content-between small mb-1"><span>{{ e.description }} <span class="opacity-50">({{ e.get_kind_display }})</span></span><span>-${{ e.amount }}</span></div>
+                <div class="kv"><span>{{ e.description }} <span class="text-muted small">({{ e.get_kind_display }})</span></span><span>-${{ e.amount }}</span></div>
                 {% empty %}
-                <div class="small opacity-75">Sin egresos.</div>
+                <div class="small text-muted">Sin egresos.</div>
                 {% endfor %}
             </div>
         </div>
     </div>
     <div class="col-md-6">
-        <div class="card border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4">
-                <h6 class="fw-bold mb-3">Mercadería vendida / auto-ajustada</h6>
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-basket"></i>Mercadería vendida / auto-ajustada</h3>
+            </div>
+            <div class="panel-body">
                 {% for row in stock_summary %}
-                <div class="d-flex justify-content-between small mb-1">
+                <div class="kv">
                     <span>{{ row.product }}</span>
-                    <span>{{ row.sold|floatformat:"-3" }} {{ row.unit }}{% if row.auto_adjusted %} <span class="badge bg-warning-subtle text-warning-emphasis">+{{ row.auto_adjusted|floatformat:"-3" }}</span>{% endif %}</span>
+                    <span>{{ row.sold|floatformat:"-3" }} {{ row.unit }}{% if row.auto_adjusted %} <span class="chip is-warn">+{{ row.auto_adjusted|floatformat:"-3" }}</span>{% endif %}</span>
                 </div>
                 {% empty %}
-                <div class="small opacity-75">Sin ventas.</div>
+                <div class="small text-muted">Sin ventas.</div>
                 {% endfor %}
             </div>
         </div>
@@ -95,6 +99,9 @@
 </div>
 
 {% if session.notes %}
-<div class="card border-0 shadow-sm rounded-4 mt-4"><div class="card-body p-4"><h6 class="fw-bold">Observaciones</h6><p class="mb-0">{{ session.notes }}</p></div></div>
+<div class="panel mt-3">
+    <div class="panel-head"><h3 class="section-title"><i class="bi bi-chat-left-text"></i>Observaciones</h3></div>
+    <div class="panel-body"><p class="mb-0">{{ session.notes }}</p></div>
+</div>
 {% endif %}
 {% endblock %}

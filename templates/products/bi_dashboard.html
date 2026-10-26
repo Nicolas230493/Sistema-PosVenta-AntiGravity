@@ -135,7 +135,7 @@
 <!-- Productos Muertos -->
 <div class="panel">
     <div class="panel-head">
-        <h3 class="section-title"><i class="bi bi-hourglass-split" style="color: var(--danger);"></i>Capital Inmovilizado (&gt;60 días sin rotación)</h3>
+        <h3 class="section-title"><i class="bi bi-hourglass-split text-danger-soft"></i>Capital Inmovilizado (&gt;60 días sin rotación)</h3>
         <div class="d-flex align-items-center gap-2">
             <span class="stock-chip stock-out num">Total Capital: ${{ total_dead_capital|floatformat:"2g" }}</span>
             <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" data-export-csv="#dead-table" data-filename="capital_inmovilizado.csv">
@@ -168,7 +168,7 @@
     </div>
     {% else %}
     <div class="empty-state">
-        <i class="bi bi-check2-circle" style="color: var(--ok);"></i>
+        <i class="bi bi-check2-circle text-ok"></i>
         Toda tu mercadería está rotando correctamente.
     </div>
     {% endif %}

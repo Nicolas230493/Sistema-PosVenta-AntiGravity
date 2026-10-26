@@ -180,7 +180,7 @@
                         </span>
                         <i class="bi bi-chevron-down small opacity-50 d-none d-lg-inline"></i>
                     </button>
-                    <div class="dropdown-menu dropdown-menu-end p-2" style="min-width: 240px;">
+                    <div class="dropdown-menu dropdown-menu-end p-2 menu-wide">
                         <div class="px-2 pt-1 pb-2 border-bottom mb-2">
                             <div class="fw-semibold text-truncate">{{ user.get_full_name|default:user.username }}</div>
                             <span class="role-badge {{ ui_role.css }}">{{ ui_role.label }}</span>
@@ -240,7 +240,7 @@
                         <input type="text" id="globalSearchInput" class="form-control border-0 shadow-none py-4" placeholder="Buscar productos, ventas, clientes..." autocomplete="off">
                         <span class="input-group-text bg-transparent border-0 small text-muted">ESC para cerrar</span>
                     </div>
-                    <div id="searchResults" class="p-2" style="max-height: 400px; overflow-y: auto;">
+                    <div id="searchResults" class="p-2 search-results">
                         <div class="p-4 text-center text-muted">Empieza a escribir para buscar...</div>
                     </div>
                 </div>

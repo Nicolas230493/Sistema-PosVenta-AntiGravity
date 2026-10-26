@@ -1,0 +1,99 @@
+IMPLEMENTACIÓN SPEC-UX-FULL-21 — Cobertura visual total (Propuesta C)
+Fecha: 26/10/2026
+Rama: ui-propuesta-c (un commit por lote)
+Tests nuevos: core/tests_ui21.py (las 43 pantallas cargan con el sistema de
+diseño + 4 regresiones de los bugs de abajo, verificadas en rojo y verde).
+
+======================================================================
+Cómo se verificó la regla 21.2 (sin cambiar funcionalidad)
+======================================================================
+- Script de invariancia que compara cada plantilla contra su versión
+  anterior en git: id, name, value, type, action, method, href, onclick,
+  data-*, {% block %}, {% url %}, {% csrf_token %}, {% for/if/include %},
+  variables mostradas, |unlocalize, cantidad de inputs/selects/botones/
+  columnas y el JavaScript inline. Todas OK salvo los cambios a propósito
+  que se listan abajo.
+- Suite completa en cada lote; capturas en Chrome headless (oscuro/claro,
+  1280 y 375 px) sobre una base de demo aparte: sin scroll horizontal de
+  página, sin errores de JS y ningún control < 48 px en las pantallas del
+  mostrador y de gestión revisadas.
+
+======================================================================
+Sistema común (static/css/theme-proposal-c.css)
+======================================================================
+- Botones, campos y selects de 48 px en todo el sistema.
+- Componentes: chip (neutro/acento/ok/aviso/peligro), icon-tile,
+  form-panel + form-actions, confirm-panel, kv (etiqueta/valor),
+  filter-bar, row-actions, meter, well, statement-subtotal.
+- Sin estilos sueltos: en las 44 plantillas y en las 8 de la spec 18 solo
+  quedan los anchos que dependen de los datos (barras de stock y margen).
+- Texto de acento legible en modo oscuro con cualquier color de
+  Configuración (la base local tiene el violeta #4318ff configurado).
+
+======================================================================
+Lotes
+======================================================================
+1. Inventario (13): recepción por escáner, entrada por escáner, ajuste,
+   kardex + historial de precios, historial de movimientos, asistente de
+   pedidos, producto (alta/edición/eliminar), categorías (lista/form/
+   eliminar), herramientas.
+2. Ventas (5): historial, devolución, anulación, pedidos con seña, caja
+   cerrada del POS.
+3. Clientes (5): listado, ficha con cuenta corriente, alta/edición, pago,
+   eliminar.
+4. Proveedores y compras (9): listado, cuenta corriente, remito, alta/
+   edición, eliminar, historial de compras, nueva compra, órdenes de
+   compra, ranking.
+5. Finanzas, usuarios y sistema (12): reporte de cierre, ajustes forzosos,
+   reportes fiscales, ganancia neta, usuarios (lista/form/contraseña/
+   eliminar), configuración, cuenta expirada, 404, 500.
+   (core/login.html solo extiende registration/login.html.)
++ Pasada final sobre las 8 pantallas de la spec 18: listado de productos
+  homologado (tenía tarjetas viejas) y estilos sueltos pasados a clases.
+
+======================================================================
+Bugs encontrados y corregidos
+======================================================================
+- Recepción por escáner: buscaba el error del servidor en .alert; desde la
+  spec 18 los mensajes son .app-toast y mostraba "No se pudo registrar la
+  recepción" sin el motivo.
+- Pago de cliente: max="44950,00" (localizado) → el navegador ignoraba el
+  máximo y aceptaba pagar más que la deuda.
+- Devolución: max="1,250" → mismo problema con la cantidad a devolver.
+- Ranking de proveedores: width: 35,2% no es CSS válido → la barra de
+  margen no se dibujaba.
+- Listado de productos: las barras de stock tenían el mismo problema
+  (stock_percentage decimal) y no se dibujaban.
+- Listado de productos: el filtro de categoría no estaba dentro de un
+  <form> (this.form era null) → el filtro nunca se aplicaba.
+- Listado de productos (spec 18): la cabecera fija usaba overflow: clip y
+  recortaba la columna de acciones entre 992 y ~1300 px; ahora la tabla
+  scrollea y la cabecera fija queda para pantallas de 1400 px o más.
+- Órdenes de compra: los modales estaban dentro de <tbody> (HTML inválido).
+- Formularios de producto/cliente/proveedor: los selects se dibujaban como
+  campos de texto (form-control); ahora form-select.
+- Celular: la barra lateral cerrada dejaba una franja de sombra a la
+  izquierda.
+
+======================================================================
+Cambios intencionales que el script de invariancia marca
+======================================================================
+- order_assistant: un {% if %} repetido en el mismo atributo, unificado.
+- stock_reception: el JS que lee el error (arreglo de arriba).
+- customer_payment / sale_return: max con |unlocalize.
+- product_list: se quitó {% cycle %} de colores al azar por categoría.
+- Textos de botones en tipo oración ("Eliminar categoría" en lugar de
+  "SÍ, ELIMINAR CATEGORÍA"); se respetó el texto que usan los tests
+  ("Ajustes Forzosos del turno").
+
+======================================================================
+Fuera de alcance / para revisar
+======================================================================
+- core/views.py: abrir_turno y cerrar_turno renderizan plantillas que no
+  existen, pero ninguna URL las usa (código muerto del sistema de turnos
+  viejo). No se tocaron.
+- sales/templates/sales/ticket_escpos.html es el ticket impreso, no una
+  pantalla: queda en blanco y negro.
+- La base local tiene color_primario #4318ff (violeta original). Para ver
+  la paleta cian de la Propuesta C: Configuración → Color primario
+  #0ea5e9.

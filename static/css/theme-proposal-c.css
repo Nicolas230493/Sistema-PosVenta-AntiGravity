@@ -522,7 +522,7 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 
 /* ---------- Cierre de caja por pasos ---------- */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin-bottom: 1.25rem; counter-reset: step; }
-.step-tab { display: flex; align-items: center; gap: .55rem; padding: .6rem .7rem; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: .82rem; font-weight: 600; text-align: left; }
+.step-tab { display: flex; align-items: center; gap: .55rem; min-height: var(--touch); padding: .6rem .7rem; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font-size: .82rem; font-weight: 600; text-align: left; }
 .step-tab .step-num { width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-size: .78rem; font-weight: 800; border: 2px solid var(--line); }
 .step-tab.is-current { border-color: var(--accent); color: var(--text-strong); }
 .step-tab.is-current .step-num { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); }
@@ -632,14 +632,38 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 /* Barra de proporción chica (márgenes, avance) */
 .meter { width: 64px; height: 6px; background: var(--surface-2); }
 
+/* Listado de productos: filtro de categoría, barra de stock y barra de selección */
+.filter-select .form-select { width: auto; min-width: 200px; }
+.stock-meter { height: 6px; background: var(--surface-2); }
+.selection-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1030; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .85rem var(--gutter); background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -12px 32px -16px rgba(0, 0, 0, .45); }
+.selection-bar.d-none { display: none !important; }
+@media (min-width: 992px) { .selection-bar { left: var(--sidebar-w); } .app-shell.is-collapsed ~ .selection-bar, .is-collapsed .selection-bar { left: 0; } }
+
+/* Piezas que antes eran estilos sueltos en las pantallas de la spec 18 */
+.well { background: var(--surface-2); border-radius: var(--radius-sm); padding: 1rem; }
+.btn-xl { min-height: 56px; }
+.panel.is-flat { box-shadow: none; }
+.menu-wide { min-width: 240px; }
+.search-results { max-height: 400px; overflow-y: auto; }
+.chart-box.is-300 { height: 300px; }
+.icon-square { width: var(--touch); padding-inline: 0; }
+.points-box { border-radius: var(--radius-sm); background: rgba(var(--warn-rgb), .1); border: 1px solid rgba(var(--warn-rgb), .3); }
+#mobile-cart-link { z-index: 1080; }
+#denom-coins { width: 84px; }
+summary { cursor: pointer; }
+
+.search-grow { flex: 1 1 260px; }
+
 /* Utilidades que Bootstrap 5.3 no trae */
 .min-w-0 { min-width: 0; }
 @media (min-width: 768px) { .d-md-inline-grid { display: inline-grid !important; } }
 
-/* Listados largos: la cabecera de la tabla queda fija bajo la barra superior.
-   overflow: clip mantiene las esquinas redondeadas sin crear un contenedor de scroll
-   (con overflow: hidden el sticky deja de funcionar). En pantallas chicas la tabla scrollea igual que antes. */
-@media (min-width: 992px) {
+/* Listados largos: la cabecera de la tabla queda fija bajo la barra superior en pantallas anchas.
+   overflow: clip mantiene las esquinas redondeadas sin crear un contenedor de scroll (con overflow:
+   hidden el sticky no funciona), pero recorta: por debajo de 1400 px la tabla scrollea en horizontal
+   para que ninguna columna (acciones) quede fuera de alcance. */
+.table-sticky-head.overflow-hidden { overflow-x: auto !important; }
+@media (min-width: 1400px) {
     .table-sticky-head.overflow-hidden { overflow: clip !important; }
     .table-sticky-head > .table > thead th { position: sticky; top: var(--topbar-h); z-index: 2; background: var(--surface); }
 }

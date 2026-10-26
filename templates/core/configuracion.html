@@ -1,49 +1,66 @@
 {% extends 'base.html' %}
+{% load widget_tweaks %}
 
 {% block page_title %}Configuración del Sistema{% endblock %}
 
 {% block content %}
-<div class="container-fluid p-0">
-    <div class="card border-0 shadow-sm rounded-4">
-        <div class="card-body p-4">
-            <form method="post" enctype="multipart/form-data">
-                {% csrf_token %}
-                <div class="mb-3">
-                    <label class="form-label">Nombre de la Empresa</label>
-                    {{ form.nombre_empresa }}
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Color Primario</label>
+<form method="post" enctype="multipart/form-data" class="form-panel">
+    {% csrf_token %}
+    <div class="panel mb-3">
+        <div class="panel-head">
+            <h3 class="section-title"><i class="bi bi-shop"></i>Negocio y apariencia</h3>
+        </div>
+        <div class="panel-body">
+            <div class="mb-3">
+                <label class="form-label">Nombre de la empresa</label>
+                {{ form.nombre_empresa }}
+            </div>
+            <div class="row g-3 mb-3">
+                <div class="col-sm-6">
+                    <label class="form-label">Color primario</label>
                     {{ form.color_primario }}
                 </div>
-                <div class="mb-3 form-check form-switch">
-                    {{ form.modo_oscuro }}
-                    <label class="form-check-label">Modo Oscuro</label>
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Logo</label>
-                    {{ form.logo }}
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Días de alerta de vencimiento</label>
-                    {{ form.dias_alerta_vencimiento }}
-                    <div class="form-text">El Dashboard lista los productos que vencen dentro de este plazo o ya vencidos.</div>
-                </div>
-                <h6 class="fw-bold mt-4">Balanza con etiquetas</h6>
-                <p class="small opacity-75">Para leer en el POS las etiquetas EAN-13 que imprime la balanza (empiezan con 20 a 29). Cargá el PLU de cada producto en su ficha.</p>
-                <div class="row g-3 mb-3">
-                    <div class="col-sm-6">
-                        <label class="form-label" for="{{ form.balanza_formato.id_for_label }}">{{ form.balanza_formato.label }}</label>
-                        {{ form.balanza_formato }}
-                    </div>
-                    <div class="col-sm-6">
-                        <label class="form-label" for="{{ form.balanza_digitos_plu.id_for_label }}">{{ form.balanza_digitos_plu.label }}</label>
-                        {{ form.balanza_digitos_plu }}
+                <div class="col-sm-6 d-flex align-items-end">
+                    <div class="form-check form-switch mb-2">
+                        {{ form.modo_oscuro }}
+                        <label class="form-check-label">Modo oscuro</label>
                     </div>
                 </div>
-                <button type="submit" class="btn btn-primary rounded-pill px-4">Guardar Cambios</button>
-            </form>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Logo</label>
+                {% render_field form.logo class="form-control" %}
+            </div>
+            <div>
+                <label class="form-label">Días de alerta de vencimiento</label>
+                {{ form.dias_alerta_vencimiento }}
+                <div class="form-text">El Dashboard lista los productos que vencen dentro de este plazo o ya vencidos.</div>
+            </div>
         </div>
     </div>
-</div>
+
+    <div class="panel">
+        <div class="panel-head">
+            <div>
+                <h3 class="section-title"><i class="bi bi-upc"></i>Balanza con etiquetas</h3>
+                <p class="small text-muted mb-0 mt-1">Para leer en el POS las etiquetas EAN-13 que imprime la balanza (empiezan con 20 a 29). Cargá el PLU de cada producto en su ficha.</p>
+            </div>
+        </div>
+        <div class="panel-body">
+            <div class="row g-3">
+                <div class="col-sm-6">
+                    <label class="form-label" for="{{ form.balanza_formato.id_for_label }}">{{ form.balanza_formato.label }}</label>
+                    {{ form.balanza_formato }}
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label" for="{{ form.balanza_digitos_plu.id_for_label }}">{{ form.balanza_digitos_plu.label }}</label>
+                    {{ form.balanza_digitos_plu }}
+                </div>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle me-2"></i>Guardar cambios</button>
+            </div>
+        </div>
+    </div>
+</form>
 {% endblock %}

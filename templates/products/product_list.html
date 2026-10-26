@@ -1,72 +1,86 @@
 {% extends 'base.html' %}
+{% load l10n %}
 
 {% block page_title %}Inventario de Productos{% endblock %}
 
 {% block content %}
 <!-- BARRA DE ACCIONES Y FILTROS -->
-<div class="card p-3 mb-4 border-0 shadow-sm">
-    <div class="row g-3 align-items-center">
-        <div class="col-lg-4 col-md-12">
-            <form method="get" class="input-group">
-                <span class="input-group-text bg-body-secondary border-end-0 text-body-secondary"><i class="bi bi-search"></i></span>
-                <input type="text" name="q" class="form-control border-start-0 ps-0" placeholder="Buscar por nombre..." value="{{ request.GET.q|default:'' }}">
-            </form>
-        </div>
-        <div class="col-lg-5 col-md-8 d-flex gap-2 flex-wrap">
-            <select name="category" class="form-select form-select-sm rounded-pill px-3 shadow-sm border-0 bg-body-secondary" style="width: auto;" onchange="this.form.submit()">
-                <option value="">Todas las Categorías</option>
-                {% for cat in categories %}
-                    <option value="{{ cat.id }}" {% if request.GET.category == cat.id|stringformat:"i" %}selected{% endif %}>{{ cat.name }}</option>
-                {% endfor %}
-            </select>
-            <a href="?status=danger" class="btn btn-sm btn-outline-danger rounded-pill px-3 {% if request.GET.status == 'danger' %}active{% endif %}">
-                <i class="bi bi-x-circle me-1"></i> Agotados
-            </a>
-            <a href="?status=warning" class="btn btn-sm btn-outline-warning rounded-pill px-3 {% if request.GET.status == 'warning' %}active{% endif %}">
-                <i class="bi bi-exclamation-triangle me-1"></i> Por Reponer
-            </a>
-            <a href="?status=success" class="btn btn-sm btn-outline-success rounded-pill px-3 {% if request.GET.status == 'success' %}active{% endif %}">
-                <i class="bi bi-check-circle me-1"></i> En Stock
-            </a>
-            {% if show_inactive %}
-            <a href="{% url 'products:product_list' %}" class="btn btn-sm btn-secondary rounded-pill px-3">
-                <i class="bi bi-arrow-left me-1"></i> Volver a activos
-            </a>
-            {% elif inactive_count %}
-            <a href="?inactivos=1" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
-                <i class="bi bi-archive me-1"></i> Ver desactivados ({{ inactive_count }})
-            </a>
-            {% endif %}
-            <a href="{% url 'products:product_list' %}" class="btn btn-sm btn-link text-body-secondary text-decoration-none">Limpiar</a>
-        </div>
-        <div class="col-lg-3 col-md-12 text-lg-end text-start mt-lg-0 mt-2">
-            <div class="btn-group shadow-sm me-2">
-                <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle rounded-pill px-3" data-bs-toggle="dropdown">
-                    <i class="bi bi-download me-1"></i> Exportar
-                </button>
-                <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-4">
+<div class="page-head">
+    <div>
+        <h2>Inventario</h2>
+        <p>Stock, precios, vencimientos y etiquetas de cada producto.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <div class="dropdown">
+            <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">
+                <i class="bi bi-download me-1"></i> Exportar
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
                     <li><h6 class="dropdown-header text-uppercase small">Excel (.xlsx)</h6></li>
-                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_excel' %}"><i class="bi bi-file-earmark-excel me-2 text-success"></i>Inventario Completo</a></li>
-                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_excel' %}?low_stock=1"><i class="bi bi-exclamation-triangle me-2 text-warning"></i>Solo Stock Crítico / Bajo</a></li>
+                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_excel' %}"><i class="bi bi-file-earmark-excel me-2 text-ok"></i>Inventario Completo</a></li>
+                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_excel' %}?low_stock=1"><i class="bi bi-exclamation-triangle me-2 text-warn"></i>Solo Stock Crítico / Bajo</a></li>
                     <li><hr class="dropdown-divider"></li>
                     <li><h6 class="dropdown-header text-uppercase small">CSV</h6></li>
                     <li><a class="dropdown-item small" href="{% url 'products:export_inventory_csv' %}"><i class="bi bi-filetype-csv me-2 text-primary"></i>Inventario Completo</a></li>
-                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_csv' %}?low_stock=1"><i class="bi bi-exclamation-triangle me-2 text-warning"></i>Solo Stock Crítico / Bajo</a></li>
+                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_csv' %}?low_stock=1"><i class="bi bi-exclamation-triangle me-2 text-warn"></i>Solo Stock Crítico / Bajo</a></li>
                     <li><hr class="dropdown-divider"></li>
                     <li><h6 class="dropdown-header text-uppercase small">PDF Valorizado</h6></li>
-                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_pdf' %}"><i class="bi bi-file-earmark-pdf me-2 text-danger"></i>Inventario Valorizado (Todo)</a></li>
-                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_pdf' %}?low_stock=1"><i class="bi bi-file-earmark-pdf me-2 text-danger"></i>Valorizado (Stock Crítico)</a></li>
+                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_pdf' %}"><i class="bi bi-file-earmark-pdf me-2 text-danger-soft"></i>Inventario Valorizado (Todo)</a></li>
+                    <li><a class="dropdown-item small" href="{% url 'products:export_inventory_pdf' %}?low_stock=1"><i class="bi bi-file-earmark-pdf me-2 text-danger-soft"></i>Valorizado (Stock Crítico)</a></li>
                 </ul>
+        </div>
+        <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#importModal" title="Importar Excel o CSV">
+            <i class="bi bi-file-earmark-arrow-up me-1"></i>Importar
+        </button>
+        <a href="{% url 'products:stock_adjust' %}" class="btn btn-outline-warning" title="Ajuste manual auditable">
+            <i class="bi bi-sliders me-1"></i>Ajustar
+        </a>
+        <a href="{% url 'products:product_create' %}" class="btn btn-primary">
+            <i class="bi bi-plus-lg me-1"></i>Nuevo
+        </a>
+    </div>
+</div>
+
+<div class="panel mb-3">
+    <div class="panel-body">
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <div class="search-grow">
+                <form method="get" class="input-group">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input type="text" name="q" class="form-control" placeholder="Buscar por nombre..." value="{{ request.GET.q|default:'' }}">
+                </form>
             </div>
-            <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3 shadow-sm me-2" data-bs-toggle="modal" data-bs-target="#importModal" title="Importar Excel o CSV">
-                <i class="bi bi-file-earmark-arrow-up me-1"></i>Importar
-            </button>
-            <a href="{% url 'products:stock_adjust' %}" class="btn btn-sm btn-outline-warning rounded-pill px-3 shadow-sm me-2" title="Ajuste manual auditable">
-                <i class="bi bi-sliders me-1"></i>Ajustar
-            </a>
-            <a href="{% url 'products:product_create' %}" class="btn btn-primary btn-sm rounded-pill px-3 shadow-sm">
-                <i class="bi bi-plus-lg me-1"></i>Nuevo
-            </a>
+            <div class="d-flex gap-2 flex-wrap">
+                {# Antes el select no estaba dentro de un form: this.form era null y el filtro nunca se aplicaba #}
+                <form method="get" class="filter-select">
+                    {% if request.GET.q %}<input type="hidden" name="q" value="{{ request.GET.q }}">{% endif %}
+                    <select name="category" class="form-select" aria-label="Filtrar por categoría" onchange="this.form.submit()">
+                        <option value="">Todas las Categorías</option>
+                        {% for cat in categories %}
+                            <option value="{{ cat.id }}" {% if request.GET.category == cat.id|stringformat:"i" %}selected{% endif %}>{{ cat.name }}</option>
+                        {% endfor %}
+                    </select>
+                </form>
+                <a href="?status=danger" class="btn btn-outline-danger {% if request.GET.status == 'danger' %}active{% endif %}">
+                    <i class="bi bi-x-circle me-1"></i> Agotados
+                </a>
+                <a href="?status=warning" class="btn btn-outline-warning {% if request.GET.status == 'warning' %}active{% endif %}">
+                    <i class="bi bi-exclamation-triangle me-1"></i> Por Reponer
+                </a>
+                <a href="?status=success" class="btn btn-outline-success {% if request.GET.status == 'success' %}active{% endif %}">
+                    <i class="bi bi-check-circle me-1"></i> En Stock
+                </a>
+                {% if show_inactive %}
+                <a href="{% url 'products:product_list' %}" class="btn btn-secondary">
+                    <i class="bi bi-arrow-left me-1"></i> Volver a activos
+                </a>
+                {% elif inactive_count %}
+                <a href="?inactivos=1" class="btn btn-outline-secondary">
+                    <i class="bi bi-archive me-1"></i> Ver desactivados ({{ inactive_count }})
+                </a>
+                {% endif %}
+                <a href="{% url 'products:product_list' %}" class="btn btn-link text-muted text-decoration-none">Limpiar</a>
+            </div>
         </div>
     </div>
 </div>
@@ -76,17 +90,17 @@
     <div class="modal-dialog">
         <form method="post" action="{% url 'products:import_inventory_excel' %}" enctype="multipart/form-data" class="modal-content">
             {% csrf_token %}
-            <div class="modal-header border-0 pb-0">
+            <div class="modal-header">
                 <h5 class="modal-title fw-bold">Carga Masiva de Productos</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <p class="text-body-secondary small">Selecciona un archivo CSV (coma o punto y coma) o Excel (.xlsx) para importar o actualizar productos. Las filas con errores se omiten y se informan sin detener la carga.</p>
+                <p class="text-muted small">Selecciona un archivo CSV (coma o punto y coma) o Excel (.xlsx) para importar o actualizar productos. Las filas con errores se omiten y se informan sin detener la carga.</p>
                 <input type="file" name="excel_file" class="form-control" accept=".csv, .txt, .xlsx, .xls" required>
             </div>
-            <div class="modal-footer border-0">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                <button type="submit" class="btn btn-success px-4 rounded-pill">Iniciar Importación</button>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-success px-4">Iniciar importación</button>
             </div>
         </form>
     </div>
@@ -94,45 +108,43 @@
 
 <!-- TABLA DE PRODUCTOS -->
 <form action="{% url 'products:export_labels' %}" method="get" id="labels-form">
-<div class="table-container table-sticky-head shadow-sm overflow-hidden rounded-4">
+<div class="panel table-sticky-head overflow-hidden">
     <table class="table table-hover align-middle mb-0">
-        <thead class="bg-body-tertiary">
+        <thead>
             <tr>
-                <th class="ps-4" width="40"><input type="checkbox" id="select-all"></th>
+                <th width="40"><input type="checkbox" id="select-all"></th>
                 <th>Producto / Código</th>
                 <th>Categoría</th>
-                <th width="220">Estado de Stock</th>
+                <th width="185">Estado de Stock</th>
                 <th>Precio</th>
                 <th>Vencimiento</th>
-                <th class="text-end pe-4">Acciones</th>
+                <th class="text-end">Acciones</th>
             </tr>
         </thead>
         <tbody>
             {% for product in products %}
             <tr>
-                <td class="ps-4">
+                <td>
                     <input type="checkbox" name="products" value="{{ product.id }}" class="product-checkbox">
                 </td>
                 <td>
                     <div class="d-flex align-items-center">
-                        <div class="bg-primary bg-opacity-10 p-2 rounded-3 me-3">
-                            <i class="bi bi-box text-primary fs-5"></i>
-                        </div>
+                        <span class="icon-tile me-3 d-none d-xxl-grid"><i class="bi bi-box"></i></span>
                         <div>
-                            <div class="fw-bold">{{ product.name }} {% if product.peso_kg %}<span class="badge bg-light text-dark ms-1">{{ product.peso_kg }} kg</span>{% endif %}{% if not product.active %} <span class="badge text-bg-secondary ms-1">Inactivo / Histórico</span>{% endif %}</div>
-                            <div class="small text-muted font-monospace">
-                                Barcode: {{ product.barcode|default:"---" }} | SKU: {{ product.sku }}
+                            <div class="fw-bold">{{ product.name }} {% if product.peso_kg %}<span class="chip ms-1 num">{{ product.peso_kg }} kg</span>{% endif %}{% if not product.active %} <span class="chip ms-1">Inactivo / Histórico</span>{% endif %}</div>
+                            <div class="small text-muted mono">
+                                <span class="text-nowrap">Barcode: {{ product.barcode|default:"---" }}</span> | <span class="text-nowrap">SKU: {{ product.sku }}</span>
                             </div>
                         </div>
                     </div>
                 </td>
                 <td>
                     {% if product.category %}
-                        <span class="badge bg-{% cycle 'primary' 'success' 'info' 'warning' 'danger' as badge_color %} bg-opacity-10 text-{{ badge_color }} border border-{{ badge_color }}-subtle rounded-pill px-3">
+                        <span class="chip is-accent">
                             <i class="bi bi-tag me-1"></i> {{ product.category.name }}
                         </span>
                     {% else %}
-                        <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill px-3">
+                        <span class="chip">
                             <i class="bi bi-tag me-1"></i> Sin Categoría
                         </span>
                     {% endif %}
@@ -141,52 +153,52 @@
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <div>
                             {% if product.stock <= 0 %}
-                                <span class="badge bg-danger rounded-pill"><i class="bi bi-x-circle me-1"></i>Agotado</span>
+                                <span class="stock-chip stock-out">Agotado</span>
                             {% elif product.stock <= product.min_stock %}
-                                <span class="badge bg-warning text-dark rounded-pill"><i class="bi bi-exclamation-triangle me-1"></i>Por Reponer</span>
+                                <span class="stock-chip stock-low">Por Reponer</span>
                             {% else %}
-                                <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill"><i class="bi bi-check-circle me-1"></i>En Stock</span>
+                                <span class="stock-chip stock-ok">En Stock</span>
                             {% endif %}
                         </div>
-                        <span class="fw-bold small text-{{ product.stock_status }}">{{ product.stock|floatformat:"-3" }} {{ product.get_unit_display }}</span>
+                        <span class="fw-bold small num text-{{ product.stock_status }}">{{ product.stock|floatformat:"-3" }} {{ product.get_unit_display }}</span>
                     </div>
-                    <div class="progress progress-sm" style="height: 6px;">
+                    <div class="progress stock-meter">
                         <div class="progress-bar bg-{{ product.stock_status }}" 
                              role="progressbar" 
-                             style="width: {{ product.stock_percentage }}%"
-                             aria-valuenow="{{ product.stock_percentage }}" aria-valuemin="0" aria-valuemax="100">
+                             style="width: {{ product.stock_percentage|unlocalize }}%"
+                             aria-valuenow="{{ product.stock_percentage|unlocalize }}" aria-valuemin="0" aria-valuemax="100">
                         </div>
                     </div>
-                    <div class="text-end text-body-secondary text-xs mt-1">Mínimo: {{ product.min_stock|floatformat:"-3" }}</div>
+                    <div class="text-end text-muted small mt-1 num">Mínimo: {{ product.min_stock|floatformat:"-3" }}</div>
                 </td>
                 <td>
-                    <div class="fw-bold">${{ product.price }}</div>
-                    <small class="text-body-secondary text-xs">Costo: ${{ product.cost_price }}</small>
+                    <div class="fw-bold num">${{ product.price }}</div>
+                    <small class="text-muted num">Costo: ${{ product.cost_price }}</small>
                 </td>
                 <td>
                     {% if product.expiry_date %}
-                        <div class="d-flex align-items-center {% if product.expiry_date <= today %}text-danger fw-bold{% endif %}">
-                            <i class="bi bi-calendar-event me-2"></i>
+                        <div class="d-flex align-items-center small text-nowrap num {% if product.expiry_date <= today %}text-danger-soft fw-bold{% endif %}">
+                            <i class="bi bi-calendar-event me-1"></i>
                             {{ product.expiry_date|date:"d M Y" }}
                         </div>
                     {% else %}
-                        <span class="text-body-secondary small">Sin fecha</span>
+                        <span class="text-muted small">Sin fecha</span>
                     {% endif %}
                 </td>
-                <td class="text-end pe-4">
-                    <div class="btn-group shadow-sm rounded-3">
-                        <a href="{% url 'products:product_kardex' pk=product.pk %}" class="btn btn-outline-info btn-sm border" title="Ver Kardex / Historial">
-                            <i class="bi bi-journal-text text-info"></i>
+                <td class="text-end">
+                    <div class="row-actions">
+                        <a href="{% url 'products:product_kardex' pk=product.pk %}" class="btn btn-outline-primary" title="Ver Kardex / Historial">
+                            <i class="bi bi-journal-text"></i>
                         </a>
-                        <a href="{% url 'products:product_update' pk=product.pk %}" class="btn btn-outline-secondary btn-sm border" title="Editar">
-                            <i class="bi bi-pencil text-primary"></i>
+                        <a href="{% url 'products:product_update' pk=product.pk %}" class="btn btn-outline-secondary" title="Editar">
+                            <i class="bi bi-pencil"></i>
                         </a>
                         {% if product.active %}
-                        <a href="{% url 'products:product_delete' pk=product.pk %}" class="btn btn-outline-secondary btn-sm border" title="Eliminar o desactivar">
-                            <i class="bi bi-trash text-danger"></i>
+                        <a href="{% url 'products:product_delete' pk=product.pk %}" class="btn btn-outline-danger" title="Eliminar o desactivar">
+                            <i class="bi bi-trash"></i>
                         </a>
                         {% else %}
-                        <button type="submit" form="reactivate-{{ product.pk }}" class="btn btn-outline-success btn-sm border" title="Reactivar">
+                        <button type="submit" form="reactivate-{{ product.pk }}" class="btn btn-outline-success px-3" title="Reactivar">
                             <i class="bi bi-arrow-counterclockwise me-1"></i>Reactivar
                         </button>
                         {% endif %}
@@ -195,9 +207,9 @@
             </tr>
             {% empty %}
             <tr>
-                <td colspan="7" class="text-center py-5">
-                    <i class="bi bi-search fs-1 text-body-secondary mb-3 d-block"></i>
-                    <p class="text-body-secondary">No se encontraron productos que coincidan con tu búsqueda.</p>
+                <td colspan="7" class="empty-state">
+                    <i class="bi bi-search"></i>
+                    No se encontraron productos que coincidan con tu búsqueda.
                 </td>
             </tr>
             {% endfor %}
@@ -213,17 +225,17 @@
 {% endif %}
 
 <!-- Barra flotante de acciones (aparece al seleccionar items) -->
-<div id="floating-actions" class="fixed-bottom bg-white border-top shadow-lg p-3 d-none animate__animated animate__slideInUp">
+<div id="floating-actions" class="selection-bar d-none">
     <div class="container d-flex justify-content-between align-items-center">
         <div>
-            <span id="selected-count" class="badge bg-primary rounded-pill me-2">0</span>
+            <span id="selected-count" class="chip is-accent num me-2">0</span>
             <span class="fw-bold">Productos seleccionados</span>
         </div>
-        <div class="btn-group">
-            <button type="submit" form="labels-form" class="btn btn-primary rounded-pill px-4">
+        <div class="d-flex gap-2">
+            <button type="submit" form="labels-form" class="btn btn-primary px-4">
                 <i class="bi bi-printer me-2"></i>Imprimir Etiquetas
             </button>
-            <button type="button" id="clear-selection" class="btn btn-link text-muted">Cancelar</button>
+            <button type="button" id="clear-selection" class="btn btn-outline-secondary">Cancelar</button>
         </div>
     </div>
 </div>
