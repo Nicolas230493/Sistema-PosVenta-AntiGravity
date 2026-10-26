@@ -3,27 +3,21 @@
 {% block page_title %}Eliminar Cliente{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-5">
-        <div class="card border-0 shadow-sm text-center p-4">
-            <div class="card-body">
-                <i class="bi bi-exclamation-octagon text-danger display-1 mb-3"></i>
-                <h3 class="fw-bold">¿Estás seguro?</h3>
-                <p class="opacity-75">Estás a punto de eliminar a <strong>{{ customer.full_name }}</strong>. Esta acción no se puede deshacer.</p>
-                
-                <form method="post" class="mt-4">
-                    {% csrf_token %}
-                    <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-danger rounded-pill py-3 fw-bold shadow">
-                            <i class="bi bi-trash me-2"></i>SÍ, ELIMINAR PERMANENTEMENTE
-                        </button>
-                        <a href="{% url 'customers:customer_list' %}" class="btn btn-outline-secondary rounded-pill py-2">
-                            Cancelar y Volver
-                        </a>
-                    </div>
-                </form>
-            </div>
+<div class="panel confirm-panel">
+    <div class="confirm-icon is-danger"><i class="bi bi-exclamation-octagon"></i></div>
+    <h2>¿Eliminar el cliente?</h2>
+    <p>Estás a punto de eliminar a <strong class="text-body">{{ customer.full_name }}</strong>. Esta acción no se puede deshacer.</p>
+
+    <form method="post">
+        {% csrf_token %}
+        <div class="confirm-actions">
+            <button type="submit" class="btn btn-danger">
+                <i class="bi bi-trash me-2"></i>Sí, eliminar permanentemente
+            </button>
+            <a href="{% url 'customers:customer_list' %}" class="btn btn-outline-secondary">
+                Cancelar y volver
+            </a>
         </div>
-    </div>
+    </form>
 </div>
 {% endblock %}
