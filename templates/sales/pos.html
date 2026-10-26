@@ -1,31 +1,26 @@
 {% extends 'base.html' %}
 {% load static l10n %}
+{% block title %}POS | {{ config.nombre_empresa }}{% endblock %}
+{% block body_class %}page-pos{% endblock %}
+{% block page_title %}Punto de Venta{% endblock %}
 {% block topbar_status %}
-<!-- SPEC-PWA-11 §11.2: semáforo de conexión y ventas pendientes (lo actualiza pos-offline.js) -->
-<div class="d-flex flex-wrap align-items-center justify-content-end gap-2 me-3" role="status" aria-live="polite">
-    <span id="pos-net-badge" class="badge rounded-pill px-3 py-2 bg-success-subtle text-success-emphasis fw-normal">
-        <i class="bi bi-circle-fill me-1 small"></i><span id="pos-net-text">Conectado</span>
-    </span>
-    <span id="pos-pending-badge" class="badge rounded-pill px-3 py-2 bg-info-subtle text-info-emphasis d-none">
-        <i class="bi bi-arrow-repeat me-1"></i><span id="pos-pending-text"></span>
-    </span>
-    <button type="button" id="pos-sync-now" class="btn btn-sm btn-outline-primary rounded-pill d-none">
-        <i class="bi bi-arrow-repeat me-1"></i>Sincronizar ahora
-    </button>
-</div>
+<!-- SPEC-PWA-11 §11.2: el semáforo y las ventas pendientes están en base.html; acá, sincronizar -->
+<button type="button" id="pos-sync-now" class="btn btn-sm btn-outline-primary rounded-pill d-none">
+    <i class="bi bi-arrow-repeat me-1"></i>Sincronizar ahora
+</button>
 {% endblock %}
 
 {% block content %}
 <!-- SPEC-SYNC-05 / SPEC-PWA-11: ventas offline que el servidor rechazó al sincronizar -->
-<div id="offline-indicator" class="alert alert-danger border-0 shadow-sm fw-bold d-none sticky-top" role="alert">
+<div id="offline-indicator" class="alert alert-danger fw-semibold d-none mb-2" role="alert">
     <i class="bi bi-exclamation-octagon me-2"></i><span id="offline-indicator-text"></span>
 </div>
 {% if session_from_previous_day %}
-<div class="alert alert-warning border-0 shadow-sm d-flex justify-content-between align-items-center">
+<div class="alert alert-warning d-flex flex-wrap gap-2 justify-content-between align-items-center py-2 mb-2">
     <span><i class="bi bi-exclamation-triangle me-1"></i> La caja #{{ active_session.id }} está abierta desde el {{ active_session.start_date|date:"d/m/Y H:i" }}. Podés seguir vendiendo en ella o cerrarla.</span>
-    <button type="button" class="btn btn-sm btn-outline-danger rounded-pill" data-bs-toggle="modal" data-bs-target="#closeCashPosModal">
+    <a href="{% url 'finance:close_cash' %}?next={% url 'sales:pos' %}" class="btn btn-sm btn-outline-danger rounded-pill">
         <i class="bi bi-lock me-1"></i>Cerrar caja
-    </button>
+    </a>
 </div>
 {% endif %}
 {% if last_sale_id %}
@@ -38,204 +33,189 @@
         })();
     </script>
 {% endif %}
-<div class="row">
-    <div class="col-md-8">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h2 class="mb-0">Productos</h2>
-            <div class="input-group w-50 shadow-sm">
-                <span class="input-group-text bg-white border-0"><i class="bi bi-upc-scan"></i></span>
-                <input type="text" id="sku-scanner" class="form-control border-0" placeholder="Escanear Código (Barcode/SKU)..." autofocus>
-                <button type="button" class="btn btn-outline-primary border-0" id="camera-scan" title="Escanear con la cámara">
-                    <i class="bi bi-camera me-1"></i>Cámara
+
+<div class="pos-layout">
+    <!-- Panel izquierdo: buscador con autofoco persistente + productos rápidos -->
+    <section class="pos-catalog" aria-label="Productos">
+        <div class="pos-search">
+            <div class="pos-search-box">
+                <i class="bi bi-upc-scan"></i>
+                <input type="text" id="sku-scanner" class="form-control" autocomplete="off" spellcheck="false"
+                       placeholder="Escaneá un código o buscá por nombre / SKU…" aria-label="Escanear código o buscar producto" autofocus>
+                <button type="button" class="btn btn-outline-primary px-3" id="camera-scan" title="Escanear con la cámara">
+                    <i class="bi bi-camera"></i><span class="d-none d-xl-inline ms-1">Cámara</span>
                 </button>
             </div>
-        </div>
-        <div class="mb-3">
-            <input type="text" id="search" class="form-control" placeholder="Buscar por nombre...">
-        </div>
-        <div class="row" id="product-list">
-            {% for product in products %}
-            <div class="col-md-4 mb-3 product-item" data-name="{{ product.name }}" data-sku="{{ product.sku }}" data-barcode="{{ product.barcode|default:'' }}">
-                <div class="card h-100 border-0 shadow-sm">
-                    <div class="card-body">
-                        <h5 class="card-title fw-bold">{{ product.name }}</h5>
-                        <p class="card-text fs-5 fw-bold text-primary">${{ product.price }}</p>
-                        <p class="card-text opacity-75 small">Stock: {{ product.stock|floatformat:"-3" }}{% if product.stock <= 0 %} <span class="badge bg-warning-subtle text-warning-emphasis">sin carga</span>{% endif %} | SKU: {{ product.sku }}</p>
-                        <button class="btn btn-primary btn-sm w-100 rounded-pill add-to-cart" 
-                            data-id="{{ product.id }}"
-                            data-name="{{ product.name }}" 
-                            data-price="{{ product.price|unlocalize }}"
-                            data-unit="{{ product.unit }}"
-                            data-sku="{{ product.sku }}"
-                            data-barcode="{{ product.barcode|default:'' }}"
-                            data-plu="{{ product.plu|default_if_none:'' }}">
-                            <i class="bi bi-plus-lg me-1"></i>Agregar
-                        </button>
-                    </div>
-                </div>
+            <div class="pos-chips" id="category-chips" role="toolbar" aria-label="Filtrar por categoría"></div>
+            <div class="pos-search-hint d-none d-md-flex">
+                <span><span class="kbd">Enter</span> agregar</span>
+                <span><span class="kbd">F2</span> buscar</span>
+                <span><span class="kbd">Esc</span> limpiar</span>
+                <span><span class="kbd">F9</span> cobrar</span>
             </div>
+        </div>
+        <div class="pos-grid" id="product-list">
+            {% for product in products %}
+            <div class="product-item" data-name="{{ product.name }}" data-sku="{{ product.sku }}" data-barcode="{{ product.barcode|default:'' }}" data-category="{{ product.category.name|default:'Sin categoría' }}">
+                <button type="button" class="pos-tile add-to-cart"
+                    data-id="{{ product.id }}"
+                    data-name="{{ product.name }}"
+                    data-price="{{ product.price|unlocalize }}"
+                    data-unit="{{ product.unit }}"
+                    data-sku="{{ product.sku }}"
+                    data-barcode="{{ product.barcode|default:'' }}"
+                    data-plu="{{ product.plu|default_if_none:'' }}"
+                    data-stock="{{ product.stock|unlocalize }}">
+                    <span class="pos-tile-name">{{ product.name }}</span>
+                    <span class="pos-tile-price num"><span class="js-price">${{ product.price|floatformat:"2g" }}</span>{% if product.unit == 'kg' %} <small>/kg</small>{% endif %}</span>
+                    <span class="pos-tile-meta">
+                        <span class="mono">{{ product.sku|default:'' }}</span>
+                        {% if product.stock <= 0 %}
+                            <span class="stock-chip stock-out" title="Sin stock cargado: la venta genera un auto-ajuste">sin stock</span>
+                        {% elif product.stock <= product.min_stock %}
+                            <span class="stock-chip stock-low num" title="Stock mínimo">{{ product.stock|floatformat:"-3" }}</span>
+                        {% else %}
+                            <span class="stock-chip stock-ok num">{{ product.stock|floatformat:"-3" }}</span>
+                        {% endif %}
+                    </span>
+                </button>
+            </div>
+            {% empty %}
+            <div class="pos-empty empty-state"><i class="bi bi-box-seam"></i>No hay productos activos. Cargalos desde Inventario.</div>
             {% endfor %}
+            <div class="pos-empty empty-state d-none" id="no-results"><i class="bi bi-search"></i>Sin resultados para la búsqueda.</div>
         </div>
-    </div>
-    <div class="col-md-4">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h2 class="mb-0">Carrito</h2>
-            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" data-bs-toggle="modal" data-bs-target="#newCustomerModal">
-                <i class="bi bi-person-plus me-1"></i>Nuevo
-            </button>
-        </div>
-        
-        <!-- Selección de Cliente -->
-        <div class="mb-3">
-            <label class="form-label small opacity-75 fw-bold">Seleccionar Cliente</label>
-            <select name="customer_id" id="customer-select" form="pos-form" class="form-select border-0 shadow-sm bg-body-secondary">
-                {% for customer in customers %}
-                    <option value="{{ customer.id }}" 
-                            data-balance="{{ customer.balance|unlocalize }}"
-                            data-price-list="{{ customer.price_list_id|default:'default' }}"
-                            data-points="{{ customer.points }}"
-                            {% if customer.id == default_customer.id %}selected{% endif %}>
-                        {{ customer.full_name }} {% if customer.balance > 0 %}(Deuda: ${{ customer.balance }}){% endif %}
-                    </option>
-                {% endfor %}
-            </select>
-            <div id="balance-alert" class="alert alert-warning py-2 px-3 mt-2 small d-none border-0 shadow-sm">
+    </section>
+
+    <!-- Panel derecho: carrito, cliente, cobro -->
+    <aside class="pos-cart" id="pos-cart" aria-label="Venta en curso">
+        <div class="pos-cart-head">
+            <div class="d-flex gap-2">
+                <select name="customer_id" id="customer-select" form="pos-form" class="form-select" aria-label="Cliente">
+                    {% for customer in customers %}
+                        <option value="{{ customer.id }}"
+                                data-balance="{{ customer.balance|unlocalize }}"
+                                data-price-list="{{ customer.price_list_id|default:'default' }}"
+                                data-points="{{ customer.points }}"
+                                {% if customer.id == default_customer.id %}selected{% endif %}>
+                            {{ customer.full_name }} {% if customer.balance > 0 %}(Deuda: ${{ customer.balance }}){% endif %}
+                        </option>
+                    {% endfor %}
+                </select>
+                <button type="button" class="btn btn-outline-primary flex-shrink-0" style="min-width: 44px;" data-bs-toggle="modal" data-bs-target="#newCustomerModal" title="Nuevo cliente">
+                    <i class="bi bi-person-plus"></i>
+                </button>
+            </div>
+            <div id="balance-alert" class="alert alert-warning py-1 px-2 mb-0 small d-none">
                 <i class="bi bi-exclamation-triangle me-1"></i> Este cliente tiene saldo deudor.
             </div>
-        </div>
-
-        <!-- Lista de Precios -->
-        <div class="mb-3">
-            <label class="form-label small opacity-75 fw-bold">Lista de Precios</label>
-            <select id="price-list-select" class="form-select border-0 shadow-sm bg-body-secondary">
-                <option value="default">Estándar / General</option>
-                {% for pl in price_lists %}
-                    <option value="{{ pl.id }}">{{ pl.name }}</option>
-                {% endfor %}
-            </select>
-        </div>
-
-        <!-- Tipo de operación (SPEC-POS-08 §8.2) -->
-        <div class="mb-3">
-            <div class="btn-group w-100 shadow-sm" role="group">
-                <input type="radio" class="btn-check" name="sale_mode" id="mode-completed" value="COMPLETED" checked>
-                <label class="btn btn-outline-primary btn-sm" for="mode-completed"><i class="bi bi-bag-check me-1"></i>Venta</label>
-                <input type="radio" class="btn-check" name="sale_mode" id="mode-reserved" value="RESERVED">
-                <label class="btn btn-outline-warning btn-sm" for="mode-reserved"><i class="bi bi-bookmark me-1"></i>Pedido con seña</label>
+            <div class="pos-head-row">
+                <select id="price-list-select" class="form-select" aria-label="Lista de precios" title="Lista de precios">
+                    <option value="default">Lista: General</option>
+                    {% for pl in price_lists %}
+                        <option value="{{ pl.id }}">Lista: {{ pl.name }}</option>
+                    {% endfor %}
+                </select>
+                <!-- Tipo de operación (SPEC-POS-08 §8.2) -->
+                <div class="pos-mode" role="group" aria-label="Tipo de operación">
+                    <input type="radio" class="btn-check" name="sale_mode" id="mode-completed" value="COMPLETED" checked>
+                    <label class="btn btn-outline-primary" for="mode-completed" title="Venta"><i class="bi bi-bag-check me-1"></i>Venta</label>
+                    <input type="radio" class="btn-check" name="sale_mode" id="mode-reserved" value="RESERVED">
+                    <label class="btn btn-outline-warning" for="mode-reserved" title="Pedido con seña"><i class="bi bi-bookmark me-1"></i>Seña</label>
+                </div>
             </div>
         </div>
-
-        <!-- Cobro: uno o varios medios de pago (SPEC-POS-08 §8.1) -->
-        <div class="mb-3">
-            <div class="d-flex justify-content-between align-items-center mb-1">
-                <label class="form-label small opacity-75 fw-bold mb-0" id="payments-label">Cobro</label>
-                <button type="button" class="btn btn-sm btn-link p-0" id="add-payment"><i class="bi bi-plus-circle me-1"></i>Agregar medio</button>
-            </div>
-            <div id="payment-rows"></div>
-            <div id="payments-status" class="small mt-1"></div>
-        </div>
-
-        <ul class="list-group mb-3 shadow-sm border-0" id="cart-items">
-            <!-- Items go here -->
-        </ul>
 
         <!-- Fidelización (Puntos) -->
-        <div id="points-section" class="card border-0 shadow-sm p-3 mb-3 bg-warning bg-opacity-10 d-none">
+        <div id="points-section" class="mx-3 mt-2 p-2 rounded-3 d-none" style="background: rgba(var(--warn-rgb), .1); border: 1px solid rgba(var(--warn-rgb), .3);">
             <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="small fw-bold text-warning-emphasis"><i class="bi bi-star-fill me-1"></i> Puntos Disponibles:</span>
-                <span id="available-points" class="badge bg-warning text-dark rounded-pill">0</span>
+                <span class="small fw-bold text-warn"><i class="bi bi-star-fill me-1"></i> Puntos disponibles</span>
+                <span id="available-points" class="badge bg-warning rounded-pill num">0</span>
             </div>
             <div class="input-group input-group-sm">
-                <input type="number" id="points-to-redeem" name="points_redeemed" form="pos-form" class="form-control border-0 shadow-sm" placeholder="Cantidad a canjear" min="0">
+                <input type="number" id="points-to-redeem" name="points_redeemed" form="pos-form" class="form-control" placeholder="Cantidad a canjear" min="0">
                 <button class="btn btn-warning btn-sm fw-bold" type="button" id="apply-points">Canjear</button>
             </div>
             <div id="points-discount-info" class="small mt-1 text-muted d-none">
-                Descuento aplicado: <strong class="text-success">-$<span id="points-discount-val">0.00</span></strong>
+                Descuento aplicado: <strong class="text-ok">-$<span id="points-discount-val" class="num">0.00</span></strong>
             </div>
             <input type="hidden" name="points_discount" id="points-discount-input" form="pos-form" value="0">
         </div>
 
-        <!-- Descuentos y Recargos -->
-        <div class="card border-0 shadow-sm p-3 mb-3 bg-light">
-            <div class="row g-2">
-                <div class="col-6">
-                    <label class="small fw-bold opacity-75">Descuento ($)</label>
-                    <input type="number" name="discount_amount" id="discount-input" form="pos-form" class="form-control form-control-sm border-0 shadow-sm" value="0" step="0.01">
-                </div>
-                <div class="col-6">
-                    <label class="small fw-bold opacity-75">Recargo ($)</label>
-                    <input type="number" name="surcharge_amount" id="surcharge-input" form="pos-form" class="form-control form-control-sm border-0 shadow-sm" value="0" step="0.01">
-                </div>
-            </div>
-        </div>
+        <div class="pos-lines" id="cart-items" aria-live="polite"></div>
 
-        <div class="card border-0 shadow-sm p-3 mb-3 bg-primary text-white">
-            <h3 class="mb-0 d-flex justify-content-between">
-                <span>Total:</span>
-                <span>$<span id="total-amount">0.00</span></span>
-            </h3>
-        </div>
-        <form method="post" id="pos-form">
-            {% csrf_token %}
-            <input type="hidden" name="cart_data" id="cart-data">
-            <input type="hidden" name="client_uuid" id="client-uuid">
-            <input type="hidden" name="price_list" id="form-price-list" value="default">
-            <input type="hidden" name="customer_id" id="form-customer-id">
-            <input type="hidden" name="points_redeemed" id="form-points-redeemed">
-            <input type="hidden" name="points_discount" id="form-points-discount">
-            <input type="hidden" name="payment_method" id="form-payment-method">
-            <input type="hidden" name="payments_data" id="form-payments-data">
-            <input type="hidden" name="sale_status" id="form-sale-status" value="COMPLETED">
-            <button type="submit" class="btn btn-success w-100 py-3 fw-bold rounded-3 shadow" id="confirm-sale-btn">
-                <i class="bi bi-check2-circle me-2"></i><span id="confirm-sale-label">CONFIRMAR VENTA</span>
-            </button>
-            <div class="d-flex justify-content-end align-items-center gap-2 mt-2 small opacity-75">
-                <label for="ticket-width" class="mb-0">Ticket</label>
-                <select id="ticket-width" class="form-select form-select-sm w-auto">
-                    <option value="80">80mm</option>
-                    <option value="58">58mm</option>
-                </select>
+        <div class="pos-cart-foot">
+            <details class="pos-extras">
+                <summary><i class="bi bi-sliders"></i> Descuento, recargo y ticket</summary>
+                <div class="row g-2 mt-1">
+                    <div class="col-6">
+                        <label class="small fw-semibold text-muted" for="discount-input">Descuento ($)</label>
+                        <input type="number" name="discount_amount" id="discount-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0">
+                    </div>
+                    <div class="col-6">
+                        <label class="small fw-semibold text-muted" for="surcharge-input">Recargo ($)</label>
+                        <input type="number" name="surcharge_amount" id="surcharge-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0">
+                    </div>
+                    <div class="col-12 d-flex align-items-center justify-content-end gap-2 small text-muted">
+                        <label for="ticket-width" class="mb-0">Ticket</label>
+                        <select id="ticket-width" class="form-select form-select-sm w-auto">
+                            <option value="80">80mm</option>
+                            <option value="58">58mm</option>
+                        </select>
+                    </div>
+                </div>
+            </details>
+
+            <!-- Cobro: botones de pago rápido o varios medios (SPEC-POS-08 §8.1) -->
+            <div>
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="small fw-bold text-muted text-uppercase" id="payments-label">Cobro</span>
+                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" id="add-payment"><i class="bi bi-plus-circle me-1"></i>Pago mixto</button>
+                </div>
+                <div class="pay-grid" id="quick-pay"></div>
+                <div id="payment-rows" class="mt-2"></div>
+                <div id="payments-status" class="small mt-1"></div>
             </div>
-        </form>
-    </div>
+
+            <div>
+                <div class="pos-breakdown d-none" id="pos-breakdown"></div>
+                <div class="pos-total">
+                    <span class="pos-total-label">Total</span>
+                    <!-- #total-amount guarda el número sin formato: lo lee pos-offline.js -->
+                    <span class="pos-total-value num"><span id="total-display">$0,00</span><span id="total-amount" hidden>0.00</span></span>
+                </div>
+            </div>
+
+            <form method="post" id="pos-form">
+                {% csrf_token %}
+                <input type="hidden" name="cart_data" id="cart-data">
+                <input type="hidden" name="client_uuid" id="client-uuid">
+                <input type="hidden" name="price_list" id="form-price-list" value="default">
+                <input type="hidden" name="customer_id" id="form-customer-id">
+                <input type="hidden" name="points_redeemed" id="form-points-redeemed">
+                <input type="hidden" name="points_discount" id="form-points-discount">
+                <input type="hidden" name="payment_method" id="form-payment-method">
+                <input type="hidden" name="payments_data" id="form-payments-data">
+                <input type="hidden" name="sale_status" id="form-sale-status" value="COMPLETED">
+                <button type="submit" class="btn btn-success w-100 fw-bold pos-confirm" id="confirm-sale-btn" disabled>
+                    <i class="bi bi-check2-circle me-2"></i><span id="confirm-sale-label">CONFIRMAR VENTA</span><span class="kbd d-none d-md-inline">F9</span>
+                </button>
+            </form>
+        </div>
+    </aside>
 </div>
 
-{% if session_from_previous_day %}
-<!-- Cierre rápido de caja abierta desde un día anterior -->
-<div class="modal fade" id="closeCashPosModal" tabindex="-1">
-    <div class="modal-dialog modal-sm modal-dialog-centered">
-        <form action="{% url 'finance:close_cash' %}" method="post" class="modal-content border-0 shadow-lg rounded-4">
-            {% csrf_token %}
-            <input type="hidden" name="next" value="{% url 'sales:pos' %}">
-            <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold">Cerrar Caja #{{ active_session.id }}</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body p-4">
-                <label class="form-label small fw-bold">Efectivo Físico en Cajón ($)</label>
-                <div class="input-group mb-3">
-                    <span class="input-group-text border-0 bg-light">$</span>
-                    <input type="number" name="declared_cash" class="form-control border-0 bg-light fw-bold" required min="0" step="0.01">
-                </div>
-                <label class="form-label small fw-bold">Total Comprobantes Digitales / Transferencias / Tarjetas ($)</label>
-                <div class="input-group mb-3">
-                    <span class="input-group-text border-0 bg-light">$</span>
-                    <input type="number" name="declared_digital" class="form-control border-0 bg-light fw-bold" required min="0" step="0.01" value="0">
-                </div>
-                <input type="text" name="notes" class="form-control border-0 bg-light" placeholder="Observaciones de Cierre (opcional)">
-            </div>
-            <div class="modal-footer border-0 p-4 pt-0">
-                <button type="submit" class="btn btn-danger w-100 rounded-pill fw-bold">CERRAR CAJA</button>
-            </div>
-        </form>
-    </div>
-</div>
-{% endif %}
+<!-- Acceso al carrito en celulares (el carrito queda debajo de los productos) -->
+<a href="#pos-cart" class="btn btn-primary d-lg-none position-fixed bottom-0 start-50 translate-middle-x mb-3 rounded-pill shadow px-4 fw-bold" id="mobile-cart-link" style="z-index: 1080; min-height: 48px; display: flex; align-items: center;">
+    <i class="bi bi-cart3 me-2"></i><span id="mobile-cart-text">Carrito vacío</span>
+</a>
+
+<div class="pos-feedback" id="pos-feedback" role="status" aria-live="assertive"></div>
 
 <!-- Modal Nuevo Cliente Rápido -->
 <div class="modal fade" id="newCustomerModal" tabindex="-1">
-    <div class="modal-dialog">
-        <form action="{% url 'customers:customer_create' %}" method="post" class="modal-content border-0 shadow">
+    <div class="modal-dialog modal-dialog-centered">
+        <form action="{% url 'customers:customer_create' %}" method="post" class="modal-content">
             {% csrf_token %}
             <div class="modal-header border-0 pb-0">
                 <h5 class="modal-title fw-bold">Registro Rápido de Cliente</h5>
@@ -256,7 +236,7 @@
                 </div>
             </div>
             <div class="modal-footer border-0">
-                <button type="submit" class="btn btn-primary w-100 rounded-pill">Guardar Cliente</button>
+                <button type="submit" class="btn btn-primary w-100 rounded-pill" style="min-height: 48px;">Guardar Cliente</button>
             </div>
         </form>
     </div>
@@ -274,14 +254,55 @@
     const pointsDiscountInfo = document.getElementById('points-discount-info');
     const pointsDiscountVal = document.getElementById('points-discount-val');
     const pointsDiscountInput = document.getElementById('points-discount-input');
+    const skuScanner = document.getElementById('sku-scanner');
+    const cartList = document.getElementById('cart-items');
+    const confirmBtn = document.getElementById('confirm-sale-btn');
 
+    // ---------- Formato (es-AR) ----------
+    const moneyFmt = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const qtyFmt = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false });
+    const fmtMoney = (value) => '$' + moneyFmt.format(Number(value) || 0);
+    const parseDecimal = (value) => parseFloat(String(value ?? '').replace(',', '.'));
+    const normalize = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+    // ---------- Aviso rápido (agregado / auto-ajuste / error) ----------
+    const feedbackEl = document.getElementById('pos-feedback');
+    let feedbackTimer;
+    function feedback(message, kind) {
+        const icon = kind === 'error' ? 'bi-x-octagon-fill' : kind === 'warn' ? 'bi-exclamation-triangle-fill' : 'bi-check-circle-fill';
+        feedbackEl.className = `pos-feedback is-visible is-${kind || 'ok'}`;
+        feedbackEl.innerHTML = `<i class="bi ${icon}"></i><span>${escapeHtml(message)}</span>`;
+        clearTimeout(feedbackTimer);
+        feedbackTimer = setTimeout(() => feedbackEl.classList.remove('is-visible'), kind === 'ok' ? 1400 : 3200);
+    }
+
+    // ---------- Autofoco persistente del buscador ----------
+    function isTypingTarget(el) {
+        return el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+    }
+    // En pantallas táctiles no se fuerza el foco (abriría el teclado virtual en cada toque)
+    const finePointer = window.matchMedia('(pointer: fine)').matches;
+    function refocusScanner() {
+        if (!finePointer || document.querySelector('.modal.show')) return;
+        if (!isTypingTarget(document.activeElement) || document.activeElement === skuScanner) skuScanner.focus({ preventScroll: true });
+    }
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'F2') { e.preventDefault(); skuScanner.focus(); skuScanner.select(); return; }
+        if (e.key === 'F9') { e.preventDefault(); if (!confirmBtn.disabled) document.getElementById('pos-form').requestSubmit(confirmBtn); return; }
+        // Un lector de códigos "tipea": si el foco quedó en un botón o en la página, vuelve al buscador
+        if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(document.activeElement) && !document.querySelector('.modal.show')) {
+            skuScanner.focus({ preventScroll: true });
+        }
+    });
+
+    // ---------- Lista de precios ----------
     priceListSelect.addEventListener('change', function() {
         const listId = this.value;
         document.getElementById('form-price-list').value = listId;
         document.querySelectorAll('.product-item').forEach(el => {
             const btn = el.querySelector('.add-to-cart');
             const productId = btn.dataset.id;
-            
+
             if (!el.dataset.basePrice) {
                 el.dataset.basePrice = btn.dataset.price;
             }
@@ -292,13 +313,14 @@
             }
 
             btn.dataset.price = newPrice;
-            el.querySelector('.text-primary').innerText = '$' + newPrice.toFixed(2);
+            el.querySelector('.js-price').innerText = fmtMoney(newPrice);
         });
-        
+
         cart.forEach(item => {
             if (listId === 'default') {
-                const el = document.querySelector(`.add-to-cart[data-id="${item.id}"]`);
-                if (el) item.price = parseFloat(el.parentElement.parentElement.parentElement.dataset.basePrice || item.price);
+                const btn = document.querySelector(`.add-to-cart[data-id="${item.id}"]`);
+                const el = btn && btn.closest('.product-item');
+                if (el) item.price = parseFloat(el.dataset.basePrice || item.price);
             } else if (productPrices[item.id] && productPrices[item.id][listId]) {
                 item.price = productPrices[item.id][listId];
             }
@@ -312,7 +334,7 @@
         const balance = parseFloat(selected.dataset.balance || 0);
         const points = parseInt(selected.dataset.points || 0);
         const alert = document.getElementById('balance-alert');
-        
+
         document.getElementById('form-customer-id').value = this.value;
 
         // SPEC-CRM-10 §10.1: el segmento del cliente define la lista de precios
@@ -323,7 +345,7 @@
             priceListSelect.value = targetList;
             priceListSelect.dispatchEvent(new Event('change'));
         }
-        
+
         if (balance > 0) alert.classList.remove('d-none');
         else alert.classList.add('d-none');
 
@@ -341,14 +363,14 @@
     document.getElementById('apply-points').addEventListener('click', function() {
         const points = parseInt(pointsToRedeemInput.value || 0);
         const available = parseInt(availablePointsSpan.innerText);
-        
+
         if (points > available) {
-            alert("No tienes suficientes puntos.");
+            feedback("No tiene suficientes puntos.", 'error');
             return;
         }
-        
+
         // Regla: 1 punto = $1 (configurable luego)
-        const discount = points * 1; 
+        const discount = points * 1;
         pointsDiscountVal.innerText = discount.toFixed(2);
         pointsDiscountInput.value = discount;
         pointsDiscountInfo.classList.remove('d-none');
@@ -363,32 +385,94 @@
     }
 
     let cart = [];
+    let lastAddedId = null;
 
-    // Lógica de Escáner Barcode/SKU
-    const skuScanner = document.getElementById('sku-scanner');
-    skuScanner.addEventListener('keypress', function(e) {
-        if (e.key === 'Enter') {
-            const code = this.value.trim();
-            if (code) {
-                let productBtn = document.querySelector(`.add-to-cart[data-barcode="${code}"]`);
-                if (!productBtn) productBtn = document.querySelector(`.add-to-cart[data-sku="${code}"]`);
+    // ---------- Buscador: filtra mientras se escribe, Enter agrega ----------
+    const productItems = Array.from(document.querySelectorAll('.product-item'));
+    const noResults = document.getElementById('no-results');
+    let activeCategory = '';
 
-                if (productBtn) {
-                    productBtn.click();
-                    this.value = '';
-                    this.classList.add('is-valid');
-                    setTimeout(() => this.classList.remove('is-valid'), 500);
-                } else if (addScaleLabel(code)) {
-                    this.value = '';
-                    this.classList.add('is-valid');
-                    setTimeout(() => this.classList.remove('is-valid'), 500);
-                } else {
-                    alert('Producto no encontrado: ' + code);
-                    this.value = '';
-                }
+    function applyFilter() {
+        const q = normalize(skuScanner.value.trim());
+        let visible = 0;
+        productItems.forEach(el => {
+            const matchesText = !q || normalize(el.dataset.name).includes(q) || normalize(el.dataset.sku).includes(q) || (el.dataset.barcode || '').includes(q);
+            const matchesCategory = !activeCategory || el.dataset.category === activeCategory;
+            const show = matchesText && matchesCategory;
+            el.hidden = !show;
+            if (show) visible++;
+        });
+        if (noResults) noResults.classList.toggle('d-none', visible > 0 || !productItems.length);
+        return productItems.filter(el => !el.hidden);
+    }
+
+    function flashScanner(ok) {
+        skuScanner.classList.remove('is-valid', 'is-invalid');
+        void skuScanner.offsetWidth;  // reinicia la animación
+        skuScanner.classList.add(ok ? 'is-valid' : 'is-invalid');
+        setTimeout(() => skuScanner.classList.remove('is-valid', 'is-invalid'), 600);
+    }
+
+    function clearSearch() {
+        skuScanner.value = '';
+        applyFilter();
+    }
+
+    function handleCode(raw) {
+        const code = String(raw || '').trim();
+        if (!code) return;
+        let productBtn = document.querySelector(`.add-to-cart[data-barcode="${CSS.escape(code)}"]`);
+        if (!productBtn) productBtn = document.querySelector(`.add-to-cart[data-sku="${CSS.escape(code)}"]`);
+
+        if (productBtn) {
+            addProduct(productBtn);
+            clearSearch();
+            flashScanner(true);
+        } else if (addScaleLabel(code)) {
+            clearSearch();
+            flashScanner(true);
+        } else {
+            // Búsqueda por nombre con un único resultado visible: Enter lo agrega
+            const visible = applyFilter();
+            if (visible.length === 1) {
+                addProduct(visible[0].querySelector('.add-to-cart'));
+                clearSearch();
+                flashScanner(true);
+            } else if (visible.length === 0) {
+                feedback('Producto no encontrado: ' + code, 'error');
+                flashScanner(false);
+                skuScanner.select();
+            } else {
+                feedback(`${visible.length} productos coinciden: tocá el que corresponda`, 'warn');
             }
         }
+    }
+
+    skuScanner.addEventListener('input', applyFilter);
+    skuScanner.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { e.preventDefault(); handleCode(this.value); }
+        else if (e.key === 'Escape') { clearSearch(); }
     });
+
+    // Chips de categorías (a partir de los productos de la grilla)
+    (function buildCategoryChips() {
+        const box = document.getElementById('category-chips');
+        const names = Array.from(new Set(productItems.map(el => el.dataset.category))).sort((a, b) => a.localeCompare(b, 'es'));
+        if (names.length < 2) { box.remove(); return; }
+        ['', ...names].forEach(name => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'pos-chip' + (name === '' ? ' is-active' : '');
+            chip.textContent = name || 'Todos';
+            chip.addEventListener('click', () => {
+                activeCategory = name;
+                box.querySelectorAll('.pos-chip').forEach(c => c.classList.toggle('is-active', c === chip));
+                applyFilter();
+                refocusScanner();
+            });
+            box.append(chip);
+        });
+    })();
 
     // Etiquetas de balanza (EAN-13 que empieza con 20-29): suman el peso exacto de la etiqueta a la
     // línea del producto (una línea por producto, como el resto del POS). Funciona sin conexión.
@@ -409,7 +493,7 @@
             id: btn.dataset.id, name: btn.dataset.name, price: parseFloat(btn.dataset.price),
             qty: isWeighed ? 1 : qty, unit, weight: isWeighed ? qty : null,
         });
-        updateCart();
+        afterAdd(btn, isWeighed ? `${qtyFmt.format(qty)} kg` : null);
         return true;
     }
 
@@ -417,41 +501,88 @@
         if (!window.ImpulsoBarcode) return;
         ImpulsoBarcode.openCamera({
             title: 'Escanear producto o etiqueta de balanza',
-            onCode: (code) => {
-                skuScanner.value = code;
-                skuScanner.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter' }));
-            },
+            onCode: (code) => handleCode(code),
         });
     });
+
+    function addProduct(btn) {
+        const id = btn.dataset.id;
+        const name = btn.dataset.name;
+        const price = parseFloat(btn.dataset.price);
+        const unit = btn.dataset.unit;
+
+        const existing = cart.find(item => item.id === id);
+        if (existing) {
+            if (unit === 'kg') existing.weight = Math.round(((existing.weight || 0) + 1) * 1000) / 1000;
+            else existing.qty++;
+        }
+        else cart.push({ id, name, price, qty: 1, unit, weight: unit === 'kg' ? 1 : null });
+        afterAdd(btn);
+    }
+
+    // SPEC-INV-02 §3.2: vender sobre stock cero nunca se bloquea; se avisa que habrá auto-ajuste
+    function needsAutoAdjust(item) {
+        const btn = document.querySelector(`.add-to-cart[data-id="${item.id}"]`);
+        if (!btn) return false;
+        const stock = parseFloat(btn.dataset.stock);
+        const quantity = item.unit === 'kg' ? item.weight : item.qty;
+        return Number.isFinite(stock) && quantity > stock;
+    }
+
+    function afterAdd(btn, detail) {
+        lastAddedId = btn.dataset.id;
+        updateCart();
+        btn.classList.add('is-added');
+        setTimeout(() => btn.classList.remove('is-added'), 450);
+        const item = cart.find(i => i.id === btn.dataset.id);
+        if (item && needsAutoAdjust(item)) {
+            feedback(`${btn.dataset.name}: sin stock cargado. Se registra auto-ajuste por desposte.`, 'warn');
+        } else {
+            feedback(`Agregado: ${btn.dataset.name}${detail ? ' · ' + detail : ''}`, 'ok');
+        }
+        refocusScanner();
+    }
 
     document.querySelectorAll('.add-to-cart').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const id = btn.dataset.id;
-            const name = btn.dataset.name;
-            const price = parseFloat(btn.dataset.price);
-            const unit = btn.dataset.unit;
-
-            const existing = cart.find(item => item.id === id);
-            if (existing) {
-                if (unit === 'kg') existing.weight = (existing.weight || 0) + 1;
-                else existing.qty++;
-            }
-            else cart.push({ id, name, price, qty: 1, unit, weight: unit === 'kg' ? 1 : null });
-            updateCart();
-        });
+        btn.addEventListener('click', () => addProduct(btn));
     });
 
-    window.updateWeight = function(index, weight) {
-        cart[index].weight = parseFloat(weight);
+    // ---------- Carrito ----------
+    function setQuantity(index, value) {
+        const item = cart[index];
+        if (!item) return;
+        const quantity = item.unit === 'kg' ? Math.round(value * 1000) / 1000 : Math.round(value);
+        if (!Number.isFinite(quantity) || quantity <= 0) { cart.splice(index, 1); }
+        else if (item.unit === 'kg') item.weight = quantity;
+        else item.qty = quantity;
         updateCart();
     }
 
+    cartList.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-action]');
+        if (!btn) return;
+        const index = Number(btn.dataset.index);
+        const item = cart[index];
+        if (!item) return;
+        const step = item.unit === 'kg' ? 0.1 : 1;
+        const current = item.unit === 'kg' ? item.weight : item.qty;
+        if (btn.dataset.action === 'inc') setQuantity(index, current + step);
+        else if (btn.dataset.action === 'dec') setQuantity(index, current - step);
+        else if (btn.dataset.action === 'remove') { cart.splice(index, 1); updateCart(); }
+        refocusScanner();
+    });
+    cartList.addEventListener('change', (e) => {
+        if (!e.target.matches('.qty-input')) return;
+        setQuantity(Number(e.target.dataset.index), parseDecimal(e.target.value));
+    });
+    cartList.addEventListener('keydown', (e) => {
+        if (e.target.matches('.qty-input') && e.key === 'Enter') { e.preventDefault(); e.target.blur(); skuScanner.focus(); }
+    });
+
     function updateCart() {
-        const list = document.getElementById('cart-items');
-        list.innerHTML = '';
         let subtotal_items = 0;
-        const currentDay = new Date().getDay();
-        const djangoDay = (currentDay + 6) % 7; 
+        let promoTotal = 0;
+        const rows = [];
 
         cart.forEach((item, index) => {
             let itemPrice = item.price;
@@ -463,32 +594,47 @@
                 if (isTarget) {
                     if (promo.type === 'PERCENT') {
                         itemPrice -= itemPrice * (promo.discount / 100);
-                        promoApplied = `<span class="badge bg-success-subtle text-success ms-2 small">-${promo.discount}%</span>`;
+                        promoApplied = `<span class="promo-flag">-${promo.discount}%</span>`;
                     }
                 }
             });
 
-            const quantity = item.unit === 'kg' ? item.weight : item.qty;
+            const isKg = item.unit === 'kg';
+            const quantity = isKg ? item.weight : item.qty;
             subtotal_items += itemPrice * quantity;
-            
-            list.innerHTML += `
-                <li class="list-group-item d-flex justify-content-between lh-sm">
-                    <div>
-                        <h6 class="my-0">${escapeHtml(item.name)} ${promoApplied}</h6>
-                        <small class="text-muted">
-                            ${item.unit === 'kg' ? 
-                                `<input type="number" step="0.001" value="${item.weight}" onchange="updateWeight(${index}, this.value)" class="form-control form-control-sm d-inline-block w-50"> kg` 
-                                : `x${item.qty}`} a $${itemPrice.toFixed(2)}
-                        </small>
+            promoTotal += (item.price - itemPrice) * quantity;
+            const adjust = needsAutoAdjust(item)
+                ? '<span class="adjust-flag" title="Se vende sobre stock cero: el sistema registra un auto-ajuste (AUTO_ADJUST_IN)"><i class="bi bi-arrow-repeat"></i>auto-ajuste</span>'
+                : '';
+            const qtyValue = isKg ? qtyFmt.format(quantity) : String(quantity);
+
+            rows.push(`
+                <div class="pos-line${String(item.id) === String(lastAddedId) ? ' is-new' : ''}">
+                    <div class="min-w-0">
+                        <div class="pos-line-name">${escapeHtml(item.name)}${promoApplied}${adjust}</div>
+                        <div class="pos-line-sub num">${fmtMoney(itemPrice)}${isKg ? ' / kg' : ' c/u'}</div>
                     </div>
-                    <div class="text-end">
-                        <span class="text-muted d-block">$${(itemPrice * quantity).toFixed(2)}</span>
-                        <button class="btn btn-sm btn-link text-danger p-0" onclick="remove(${index})">Eliminar</button>
+                    <div class="pos-line-total num">${fmtMoney(itemPrice * quantity)}</div>
+                    <div class="pos-line-ctrl">
+                        <button type="button" class="qty-btn" data-action="dec" data-index="${index}" aria-label="Restar"><i class="bi bi-dash-lg"></i></button>
+                        <input type="text" inputmode="decimal" class="form-control qty-input" data-index="${index}" value="${qtyValue}" aria-label="Cantidad de ${escapeHtml(item.name)}">
+                        <button type="button" class="qty-btn" data-action="inc" data-index="${index}" aria-label="Sumar"><i class="bi bi-plus-lg"></i></button>
+                        <span class="qty-unit">${isKg ? 'kg' : 'u.'}</span>
+                        <button type="button" class="qty-btn is-remove" data-action="remove" data-index="${index}" aria-label="Quitar ${escapeHtml(item.name)}"><i class="bi bi-trash3"></i></button>
                     </div>
-                </li>
-            `;
+                </div>
+            `);
             item.discounted_price = itemPrice;
         });
+
+        cartList.innerHTML = rows.length ? rows.join('') : `
+            <div class="empty-state">
+                <i class="bi bi-upc-scan"></i>
+                Escaneá o tocá un producto para empezar la venta.
+            </div>`;
+        const fresh = cartList.querySelector('.pos-line.is-new');
+        if (fresh) fresh.scrollIntoView({ block: 'nearest' });
+        lastAddedId = null;
 
         const discount = parseFloat(document.getElementById('discount-input').value || 0);
         const pointsDiscount = parseFloat(pointsDiscountInput.value || 0);
@@ -497,9 +643,26 @@
 
         currentTotal = Math.max(0, Math.round(total * 100) / 100);
         document.getElementById('total-amount').innerText = currentTotal.toFixed(2);
+        document.getElementById('total-display').innerText = fmtMoney(currentTotal);
+
+        // Desglose solo cuando hay algo que explicar
+        const breakdown = document.getElementById('pos-breakdown');
+        const parts = [];
+        if (promoTotal > 0.004) parts.push(['Promociones', -promoTotal]);
+        if (discount) parts.push(['Descuento', -discount]);
+        if (pointsDiscount) parts.push(['Puntos', -pointsDiscount]);
+        if (surcharge) parts.push(['Recargo', surcharge]);
+        if (parts.length) parts.unshift(['Subtotal', subtotal_items + promoTotal]);
+        breakdown.innerHTML = parts.map(([label, value]) => `<div><span>${label}</span><span class="num">${value < 0 ? '−' : ''}${fmtMoney(Math.abs(value))}</span></div>`).join('');
+        breakdown.classList.toggle('d-none', !parts.length);
+
+        const units = cart.length;
+        confirmBtn.disabled = !units;
+        document.getElementById('mobile-cart-text').textContent = units ? `${units} ítem${units > 1 ? 's' : ''} · ${fmtMoney(currentTotal)}` : 'Carrito vacío';
+
         renderPayments();
         document.getElementById('cart-data').value = JSON.stringify(cart);
-        
+
         document.getElementById('form-points-redeemed').value = document.getElementById('points-to-redeem').value || 0;
         document.getElementById('form-points-discount').value = pointsDiscount;
     }
@@ -508,6 +671,7 @@
     const paymentMethods = [{% for pm in payment_methods %}{ id: '{{ pm.id }}', name: '{{ pm.name|escapejs }}' }{% if not forloop.last %}, {% endif %}{% endfor %}];
     const paymentRowsEl = document.getElementById('payment-rows');
     const paymentsStatus = document.getElementById('payments-status');
+    const quickPayEl = document.getElementById('quick-pay');
     let currentTotal = 0;
     let saleMode = 'COMPLETED';
     let payments = [];
@@ -539,38 +703,69 @@
         document.getElementById('form-sale-status').value = saleMode;
     }
 
+    // Botones de pago rápido: con un solo medio eligen el medio; en pago mixto agregan una fila
+    function renderQuickPay() {
+        const used = new Set(payments.map(p => String(p.method_id)));
+        quickPayEl.innerHTML = '';
+        paymentMethods.forEach(m => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'pay-btn' + (used.has(String(m.id)) ? ' is-active' : '');
+            btn.textContent = m.name;
+            btn.setAttribute('aria-pressed', used.has(String(m.id)) ? 'true' : 'false');
+            btn.addEventListener('click', () => {
+                if (payments.length <= 1) {
+                    payments = [newPayment(m.id)];
+                    if (saleMode === 'RESERVED') payments[0].manual = true;
+                } else if (!used.has(String(m.id))) {
+                    payments.forEach(p => p.manual = true);
+                    payments.push(newPayment(m.id));
+                }
+                renderPayments();
+                refocusScanner();
+            });
+            quickPayEl.append(btn);
+        });
+    }
+
     function renderPayments() {
         autofillPayments();
         paymentRowsEl.innerHTML = '';
-        payments.forEach((p, i) => {
+        const showRows = payments.length > 1 || saleMode === 'RESERVED';
+        if (showRows) payments.forEach((p, i) => {
             const row = document.createElement('div');
-            row.className = 'input-group input-group-sm mb-1 shadow-sm';
+            row.className = 'input-group input-group-sm mb-1 pay-row';
             const select = document.createElement('select');
-            select.className = 'form-select border-0 bg-body-secondary fw-bold';
+            select.className = 'form-select fw-semibold';
+            select.setAttribute('aria-label', 'Medio de pago');
             paymentMethods.forEach(m => select.add(new Option(m.name, m.id, false, String(m.id) === String(p.method_id))));
-            select.addEventListener('change', () => { p.method_id = select.value; serializePayments(); });
+            select.addEventListener('change', () => { p.method_id = select.value; serializePayments(); renderQuickPay(); });
             const amount = document.createElement('input');
             amount.type = 'number'; amount.step = '0.01'; amount.min = '0';
-            amount.className = 'form-control border-0';
+            amount.className = 'form-control num text-end';
             amount.value = (parseFloat(p.amount) || 0).toFixed(2);
             amount.title = 'Monto';
+            amount.setAttribute('aria-label', 'Monto');
             amount.addEventListener('input', () => { p.amount = amount.value; p.manual = true; updatePaymentsStatus(); serializePayments(); });
             amount.addEventListener('change', () => renderPayments());
             const ref = document.createElement('input');
             ref.type = 'text'; ref.placeholder = 'N° comp.'; ref.value = p.reference;
-            ref.className = 'form-control border-0';
-            ref.style.maxWidth = '6rem';
+            ref.className = 'form-control';
+            ref.style.maxWidth = '6.5rem';
+            ref.setAttribute('aria-label', 'Número de comprobante');
             ref.addEventListener('input', () => { p.reference = ref.value; serializePayments(); });
             row.append(select, amount, ref);
             if (payments.length > 1) {
                 const del = document.createElement('button');
-                del.type = 'button'; del.className = 'btn btn-outline-danger border-0';
-                del.innerHTML = '<i class="bi bi-x"></i>';
+                del.type = 'button'; del.className = 'btn btn-outline-danger';
+                del.innerHTML = '<i class="bi bi-x-lg"></i>';
+                del.setAttribute('aria-label', 'Quitar medio de pago');
                 del.addEventListener('click', () => { payments.splice(i, 1); payments.forEach(x => x.manual = false); renderPayments(); });
                 row.append(del);
             }
             paymentRowsEl.append(row);
         });
+        renderQuickPay();
         updatePaymentsStatus();
         serializePayments();
     }
@@ -579,13 +774,13 @@
         const paid = paymentsSum();
         const diff = Math.round((currentTotal - paid) * 100) / 100;
         if (saleMode === 'RESERVED') {
-            paymentsStatus.className = 'small mt-1 text-warning-emphasis';
-            paymentsStatus.textContent = `Seña: $${paid.toFixed(2)} — Saldo a cobrar al entregar: $${Math.max(0, diff).toFixed(2)}`;
+            paymentsStatus.className = 'small mt-1 text-warn';
+            paymentsStatus.textContent = `Seña: ${fmtMoney(paid)} — Saldo a cobrar al entregar: ${fmtMoney(Math.max(0, diff))}`;
         } else if (payments.length > 1 && diff !== 0) {
-            paymentsStatus.className = 'small mt-1 text-danger fw-bold';
-            paymentsStatus.textContent = diff > 0 ? `Falta asignar $${diff.toFixed(2)}` : `Excede el total en $${Math.abs(diff).toFixed(2)}`;
+            paymentsStatus.className = 'small mt-1 text-danger-soft fw-bold';
+            paymentsStatus.textContent = diff > 0 ? `Falta asignar ${fmtMoney(diff)}` : `Excede el total en ${fmtMoney(Math.abs(diff))}`;
         } else if (payments.length > 1) {
-            paymentsStatus.className = 'small mt-1 text-success';
+            paymentsStatus.className = 'small mt-1 text-ok';
             paymentsStatus.textContent = 'Los pagos cubren el total.';
         } else {
             paymentsStatus.textContent = '';
@@ -605,6 +800,8 @@
             saleMode = radio.value;
             document.getElementById('payments-label').textContent = saleMode === 'RESERVED' ? 'Seña' : 'Cobro';
             document.getElementById('confirm-sale-label').textContent = saleMode === 'RESERVED' ? 'REGISTRAR PEDIDO CON SEÑA' : 'CONFIRMAR VENTA';
+            confirmBtn.classList.toggle('btn-success', saleMode !== 'RESERVED');
+            confirmBtn.classList.toggle('btn-warning', saleMode === 'RESERVED');
             payments = [newPayment(payments.length ? payments[0].method_id : null)];
             if (saleMode === 'RESERVED') payments[0].manual = true;
             renderPayments();
@@ -616,11 +813,11 @@
         if (saleMode === 'COMPLETED' && payments.length > 1 && paymentsSum() !== currentTotal) {
             event.preventDefault();
             event.stopImmediatePropagation();
-            alert('La suma de los pagos debe ser igual al total de la venta.');
+            feedback('La suma de los pagos debe ser igual al total de la venta.', 'error');
         } else if (saleMode === 'RESERVED' && paymentsSum() > currentTotal) {
             event.preventDefault();
             event.stopImmediatePropagation();
-            alert('La seña no puede superar el total del pedido.');
+            feedback('La seña no puede superar el total del pedido.', 'error');
         }
     });
 
@@ -635,19 +832,6 @@
     document.getElementById('discount-input').addEventListener('input', updateCart);
     document.getElementById('surcharge-input').addEventListener('input', updateCart);
 
-    window.remove = function (index) {
-        cart.splice(index, 1);
-        updateCart();
-    };
-
-    document.getElementById('search').addEventListener('keyup', function () {
-        const val = this.value.toLowerCase();
-        document.querySelectorAll('.product-item').forEach(el => {
-            const name = el.dataset.name.toLowerCase();
-            el.style.display = name.includes(val) ? 'block' : 'none';
-        });
-    });
-    
     // Usado por pos-offline.js tras guardar una venta localmente
     window.posResetSale = function () {
         cart = [];
@@ -656,12 +840,15 @@
         document.getElementById('discount-input').value = 0;
         document.getElementById('surcharge-input').value = 0;
         resetPoints();
+        clearSearch();
+        refocusScanner();
     };
 
     // Inicializar
     document.getElementById('form-customer-id').value = customerSelect.value;
     document.getElementById('form-price-list').value = priceListSelect.value;
-    renderPayments();
+    updateCart();
+    refocusScanner();
 </script>
 <script>
     window.POS_SCALE_CONFIG = { pluDigits: {{ config.balanza_digitos_plu|default:5 }}, mode: "{{ config.balanza_formato|default:'peso' }}" };
