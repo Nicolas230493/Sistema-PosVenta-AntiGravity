@@ -1,46 +1,50 @@
 {% extends 'base.html' %}
 {% load l10n %}
 
-{% block page_title %}{{ title }}{% endblock %}
+{% block page_title %}{{ title|default:"Nueva compra" }}{% endblock %}
 
 {% block content %}
-<div class="row">
-    <div class="col-md-4">
-        <div class="card border-0 shadow-sm rounded-4 mb-4">
-            <div class="card-body p-4">
-                <h5 class="fw-bold mb-4">Datos de la Factura</h5>
+<div class="row g-3">
+    <div class="col-lg-4">
+        <div class="panel sticky-lg-top sticky-below-topbar">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-receipt"></i>Datos de la factura</h3>
+            </div>
+            <div class="panel-body">
                 <form id="purchase-form" method="post">
                     {% csrf_token %}
                     <div class="mb-3">
-                        <label class="form-label small fw-bold">Proveedor</label>
-                        <select name="supplier_id" class="form-select border-0 bg-body-secondary" required>
+                        <label class="form-label">Proveedor</label>
+                        <select name="supplier_id" class="form-select" required>
                             <option value="">Seleccionar...</option>
                             {% for supplier in suppliers %}
                                 <option value="{{ supplier.id }}">{{ supplier.name }}</option>
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="mb-4">
-                        <label class="form-label small fw-bold">Número de Factura</label>
-                        <input type="text" name="invoice_number" class="form-control border-0 bg-body-secondary" placeholder="Ej: 0001-00001234">
+                    <div class="mb-3">
+                        <label class="form-label">Número de factura</label>
+                        <input type="text" name="invoice_number" class="form-control mono" placeholder="Ej: 0001-00001234">
                     </div>
                     <input type="hidden" name="items_data" id="items-data">
-                    <button type="submit" class="btn btn-success w-100 py-3 fw-bold rounded-3 shadow">
-                        <i class="bi bi-check-lg me-2"></i>GUARDAR COMPRA
+                    <button type="submit" class="btn btn-success btn-lg w-100">
+                        <i class="bi bi-check-lg me-2"></i>Guardar compra
                     </button>
                 </form>
             </div>
         </div>
     </div>
 
-    <div class="col-md-8">
-        <div class="card border-0 shadow-sm rounded-4">
-            <div class="card-body p-4">
-                <h5 class="fw-bold mb-4">Productos en la Compra</h5>
-                
-                <div class="row g-2 mb-4">
+    <div class="col-lg-8">
+        <div class="panel">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-basket"></i>Productos en la compra</h3>
+            </div>
+            <div class="panel-body">
+                <div class="row g-2">
                     <div class="col-md-6">
-                        <select id="product-selector" class="form-select border-0 bg-body-secondary">
+                        <label class="form-label" for="product-selector">Producto</label>
+                        <select id="product-selector" class="form-select">
                             <option value="">Seleccionar Producto...</option>
                             {% for product in products %}
                                 <option value="{{ product.id }}" data-name="{{ product.name }}" data-cost="{{ product.cost_price|unlocalize }}" data-discrete="{{ product.is_discrete|yesno:'1,0' }}">
@@ -49,41 +53,43 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="col-md-2">
-                        <input type="number" step="0.001" min="0.001" id="qty-input" class="form-control border-0 bg-body-secondary" placeholder="Cant.">
+                    <div class="col-4 col-md-2">
+                        <label class="form-label" for="qty-input">Cantidad</label>
+                        <input type="number" step="0.001" min="0.001" id="qty-input" class="form-control num" placeholder="Cant.">
                     </div>
-                    <div class="col-md-2">
-                        <input type="number" step="0.01" id="cost-input" class="form-control border-0 bg-body-secondary" placeholder="Costo">
+                    <div class="col-4 col-md-2">
+                        <label class="form-label" for="cost-input">Costo</label>
+                        <input type="number" step="0.01" id="cost-input" class="form-control num" placeholder="Costo">
                     </div>
-                    <div class="col-md-2">
-                        <button type="button" class="btn btn-primary w-100" id="add-item-btn">
-                            <i class="bi bi-plus-lg"></i>
+                    <div class="col-4 col-md-2 d-flex align-items-end">
+                        <button type="button" class="btn btn-primary w-100" id="add-item-btn" title="Agregar a la compra">
+                            <i class="bi bi-plus-lg"></i><span class="visually-hidden">Agregar</span>
                         </button>
                     </div>
                 </div>
+            </div>
 
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle">
-                        <thead class="bg-light">
-                            <tr>
-                                <th>Producto</th>
-                                <th>Cantidad</th>
-                                <th>Costo Unit.</th>
-                                <th>Subtotal</th>
-                                <th class="text-end"></th>
-                            </tr>
-                        </thead>
-                        <tbody id="purchase-items">
-                            <!-- Items dinámicos -->
-                        </tbody>
-                        <tfoot>
-                            <tr class="fw-bold fs-5">
-                                <td colspan="3" class="text-end">TOTAL COMPRA:</td>
-                                <td colspan="2">$<span id="purchase-total">0.00</span></td>
-                            </tr>
-                        </tfoot>
-                    </table>
-                </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Cantidad</th>
+                            <th>Costo Unit.</th>
+                            <th>Subtotal</th>
+                            <th class="text-end"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="purchase-items" class="num">
+                        <!-- Items dinámicos -->
+                    </tbody>
+                    <tfoot>
+                        <tr class="fw-bold fs-5">
+                            <td colspan="3" class="text-end">TOTAL COMPRA:</td>
+                            <td colspan="2" class="num">$<span id="purchase-total">0.00</span></td>
+                        </tr>
+                    </tfoot>
+                </table>
             </div>
         </div>
     </div>

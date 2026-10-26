@@ -561,6 +561,7 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 .btn.d-block, .btn.w-100 { display: flex; }
 .form-control:not(textarea):not([type="color"]), .form-select, .input-group-text { min-height: var(--touch); }
 .form-check-input { width: 1.25em; height: 1.25em; }
+.form-control-color { width: 4.5rem; height: var(--touch); }
 .segmented a, .segmented button { min-height: calc(var(--touch) - 8px); display: inline-flex; align-items: center; }
 
 /* Paneles con tabla: la tabla toca los bordes del panel */
@@ -607,6 +608,10 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 .kv > span:first-child { color: var(--muted); }
 .kv > :last-child { font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
 
+/* Subtotales de un estado de resultados */
+.kv.statement-subtotal { border-bottom: 1px solid var(--line); margin-bottom: .6rem; }
+.kv.statement-subtotal > span:first-child { color: var(--text-strong); font-weight: 700; }
+
 /* Filtros sobre listados */
 .filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
 .filter-bar > div { min-width: 160px; }
@@ -623,6 +628,9 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 /* Acciones por fila: una sola línea, íconos cuadrados de 48 px */
 .row-actions { display: inline-flex; flex-wrap: nowrap; justify-content: flex-end; gap: .25rem; }
 .row-actions > .btn:not(.px-3) { width: var(--touch); padding-inline: 0; }
+
+/* Barra de proporción chica (márgenes, avance) */
+.meter { width: 64px; height: 6px; background: var(--surface-2); }
 
 /* Utilidades que Bootstrap 5.3 no trae */
 .min-w-0 { min-width: 0; }

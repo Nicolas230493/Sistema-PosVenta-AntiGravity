@@ -3,152 +3,156 @@
 {% block page_title %}Órdenes de Compra{% endblock %}
 
 {% block content %}
-<div class="row">
-    <div class="col-12">
-        <div class="card border-0 shadow-sm rounded-4">
-            <div class="card-header bg-transparent border-0 py-4 px-4 d-flex justify-content-between align-items-center">
-                <h5 class="fw-bold mb-0">Órdenes de Compra Generadas</h5>
-                <a href="{% url 'products:order_assistant' %}" class="btn btn-primary rounded-pill px-4">
-                    <i class="bi bi-plus-lg me-1"></i>Nuevo Asistente
-                </a>
+<div class="page-head">
+    <div>
+        <h2>Órdenes de compra generadas</h2>
+        <p>Pedidos a proveedores: recepción, pago y cancelación.</p>
+    </div>
+    <a href="{% url 'products:order_assistant' %}" class="btn btn-primary">
+        <i class="bi bi-plus-lg me-1"></i>Nuevo asistente
+    </a>
+</div>
+
+<div class="panel">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Fecha</th>
+                    <th>Proveedor</th>
+                    <th>Productos</th>
+                    <th class="text-end">Monto Est.</th>
+                    <th>Estado</th>
+                    <th class="text-end">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in orders %}
+                    <tr>
+                        <td class="mono">#{{ order.id }}</td>
+                        <td class="num">{{ order.date|date:"d/m/Y H:i" }}</td>
+                        <td class="fw-bold">{{ order.supplier.name }}</td>
+                        <td>
+                            <span class="chip num">
+                                {{ order.details.all|length }} items
+                            </span>
+                        </td>
+                        <td class="num text-end fw-bold">${{ order.total_amount }}</td>
+                        <td>
+                            {% if order.status == 'PENDING' %}
+                                <span class="chip is-warn">Pendiente</span>
+                            {% elif order.status == 'ORDERED' %}
+                                <span class="chip is-accent">Pedido</span>
+                            {% elif order.status == 'RECEIVED' %}
+                                <span class="chip is-ok">Recibido</span>
+                            {% elif order.status == 'PAID' %}
+                                <span class="chip is-accent">Pagado</span>
+                            {% else %}
+                                <span class="chip is-danger">Cancelado</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            <div class="row-actions">
+                                <button class="btn btn-outline-secondary" title="Ver Detalle"
+                                        data-bs-toggle="modal" data-bs-target="#orderDetail{{ order.id }}">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                                <a href="https://wa.me/{{ order.supplier.phone|default:'' }}?text=Hola%20{{ order.supplier.name }},%20adjunto%20orden%20de%20compra%20#{{ order.id }}"
+                                   target="_blank" class="btn btn-outline-success" title="Enviar por WhatsApp">
+                                    <i class="bi bi-whatsapp"></i>
+                                </a>
+                                <div class="dropdown">
+                                    <button class="btn btn-outline-primary dropdown-toggle" data-bs-toggle="dropdown" title="Cambiar estado">
+                                        <i class="bi bi-gear"></i>
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        {% if order.status == 'PENDING' or order.status == 'ORDERED' %}
+                                        <li>
+                                            <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
+                                                {% csrf_token %}<input type="hidden" name="status" value="RECEIVED">
+                                                <div class="px-3 pt-2">
+                                                    <label class="form-label small mb-1">Vencimiento factura (por defecto 30 días)</label>
+                                                    <input type="date" name="due_date" class="form-control">
+                                                </div>
+                                                <button type="submit" class="dropdown-item py-2"><i class="bi bi-box-seam me-2 text-ok"></i>Marcar como Recibido</button>
+                                            </form>
+                                        </li>
+                                        {% endif %}
+                                        {% if order.status == 'RECEIVED' %}
+                                        <li>
+                                            <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
+                                                {% csrf_token %}<input type="hidden" name="status" value="PAID"><input type="hidden" name="source" value="CASH">
+                                                <button type="submit" class="dropdown-item py-2"><i class="bi bi-cash-coin me-2 text-primary"></i>Marcar como Pagado (Caja)</button>
+                                            </form>
+                                        </li>
+                                        <li>
+                                            <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
+                                                {% csrf_token %}<input type="hidden" name="status" value="PAID"><input type="hidden" name="source" value="BANK">
+                                                <button type="submit" class="dropdown-item py-2"><i class="bi bi-bank me-2 text-primary"></i>Marcar como Pagado (Banco)</button>
+                                            </form>
+                                        </li>
+                                        {% endif %}
+                                        {% if order.status == 'PENDING' or order.status == 'ORDERED' %}
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li>
+                                            <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
+                                                {% csrf_token %}<input type="hidden" name="status" value="CANCELLED">
+                                                <button type="submit" class="dropdown-item py-2 text-danger-soft"><i class="bi bi-x-circle me-2"></i>Cancelar Orden</button>
+                                            </form>
+                                        </li>
+                                        {% endif %}
+                                    </ul>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="7" class="empty-state"><i class="bi bi-clipboard"></i>No hay órdenes de compra registradas.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modales de detalle: fuera de la tabla (un <div> dentro de <tbody> no es HTML válido) -->
+{% for order in orders %}
+<div class="modal fade" id="orderDetail{{ order.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Detalle Orden #{{ order.id }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="bg-light">
+            <div class="modal-body">
+                <p><strong>Proveedor:</strong> {{ order.supplier.name }}</p>
+                <table class="table">
+                    <thead>
                         <tr>
-                            <th class="ps-4">ID</th>
-                            <th>Fecha</th>
-                            <th>Proveedor</th>
-                            <th>Productos</th>
-                            <th>Monto Est.</th>
-                            <th>Estado</th>
-                            <th class="text-end pe-4">Acciones</th>
+                            <th>Producto</th>
+                            <th class="text-end">Cant.</th>
+                            <th class="text-end">Costo Est.</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for order in orders %}
+                        {% for detail in order.details.all %}
                             <tr>
-                                <td class="ps-4">#{{ order.id }}</td>
-                                <td>{{ order.date|date:"d/m/Y H:i" }}</td>
-                                <td class="fw-bold">{{ order.supplier.name }}</td>
-                                <td>
-                                    <span class="badge bg-secondary-subtle text-secondary rounded-pill">
-                                        {{ order.details.all|length }} items
-                                    </span>
-                                </td>
-                                <td class="fw-bold text-primary">${{ order.total_amount }}</td>
-                                <td>
-                                    {% if order.status == 'PENDING' %}
-                                        <span class="badge bg-warning-subtle text-warning rounded-pill">Pendiente</span>
-                                    {% elif order.status == 'ORDERED' %}
-                                        <span class="badge bg-info-subtle text-info rounded-pill">Pedido</span>
-                                    {% elif order.status == 'RECEIVED' %}
-                                        <span class="badge bg-success-subtle text-success rounded-pill">Recibido</span>
-                                    {% elif order.status == 'PAID' %}
-                                        <span class="badge bg-primary-subtle text-primary rounded-pill">Pagado</span>
-                                    {% else %}
-                                        <span class="badge bg-danger-subtle text-danger rounded-pill">Cancelado</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-end pe-4">
-                                    <div class="btn-group">
-                                        <button class="btn btn-outline-secondary btn-sm rounded-start-pill" title="Ver Detalle" 
-                                                data-bs-toggle="modal" data-bs-target="#orderDetail{{ order.id }}">
-                                            <i class="bi bi-eye"></i>
-                                        </button>
-                                        <a href="https://wa.me/{{ order.supplier.phone|default:'' }}?text=Hola%20{{ order.supplier.name }},%20adjunto%20orden%20de%20compra%20#{{ order.id }}" 
-                                           target="_blank" class="btn btn-outline-success btn-sm">
-                                            <i class="bi bi-whatsapp"></i>
-                                        </a>
-                                        <button class="btn btn-outline-primary btn-sm rounded-end-pill dropdown-toggle" data-bs-toggle="dropdown">
-                                            <i class="bi bi-gear"></i>
-                                        </button>
-                                        <ul class="dropdown-menu dropdown-menu-end shadow border-0">
-                                            {% if order.status == 'PENDING' or order.status == 'ORDERED' %}
-                                            <li>
-                                                <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
-                                                    {% csrf_token %}<input type="hidden" name="status" value="RECEIVED">
-                                                    <div class="px-3 pt-2">
-                                                        <label class="form-label small mb-1">Vencimiento factura (por defecto 30 días)</label>
-                                                        <input type="date" name="due_date" class="form-control form-control-sm">
-                                                    </div>
-                                                    <button type="submit" class="dropdown-item py-2"><i class="bi bi-box-seam me-2 text-success"></i>Marcar como Recibido</button>
-                                                </form>
-                                            </li>
-                                            {% endif %}
-                                            {% if order.status == 'RECEIVED' %}
-                                            <li>
-                                                <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
-                                                    {% csrf_token %}<input type="hidden" name="status" value="PAID"><input type="hidden" name="source" value="CASH">
-                                                    <button type="submit" class="dropdown-item py-2"><i class="bi bi-cash-coin me-2 text-primary"></i>Marcar como Pagado (Caja)</button>
-                                                </form>
-                                            </li>
-                                            <li>
-                                                <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
-                                                    {% csrf_token %}<input type="hidden" name="status" value="PAID"><input type="hidden" name="source" value="BANK">
-                                                    <button type="submit" class="dropdown-item py-2"><i class="bi bi-bank me-2 text-primary"></i>Marcar como Pagado (Banco)</button>
-                                                </form>
-                                            </li>
-                                            {% endif %}
-                                            {% if order.status == 'PENDING' or order.status == 'ORDERED' %}
-                                            <li><hr class="dropdown-divider"></li>
-                                            <li>
-                                                <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
-                                                    {% csrf_token %}<input type="hidden" name="status" value="CANCELLED">
-                                                    <button type="submit" class="dropdown-item py-2 text-danger"><i class="bi bi-x-circle me-2"></i>Cancelar Orden</button>
-                                                </form>
-                                            </li>
-                                            {% endif %}
-                                        </ul>
-                                    </div>
-                                </td>
-                            </tr>
-
-                            <!-- Modal Detalle -->
-                            <div class="modal fade" id="orderDetail{{ order.id }}" tabindex="-1">
-                                <div class="modal-dialog">
-                                    <div class="modal-content border-0 shadow rounded-4">
-                                        <div class="modal-header border-0 px-4 pt-4">
-                                            <h5 class="modal-title fw-bold">Detalle Orden #{{ order.id }}</h5>
-                                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                        </div>
-                                        <div class="modal-body p-4">
-                                            <p><strong>Proveedor:</strong> {{ order.supplier.name }}</p>
-                                            <table class="table table-sm">
-                                                <thead>
-                                                    <tr>
-                                                        <th>Producto</th>
-                                                        <th class="text-center">Cant.</th>
-                                                        <th class="text-end">Costo Est.</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {% for detail in order.details.all %}
-                                                        <tr>
-                                                            <td>{{ detail.product.name }}</td>
-                                                            <td class="text-center">{{ detail.quantity|floatformat:"-3" }}</td>
-                                                            <td class="text-end">${{ detail.estimated_cost }}</td>
-                                                        </tr>
-                                                    {% endfor %}
-                                                </tbody>
-                                            </table>
-                                            <div class="text-end mt-3">
-                                                <h5 class="fw-bold">Total: ${{ order.total_amount }}</h5>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                        {% empty %}
-                            <tr>
-                                <td colspan="7" class="text-center py-5 opacity-50">No hay órdenes de compra registradas.</td>
+                                <td>{{ detail.product.name }}</td>
+                                <td class="num text-end">{{ detail.quantity|floatformat:"-3" }}</td>
+                                <td class="num text-end">${{ detail.estimated_cost }}</td>
                             </tr>
                         {% endfor %}
                     </tbody>
                 </table>
+                <div class="kv">
+                    <span>Total</span>
+                    <span class="fs-5">${{ order.total_amount }}</span>
+                </div>
             </div>
         </div>
     </div>
 </div>
+{% endfor %}
 {% endblock %}
