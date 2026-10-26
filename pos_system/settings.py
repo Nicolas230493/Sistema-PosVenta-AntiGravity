@@ -62,10 +62,6 @@ if IS_PRODUCTION:
 # SPEC-FIX-15 §15.1: bloqueo de cuentas a los 30 días de date_joined (solo para demos/pruebas)
 ENABLE_TRIAL_EXPIRATION = os.getenv('ENABLE_TRIAL_EXPIRATION', 'False').lower() in ('true', '1')
 
-# SPEC-UX-18: interfaz por defecto ('proposal_c' o 'classic'); cada equipo puede cambiarla con ?theme=
-UI_THEME = os.getenv('UI_THEME', 'proposal_c')
-UI_CLASSIC_TEMPLATES_DIR = BASE_DIR / 'templates_classic'
-
 
 # Application definition
 
@@ -94,7 +90,6 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'core.themes.UIThemeMiddleware',
     'core.middleware.CurrentUserMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     # Después de MessageMiddleware: ambos usan messages.error() al redirigir
@@ -109,14 +104,8 @@ TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
         'DIRS': [BASE_DIR / 'templates'],
+        'APP_DIRS': True,
         'OPTIONS': {
-            # SPEC-UX-18: con el tema clásico se buscan primero las plantillas de templates_classic/
-            'loaders': [
-                ('core.themes.ThemeCachedLoader', [
-                    'core.themes.ThemeFilesystemLoader',
-                    'django.template.loaders.app_directories.Loader',
-                ]),
-            ],
             'context_processors': [
                 'django.template.context_processors.debug',
                 'django.template.context_processors.request',

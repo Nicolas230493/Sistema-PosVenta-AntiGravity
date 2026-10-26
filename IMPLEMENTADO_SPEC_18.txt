@@ -12,27 +12,17 @@ Migración nueva: core/0007_ui_propuesta_c.
    o mover main a ese tag.
 2. Rama ui-propuesta-c, un commit por etapa (1, 2 y 3). Se puede revertir
    una etapa sola con git revert <commit>.
-3. Selector en vivo, sin tocar base ni migraciones:
-   - Las plantillas rediseñadas quedan en templates/; las clásicas, intactas,
-     en templates_classic/ (base, login, POS, caja, cierre, dashboard, BI y
-     listado de productos). Con el tema clásico ese directorio se busca
-     primero (core/themes.py: loader propio + caché separada por tema).
-   - settings.UI_THEME = os.getenv('UI_THEME', 'proposal_c').
-   - ?theme=classic / ?theme=proposal_c en cualquier URL: queda en la cookie
-     ui_theme de ese equipo (1 año). Menú de usuario: "Vista: Clásica"; en la
-     clásica, "Vista: Propuesta C" sobre Cerrar Sesión (único agregado).
-   - La hoja de la Propuesta C pasa a static/css/theme-proposal-c.css y el
+3. Selector en vivo: se implementó (etapa 1) y después se quitó a pedido
+   (26/10): queda una sola interfaz, la Propuesta C. Para volver al diseño
+   anterior se usa el tag v1.0-ui-clasica o se revierten las etapas.
+   - La hoja de la Propuesta C es static/css/theme-proposal-c.css y el
      <body> lleva la clase theme-proposal-c.
-   - pos-offline.js pinta el semáforo con las clases de cada tema; el
-     manifiesto de la PWA usa los colores del tema elegido.
-   - La migración 0007 solo cambia el color de Configuración, que la
-     interfaz clásica no usa: no afecta al volver atrás.
 
 ======================================================================
 18.2 Integridad del DOM (comparado contra las plantillas clásicas)
 ======================================================================
 - Sin cambios en base, login, cierre de caja, dashboard y BI.
-- Diferencias intencionales (en la clásica siguen igual):
+- Diferencias intencionales (en el tag v1.0-ui-clasica siguen igual):
   · #pos-net-badge / #pos-net-text / #pos-pending-*: se movieron del POS a
     base.html (siguen en la página del POS; pos-offline.js los encuentra).
   · #search: buscador por nombre del POS clásico; en la Propuesta C hay un

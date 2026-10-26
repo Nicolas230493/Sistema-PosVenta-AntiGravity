@@ -176,11 +176,8 @@
     }
 
     // ---------- Semáforo de estado ----------
-    // SPEC-UX-18: la Propuesta C usa píldoras propias; la interfaz clásica, badges de Bootstrap
-    const PROPOSAL_C = document.body.classList.contains('theme-proposal-c');
-
     function setBadge(el, classes) {
-        if (el) el.className = PROPOSAL_C ? `net-pill ${classes}` : `badge rounded-pill px-3 py-2 ${classes}`;
+        if (el) el.className = `net-pill ${classes}`;
     }
 
     async function renderIndicator() {
@@ -189,10 +186,10 @@
         const failed = pending.filter((s) => s.last_error);
 
         if (navigator.onLine) {
-            setBadge(ui.netBadge, PROPOSAL_C ? 'is-online' : 'bg-success-subtle text-success-emphasis fw-normal');
+            setBadge(ui.netBadge, 'is-online');
             if (ui.netText) ui.netText.textContent = 'Conectado';
         } else {
-            setBadge(ui.netBadge, PROPOSAL_C ? 'is-offline' : 'bg-warning text-dark');
+            setBadge(ui.netBadge, 'is-offline');
             if (ui.netText) ui.netText.textContent = 'Modo Sin Conexión (Operando en Local)';
         }
 

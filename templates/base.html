@@ -192,8 +192,6 @@
                         <a class="dropdown-item rounded-2" href="/admin/"><i class="bi bi-database-gear me-2"></i>Administración Django</a>
                         {% endif %}
                         <button class="dropdown-item rounded-2" type="button" onclick="openSearch()"><i class="bi bi-search me-2"></i>Buscar <span class="kbd float-end">Ctrl K</span></button>
-                        {# SPEC-UX-18: comparar con el diseño anterior (queda guardado en este equipo) #}
-                        <a class="dropdown-item rounded-2" href="?theme=classic"><i class="bi bi-layout-sidebar me-2"></i>Vista: Clásica</a>
                         <div class="dropdown-divider"></div>
                         <form action="{% url 'logout' %}" method="post">
                             {% csrf_token %}

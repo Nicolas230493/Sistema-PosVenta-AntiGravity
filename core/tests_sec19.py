@@ -181,6 +181,11 @@ class BiInactiveBadgeTests(TestCase):
         self.assertEqual(top, {'Matambre viejo': True, 'Matambre': False})
         self.assertContains(response, 'Inactivo / Histórico')
 
+    def test_product_list_marks_inactive_products(self):
+        response = self.client.get(reverse('products:product_list') + '?inactivos=1')
+        self.assertContains(response, 'Matambre viejo')
+        self.assertContains(response, 'Inactivo / Histórico')
+
 
 class UnexpectedErrorLoggingTests(TestCase):
     """§19.4: los errores inesperados quedan con traza en el log y el usuario ve un mensaje amable."""
