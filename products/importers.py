@@ -1,17 +1,21 @@
 """SPEC-IMP-04: importador tolerante a fallos para archivos CSV / Excel."""
 import csv
 import io
+import logging
 import re
 import unicodedata
 import uuid
 from decimal import Decimal, InvalidOperation
 
-from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 
 from suppliers.models import Supplier
 
 from .models import Category, PriceLog, Product
-from .signals import can_change_prices, get_current_user, price_change_reason
+from .signals import can_change_prices, get_current_user, mark_system_price_update, price_change_reason
+
+logger = logging.getLogger(__name__)
 
 ENCODINGS = ('utf-8-sig', 'utf-8', 'latin-1')
 
@@ -214,7 +218,9 @@ def import_product_row(row, allow_price_changes=True):
     old_cost = product.cost_price
     for field, value in defaults.items():
         setattr(product, field, value)
-    product.save()  # un cambio de precio de venta queda en el historial por la señal
+    # Importación: flujo del sistema; sin permiso de precios ya se descartaron precio y costo arriba.
+    # Un cambio de precio de venta queda en el historial por la señal.
+    mark_system_price_update(product).save()
     if product.cost_price != old_cost:
         PriceLog.objects.create(product=product, old_price=old_cost, new_price=product.cost_price,
                                 price_type='COST', reason="Importación de archivo", user=get_current_user())
@@ -250,7 +256,10 @@ def import_products(uploaded_file, user=None):
                 else:
                     updated += 1
                 prices_skipped += skipped
+            except (ValueError, ArithmeticError, ValidationError, IntegrityError) as e:
+                warnings.append(f"Fila {line_number} omitida: {e}")
             except Exception as e:
+                logger.exception("Importación: error inesperado en la fila %s", line_number)
                 warnings.append(f"Fila {line_number} omitida: {e}")
     if prices_skipped:
         warnings.append(f"{prices_skipped} producto{'s' if prices_skipped != 1 else ''} existente{'s' if prices_skipped != 1 else ''} "

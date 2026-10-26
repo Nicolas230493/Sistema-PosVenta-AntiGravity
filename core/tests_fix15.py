@@ -165,6 +165,7 @@ class DecimalSerializationTests(TestCase):
 
     def test_purchase_form_cost_is_not_localized(self):
         self.product.cost_price = Decimal('812.35')
+        self.product._system_price_update = True
         self.product.save()
         response = self.client.get(reverse('products:purchase_create'))
         self.assertContains(response, 'data-cost="812.35"')

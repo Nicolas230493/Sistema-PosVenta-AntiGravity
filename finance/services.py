@@ -1,5 +1,5 @@
 """Lógica de caja y rentabilidad (SPEC-FIN-06)."""
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.db import models, transaction
 from django.utils import timezone
@@ -20,6 +20,10 @@ class CashError(Exception):
 
 def _sum(queryset, field):
     return queryset.aggregate(total=models.Sum(field))['total'] or ZERO
+
+
+def _money(value):
+    return Decimal(value).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
 def session_sales(session):
@@ -71,11 +75,12 @@ def compute_expected(session):
     digital += _sum(customer_payments.filter(payment_method__is_digital=True), 'amount')
 
     total_cash_in = sales_cash + customer_payments_cash
+    # SQLite suma los DecimalField como float (ej. 212085.700000000): se redondea a centavos
     return {
-        'cash_in': total_cash_in,
-        'expenses': expenses_total,
-        'expected_cash': session.initial_amount + total_cash_in - expenses_total,
-        'expected_digital': digital,
+        'cash_in': _money(total_cash_in),
+        'expenses': _money(expenses_total),
+        'expected_cash': _money(session.initial_amount + total_cash_in - expenses_total),
+        'expected_digital': _money(digital),
     }
 
 

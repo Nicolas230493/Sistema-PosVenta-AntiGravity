@@ -39,20 +39,38 @@ def price_change_reason(reason):
         _thread_locals.reason = previous
 
 
+def mark_system_price_update(product):
+    """
+    SPEC-SEC-QA-19 §19.2: autoriza el próximo save() de `product` a cambiar precio o costo
+    sin un administrador en el pedido (CPP de compras, importador, comandos, tests).
+    """
+    product._system_price_update = True
+    return product
+
+
 @receiver(pre_save, sender=Product)
 def log_price_change(sender, instance, **kwargs):
     """
-    Historial de precios de venta con usuario y motivo. Fuera de un pedido (comandos, procesos
-    del sistema) no hay usuario; dentro de uno, solo un administrador puede cambiar el precio.
+    Historial de precios de venta con usuario y motivo. Un cambio de precio o costo de un
+    producto existente lo hace un administrador, o un flujo del sistema que lo marcó con
+    mark_system_price_update(); sin ninguna de las dos cosas se rechaza.
     """
     if not instance.pk:
         return
-    old = Product.objects.filter(pk=instance.pk).values('price').first()
-    if old is None or old['price'] == instance.price:
+    old = Product.objects.filter(pk=instance.pk).values('price', 'cost_price').first()
+    if old is None:
+        return
+    price_changed = old['price'] != instance.price
+    if not price_changed and old['cost_price'] == instance.cost_price:
         return
     user = get_current_user()
-    if not can_change_prices(user):
+    system_update = getattr(instance, '_system_price_update', False) is True
+    # La marca vale para un solo guardado
+    instance._system_price_update = False
+    if not system_update and (user is None or not es_administrador(user)):
         raise PermissionDenied(PRICE_CHANGE_DENIED)
+    if not price_changed:
+        return
     PriceLog.objects.create(
         product=instance,
         old_price=old['price'],

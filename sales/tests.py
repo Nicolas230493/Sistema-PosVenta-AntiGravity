@@ -567,6 +567,7 @@ class MixedPaymentAndReservationTests(TestCase):
     def test_sale_detail_freezes_unit_cost(self):
         self._post()
         self.product.cost_price = Decimal('9999.00')
+        self.product._system_price_update = True
         self.product.save()
 
         detail = SaleDetail.objects.get()

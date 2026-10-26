@@ -11,6 +11,7 @@ from django.db.models.functions import ExtractHour
 from datetime import datetime, time, timedelta
 import os
 import json
+import logging
 import pandas as pd
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -63,6 +64,8 @@ def category_update(request, pk):
 from core.models import ActivityLog
 from core.decorators import es_administrador
 from finance.services import net_profit
+
+logger = logging.getLogger(__name__)
 
 @staff_member_required
 def category_delete(request, pk):
@@ -327,10 +330,14 @@ def business_intelligence(request):
         .annotate(count=Count('id'), total=Sum('total_amount')).order_by('hour')
     ]
 
-    # 2. Top Productos (Más vendidos)
+    # 2. Top Productos (Más vendidos). Los desactivados con ventas históricas llevan su etiqueta
     top_products = [
-        {'product__name': row['product__name'] or 'Producto eliminado', 'total_qty': float(row['total_qty'] or 0)}
-        for row in SaleDetail.objects.filter(sale__in=sales).values('product__name')
+        {
+            'product__name': row['product__name'] or 'Producto eliminado',
+            'inactive': row['product__active'] is False,
+            'total_qty': float(row['total_qty'] or 0),
+        }
+        for row in SaleDetail.objects.filter(sale__in=sales).values('product_id', 'product__name', 'product__active')
         .annotate(total_qty=Sum('quantity')).order_by('-total_qty')[:10]
     ]
 
@@ -342,7 +349,7 @@ def business_intelligence(request):
     sold_ids = SaleDetail.objects.filter(
         sale__status=Sale.STATUS_COMPLETED, sale__fecha_hora__gte=sixty_days_ago
     ).values_list('product_id', flat=True)
-    dead_products = Product.objects.exclude(id__in=sold_ids).filter(active=True, created_at__lt=thirty_days_ago, stock__gt=0).annotate(capital=F('stock') * F('cost_price')).order_by('-capital')
+    dead_products = Product.objects.select_related('category', 'supplier').exclude(id__in=sold_ids).filter(active=True, created_at__lt=thirty_days_ago, stock__gt=0).annotate(capital=F('stock') * F('cost_price')).order_by('-capital')
 
     total_dead_capital = dead_products.aggregate(total=Sum(F('stock') * F('cost_price')))['total'] or 0
 
@@ -780,6 +787,7 @@ def import_inventory_excel(request):
         try:
             created, updated, warnings = import_products(uploaded, user=request.user)
         except Exception as e:
+            logger.exception("No se pudo leer el archivo importado %s", uploaded.name)
             messages.error(request, f"No se pudo leer el archivo: {e}")
             return redirect('products:product_list')
 
@@ -812,9 +820,9 @@ def purchase_create(request):
                     product = Product.objects.select_for_update().get(id=item['product_id'])
                     qty, cost = Decimal(str(item['qty'])), Decimal(str(item['cost']))
                     if qty <= 0 or cost < 0:
-                        raise Exception("Las cantidades deben ser mayores a cero y los costos no pueden ser negativos.")
+                        raise ValueError("Las cantidades deben ser mayores a cero y los costos no pueden ser negativos.")
                     if product.is_discrete and (qty % Decimal('1')) != Decimal('0'):
-                        raise Exception(f"El producto '{product.name}' se maneja por unidades enteras y no admite decimales.")
+                        raise ValueError(f"El producto '{product.name}' se maneja por unidades enteras y no admite decimales.")
                     qty = qty.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
                     cost = cost.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                     subtotal = (qty * cost).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
@@ -832,8 +840,13 @@ def purchase_create(request):
                 purchase.save()
                 messages.success(request, "Compra registrada exitosamente.")
                 return redirect('products:purchase_list')
-        except Exception as e:
-            messages.error(request, f"Error: {str(e)}")
+        except (ValueError, SupplierError) as e:
+            messages.error(request, f"Error: {e}")
+        except (ArithmeticError, KeyError, TypeError, Product.DoesNotExist):
+            messages.error(request, "Error: datos de la compra inválidos (producto, cantidad o costo).")
+        except Exception:
+            logger.exception("Error inesperado al registrar una compra")
+            messages.error(request, "Error inesperado al registrar la compra. Quedó registrado para revisión.")
     return render(request, 'products/purchase_form.html', {'suppliers': suppliers, 'products': products})
 
 @login_required

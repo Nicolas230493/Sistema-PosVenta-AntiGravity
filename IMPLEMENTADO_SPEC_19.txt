@@ -1,0 +1,71 @@
+IMPLEMENTACIÓN SPEC-SEC-QA-19 — Concurrencia, blindaje de señales y resiliencia PWA
+Fecha: 26/10/2026
+Base del tag v1.0-ui-clasica: specs 15 a 19 con la interfaz clásica.
+Tests nuevos: core/tests_sec19.py (13 tests).
+
+======================================================================
+19.1 Bloqueo de fila en ventas (sales/services.py)
+======================================================================
+- Ya estaba cumplido: create_sale obtiene cada producto con
+  select_for_update() dentro de transaction.atomic() antes de comparar stock,
+  y apply_stock_for_sale registra AUTO_ADJUST_IN por el faltante exacto y deja
+  el stock en 0,000. No hay descuentos con F('stock') - qty en el proyecto.
+- Test nuevo: si otra venta bajó el stock después de leer el producto, se
+  usa el stock real de la fila bloqueada (ajuste 0,300 y stock 0).
+
+======================================================================
+19.2 Cambios de precio y costo (products/signals.py)
+======================================================================
+- La señal ahora controla precio de venta Y costo (antes solo precio).
+- Un producto existente cambia precio o costo solo si:
+  · el usuario del pedido es superusuario o del grupo Administrador(es), o
+  · el guardado viene marcado como flujo del sistema con
+    mark_system_price_update(product) (pone _system_price_update = True).
+  Sin usuario y sin marca -> PermissionDenied (antes se permitía).
+- La marca vale para UN guardado (la señal la apaga), así no queda
+  "abierta" en el objeto.
+- Flujos marcados: recepción de compras / CPP (suppliers.services.receive_stock,
+  que usan compras, recepción y órdenes de compra) y el importador
+  (products/importers.py; si el usuario no puede cambiar precios, el
+  importador ya descarta precio y costo antes de guardar).
+- Decisión: la recepción de una compra por un Encargado sigue actualizando el
+  costo por CPP, porque es un flujo del sistema, no una edición manual.
+- seed_initial_data no cambia precios de productos existentes: no hizo falta
+  marcarlo. Dos tests que cambiaban el costo a mano ahora usan la marca.
+
+======================================================================
+19.3 Savepoint por venta en la sincronización (sales/views.py)
+======================================================================
+- Cada venta del lote va en su propio transaction.atomic().
+- Además de SaleError, cualquier error inesperado se registra con
+  logger.exception y esa venta vuelve como 'error' con un mensaje genérico;
+  el resto del lote se confirma (antes un error inesperado daba 500 y el
+  equipo reintentaba el lote entero). pos-offline.js deja las ventas con
+  error en la cola para reintentar: no hubo que tocarlo.
+
+======================================================================
+19.4 Redirecciones, BI y logging
+======================================================================
+- Open Redirect: finance/views.py ya validaba `next` con
+  url_has_allowed_host_and_scheme(..., require_https=request.is_secure())
+  en abrir y cerrar caja. No hay otros `next` en el proyecto. Se agregaron
+  tests (externo -> panel de Caja; interno -> se respeta).
+- BI: select_related('category', 'supplier') en Capital Inmovilizado.
+  El Top 10 se agrupa por producto y marca los desactivados con ventas:
+  la etiqueta "[Inactivo / Histórico]" y la barra en gris. La tabla de
+  capital inmovilizado muestra el badge si algún día incluye inactivos
+  (hoy filtra solo activos).
+- Logging: logger.exception en
+  · devoluciones (sales/views.py): las validaciones pasan a ValueError y se
+    muestran igual que antes; lo inesperado se registra con la traza y se
+    muestra un mensaje genérico;
+  · alta de compras (products/views.py): lo mismo;
+  · importar inventario y filas del importador: se mantiene el aviso al
+    usuario y se registra la traza solo de los errores inesperados.
+
+======================================================================
+Arreglos de backend que vinieron de la revisión de la spec 18
+======================================================================
+- compute_expected redondea a centavos (con SQLite el panel de Caja mostraba
+  "$212085,700000000").
+- POS: select_related('category') en la grilla (una consulta por categoría).

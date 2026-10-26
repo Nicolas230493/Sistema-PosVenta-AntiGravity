@@ -23,7 +23,10 @@ from django.utils import timezone
 
 from .utils import generate_sale_pdf, generate_thermal_ticket, generate_total_sales_report
 import json
+import logging
 from decimal import Decimal, InvalidOperation
+
+logger = logging.getLogger(__name__)
 
 SYNC_BATCH_LIMIT = 200
 
@@ -89,7 +92,7 @@ def pos_view(request):
     if not active_session:
         return render(request, 'sales/pos_no_session.html')
 
-    products = Product.objects.filter(active=True).order_by('name')
+    products = Product.objects.filter(active=True).select_related('category').order_by('name')
     customers = Customer.objects.select_related('price_list')
     payment_methods = PaymentMethod.objects.filter(active=True)
     price_lists = PriceList.objects.filter(active=True)
@@ -173,7 +176,8 @@ def pos_catalog(request):
 def sync_sales(request):
     """
     SPEC-SYNC-05 §6.2: recibe el lote de ventas guardadas offline.
-    Idempotente por client_uuid; cada venta se procesa en su propia transacción.
+    Idempotente por client_uuid. SPEC-SEC-QA-19 §19.3: cada venta va en su propio savepoint;
+    si una falla se revierte entera y el resto del lote se confirma igual.
     """
     try:
         payload = json.loads(request.body or b'{}')
@@ -196,20 +200,21 @@ def sync_sales(request):
             results.append({'client_uuid': None, 'status': 'error', 'error': 'Falta client_uuid.'})
             continue
         try:
-            sale, created = create_sale(
-                user=request.user,
-                cart=entry.get('items') or entry.get('cart'),  # SPEC-PWA-11: 'items' (cola nueva) o 'cart'
-                customer_id=entry.get('customer_id'),
-                payment_method_id=entry.get('payment_method_id') or entry.get('payment_method'),
-                payments=entry.get('payments'),
-                status=entry.get('status') or Sale.STATUS_COMPLETED,
-                price_list_id=entry.get('price_list'),
-                discount_amount=entry.get('discount_amount'),
-                surcharge_amount=entry.get('surcharge_amount'),
-                points_redeemed=entry.get('points_redeemed'),
-                client_uuid=client_uuid,
-                client_created_at=entry.get('created_at'),
-            )
+            with transaction.atomic():
+                sale, created = create_sale(
+                    user=request.user,
+                    cart=entry.get('items') or entry.get('cart'),  # SPEC-PWA-11: 'items' (cola nueva) o 'cart'
+                    customer_id=entry.get('customer_id'),
+                    payment_method_id=entry.get('payment_method_id') or entry.get('payment_method'),
+                    payments=entry.get('payments'),
+                    status=entry.get('status') or Sale.STATUS_COMPLETED,
+                    price_list_id=entry.get('price_list'),
+                    discount_amount=entry.get('discount_amount'),
+                    surcharge_amount=entry.get('surcharge_amount'),
+                    points_redeemed=entry.get('points_redeemed'),
+                    client_uuid=client_uuid,
+                    client_created_at=entry.get('created_at'),
+                )
             results.append({
                 'client_uuid': client_uuid,
                 'status': 'created' if created else 'duplicate',
@@ -217,6 +222,11 @@ def sync_sales(request):
             })
         except SaleError as e:
             results.append({'client_uuid': client_uuid, 'status': 'error', 'error': str(e)})
+        except Exception:
+            # Un fallo inesperado no corta el lote: la venta queda en la cola del equipo para reintentar
+            logger.exception("Sincronización offline: error inesperado en la venta %s", client_uuid)
+            results.append({'client_uuid': client_uuid, 'status': 'error',
+                            'error': 'Error inesperado del servidor al registrar la venta.'})
 
     return JsonResponse({'results': results})
 
@@ -383,15 +393,15 @@ def sale_return(request, pk):
                     try:
                         qty_to_return = Decimal(request.POST.get(f'qty_{detail.id}') or '0')
                     except InvalidOperation:
-                        raise Exception(f"Cantidad inválida para {product_name}")
+                        raise ValueError(f"Cantidad inválida para {product_name}")
                     if qty_to_return < 0:
-                        raise Exception("La cantidad a devolver no puede ser negativa.")
+                        raise ValueError("La cantidad a devolver no puede ser negativa.")
                     if qty_to_return > 0:
                         if detail.product is None:
-                            raise Exception("No se puede devolver un producto que ya fue eliminado del sistema.")
+                            raise ValueError("No se puede devolver un producto que ya fue eliminado del sistema.")
                         if qty_to_return > available.get(detail.product_id, Decimal('0')):
                             remaining = max(available.get(detail.product_id, Decimal('0')), Decimal('0'))
-                            raise Exception(f"No se puede devolver más de lo vendido ({product_name}): quedan {remaining.normalize()} por devolver")
+                            raise ValueError(f"No se puede devolver más de lo vendido ({product_name}): quedan {remaining.normalize()} por devolver")
                         available[detail.product_id] -= qty_to_return
                         
                         item_return_amount = detail.price * qty_to_return
@@ -419,7 +429,7 @@ def sale_return(request, pk):
                         return_details_text.append(f"{detail.product.name} ({qty_to_return})")
                 
                 if total_return_amount == 0:
-                    raise Exception("Debe seleccionar al menos un producto para devolver")
+                    raise ValueError("Debe seleccionar al menos un producto para devolver")
                 
                 sale_return.total_amount = total_return_amount
                 sale_return.save()
@@ -448,8 +458,11 @@ def sale_return(request, pk):
                 messages.success(request, f"Devolución #{sale_return.id} procesada correctamente. Stock reincorporado.")
                 return redirect('sales:sale_list')
                 
-        except Exception as e:
-            messages.error(request, f"Error al procesar devolución: {str(e)}")
+        except ValueError as e:
+            messages.error(request, f"Error al procesar devolución: {e}")
+        except Exception:
+            logger.exception("Error inesperado en la devolución de la venta #%s", sale.pk)
+            messages.error(request, "Error inesperado al procesar la devolución. Quedó registrado para revisión.")
             
     return render(request, 'sales/sale_return.html', {'sale': sale})
 

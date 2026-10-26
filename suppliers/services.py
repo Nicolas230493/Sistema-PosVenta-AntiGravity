@@ -8,6 +8,7 @@ from django.utils import timezone
 from finance.models import CashExpense, CashSession
 from finance.services import refresh_session_totals
 from products.models import InventoryMovement, PriceLog, Product
+from products.signals import mark_system_price_update
 
 from .models import Supplier, SupplierAccountMovement
 
@@ -50,7 +51,7 @@ def receive_stock(*, product, quantity, unit_cost, reference, reason, user):
 
     product.stock += quantity
     product.cost_price = new_cost
-    product.save()
+    mark_system_price_update(product).save()
 
     if new_cost != old_cost:
         PriceLog.objects.create(
