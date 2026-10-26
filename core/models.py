@@ -37,8 +37,8 @@ class TurnoCaja(models.Model):
 
 class ConfiguracionSistema(models.Model):
     nombre_empresa = models.CharField(max_length=100, default="Impulso Smart")
-    color_primario = models.CharField(max_length=7, default="#4318ff")
-    modo_oscuro = models.BooleanField(default=False)
+    color_primario = models.CharField(max_length=7, default="#0ea5e9")
+    modo_oscuro = models.BooleanField(default=True)
     logo = models.ImageField(upload_to='logos/', blank=True, null=True)
     # SPEC-INV-09 §9.1: ventana de alerta de vencimientos en el Dashboard
     dias_alerta_vencimiento = models.PositiveIntegerField(default=7, verbose_name="Días de alerta de vencimiento")

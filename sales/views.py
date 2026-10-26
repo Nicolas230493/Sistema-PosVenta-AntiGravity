@@ -15,6 +15,7 @@ from .services import (
     sale_current_account_amount,
 )
 from django.conf import settings
+from core.themes import CLASSIC
 from django.middleware.csrf import get_token
 from django.templatetags.static import static
 from django.urls import reverse
@@ -252,6 +253,7 @@ def web_manifest(request):
     """SPEC-PWA-11 §11.1: manifiesto de la PWA en /manifest.json (instalable, abre directo en el POS)."""
     config = ConfiguracionSistema.get_config()
     name = config.nombre_empresa or 'Impulso Smart POS'
+    classic = getattr(request, 'ui_theme', None) == CLASSIC
     manifest = {
         'name': name,
         'short_name': name[:12],
@@ -260,8 +262,9 @@ def web_manifest(request):
         'scope': '/',
         'display': 'standalone',
         'orientation': 'any',
-        'background_color': '#f4f7fe',
-        'theme_color': '#4318ff',
+        # SPEC-UX-18: base oscura de la Propuesta C; los colores anteriores con la interfaz clásica
+        'background_color': '#f4f7fe' if classic else '#0f172a',
+        'theme_color': '#4318ff' if classic else '#0f172a',
         'lang': 'es',
         'icons': [{
             'src': static('img/pos-icon.svg'),

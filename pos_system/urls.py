@@ -2,7 +2,18 @@ from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from django.templatetags.static import static as static_url
+from django.views.generic import RedirectView
 from sales import views as sales_views
+
+
+class FaviconView(RedirectView):
+    permanent = True
+
+    def get_redirect_url(self, *args, **kwargs):
+        # Se resuelve al pedirlo: con ManifestStaticFilesStorage el nombre con hash existe recién tras collectstatic
+        return static_url('img/pos-icon.svg')
+
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -14,6 +25,8 @@ urlpatterns = [
     # SPEC-PWA-11 §11.1: Service Worker y manifiesto en la raíz (alcance '/')
     path('sw.js', sales_views.service_worker, name='service_worker_root'),
     path('manifest.json', sales_views.web_manifest, name='web_manifest'),
+    # Los navegadores piden /favicon.ico también en páginas sin base.html (ticket térmico)
+    path('favicon.ico', FaviconView.as_view()),
     path('customers/', include('customers.urls')),
     path('finance/', include('finance.urls')),
     path('users/', include('users.urls')),

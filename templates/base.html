@@ -1,16 +1,37 @@
-<!DOCTYPE html>
-<html lang="es">
+{% load static %}<!DOCTYPE html>
+<html lang="es" data-bs-theme="{% if config.modo_oscuro %}dark{% else %}light{% endif %}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Impulso Smart | POS{% endblock %}</title>
     <!-- SPEC-PWA-11: PWA instalable (manifiesto y Service Worker en la raíz) -->
     <link rel="manifest" href="{% url 'web_manifest' %}">
-    <meta name="theme-color" content="#4318ff">
-    
+    <meta name="theme-color" content="#0f172a">
+    <link rel="icon" type="image/svg+xml" href="{% static 'img/pos-icon.svg' %}">
+    <script>
+        // SPEC-UX-18: el tema por defecto sale de Configuración; cada equipo puede cambiarlo (sin parpadeo).
+        (function () {
+            try {
+                const saved = localStorage.getItem('impulso-theme');
+                if (saved === 'light' || saved === 'dark') document.documentElement.setAttribute('data-bs-theme', saved);
+            } catch (e) { /* sin storage */ }
+        })();
+    </script>
+
     <!-- CSS Core -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="{% static 'css/theme-proposal-c.css' %}">
+    <style>
+        :root {
+            --accent: {{ ui_accent.hex }};
+            --accent-rgb: {{ ui_accent.rgb }};
+            --accent-contrast: {{ ui_accent.contrast }};
+            /* Compatibilidad con pantallas que leen el color de los gráficos */
+            --primary-color: {{ ui_accent.hex }};
+            --primary-rgb: {{ ui_accent.rgb }};
+        }
+    </style>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
     <script>
         // Texto cargado por usuarios (nombres de productos/clientes) que se inserta como HTML: se escapa.
@@ -19,171 +40,197 @@
             return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         }
     </script>
-    
-    <style>
-        :root {
-            --primary-color: #4318ff;
-            --primary-rgb: 67, 24, 255;
-        }
-        [data-bs-theme="light"] { --bg-body: #f4f7fe; }
-        [data-bs-theme="dark"] { --bg-body: #0b1437; }
-        body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", "Liberation Sans", Arial, sans-serif; background-color: var(--bg-body); }
-        .sidebar-nav .nav-link { border-radius: 12px; margin: 4px 10px; color: rgba(255,255,255,0.7); }
-        .sidebar-nav .nav-link:hover, .sidebar-nav .nav-link.active { color: #fff; background: rgba(255, 255, 255, 0.08); }
-        .color-dot { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 2px solid rgba(0,0,0,0.1); }
-        #sidebarMenu { transition: margin-left 0.3s ease; }
-        #wrapper.toggled #sidebarMenu { margin-left: -260px; }
-    </style>
     {% block extra_css %}{% endblock %}
 </head>
-<body class="d-flex flex-column min-vh-100" style="overflow-x: hidden;">
+<body class="theme-proposal-c {% block body_class %}{% endblock %}">
+{% with ns=request.resolver_match.namespace un=request.resolver_match.url_name %}
+<div class="app-shell" id="wrapper">
 
-    <div class="d-flex" id="wrapper" style="min-height: 100vh; width: 100%; overflow-x: hidden;">
-        
+    {% if user.is_authenticated %}
+    <!-- SIDEBAR -->
+    <aside class="app-sidebar" id="sidebarMenu" aria-label="Menú principal">
+        <div class="app-brand">
+            <div class="app-brand-mark">
+                {% if config.logo %}<img src="{{ config.logo.url }}" alt="">{% else %}{{ config.nombre_empresa|slice:":1" }}{% endif %}
+            </div>
+            <div class="min-w-0">
+                <div class="app-brand-name text-truncate">{{ config.nombre_empresa }}</div>
+                <div class="app-brand-sub">Punto de venta</div>
+            </div>
+        </div>
+        <nav class="app-nav">
+            <div class="app-nav-title">Operaciones</div>
+            <a class="nav-link {% if un == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}">
+                <i class="bi bi-grid-1x2"></i> Dashboard
+            </a>
+            <a class="nav-link {% if ns == 'sales' and un == 'pos' %}active{% endif %}" href="{% url 'sales:pos' %}">
+                <i class="bi bi-cart3"></i> Ventas / POS
+            </a>
+            {% if perms.finance.view_cashsession %}
+            <a class="nav-link {% if ns == 'finance' and un == 'cash_dashboard' or un == 'cash_session_report' %}active{% endif %}" href="{% url 'finance:cash_dashboard' %}">
+                <i class="bi bi-cash-stack"></i> Caja / Arqueo
+            </a>
+            {% endif %}
+            <a class="nav-link {% if un == 'sale_list' %}active{% endif %}" href="{% url 'sales:sale_list' %}">
+                <i class="bi bi-receipt"></i> Historial Ventas
+            </a>
+            <a class="nav-link {% if un == 'reservation_list' %}active{% endif %}" href="{% url 'sales:reservation_list' %}">
+                <i class="bi bi-bookmark-check"></i> Pedidos / Señas
+            </a>
+            <a class="nav-link {% if un == 'close_cash' %}active{% endif %}" href="{% url 'finance:close_cash' %}">
+                <i class="bi bi-lock"></i> Cerrar Caja
+            </a>
+
+            <div class="app-nav-title">Gestión Comercial</div>
+            {% if perms.customers.view_customer %}
+            <a class="nav-link {% if ns == 'customers' %}active{% endif %}" href="{% url 'customers:customer_list' %}">
+                <i class="bi bi-people"></i> Clientes
+            </a>
+            {% endif %}
+            {% if perms.products.view_product %}
+            <a class="nav-link {% if ns == 'products' and un in 'product_list product_create product_update product_delete product_kardex inventory_history stock_adjust stock_entry_scanner stock_loss_create' %}active{% endif %}" href="{% url 'products:product_list' %}">
+                <i class="bi bi-archive"></i> Inventario
+            </a>
+            {% endif %}
+            <a class="nav-link {% if ns == 'products' and 'category' in un %}active{% endif %}" href="{% url 'products:category_list' %}">
+                <i class="bi bi-tags"></i> Categorías
+            </a>
+            <a class="nav-link {% if ns == 'suppliers' %}active{% endif %}" href="{% url 'suppliers:supplier_list' %}">
+                <i class="bi bi-truck"></i> Proveedores
+            </a>
+            <a class="nav-link {% if ns == 'products' and 'purchase' in un or un == 'order_assistant' %}active{% endif %}" href="{% url 'products:purchase_list' %}">
+                <i class="bi bi-bag-plus"></i> Compras y OC
+            </a>
+            <a class="nav-link {% if un == 'stock_reception' %}active{% endif %}" href="{% url 'products:stock_reception' %}">
+                <i class="bi bi-upc-scan"></i> Recepción por escáner
+            </a>
+            <a class="nav-link {% if ns == 'users' %}active{% endif %}" href="{% url 'users:user_list' %}">
+                <i class="bi bi-person-gear"></i> Gestión de Usuarios
+            </a>
+
+            {% if es_admin %}
+            <div class="app-nav-title">Control y Reportes</div>
+            <a class="nav-link {% if un == 'bi_dashboard' %}active{% endif %}" href="{% url 'products:bi_dashboard' %}"><i class="bi bi-graph-up"></i> Informes / BI</a>
+            <a class="nav-link {% if un == 'fiscal_reports' %}active{% endif %}" href="{% url 'finance:fiscal_reports' %}"><i class="bi bi-file-earmark-bar-graph"></i> Reportes Fiscales</a>
+            <a class="nav-link {% if un == 'profit_report' %}active{% endif %}" href="{% url 'finance:profit_report' %}"><i class="bi bi-calculator"></i> Ganancia Neta</a>
+            <a class="nav-link {% if un == 'admin_tools' %}active{% endif %}" href="{% url 'products:admin_tools' %}"><i class="bi bi-shield-lock"></i> Herramientas</a>
+            {% endif %}
+        </nav>
+        <div class="app-sidebar-foot">Impulso Smart v1.0</div>
+    </aside>
+    <div class="app-backdrop" id="sidebarBackdrop"></div>
+    {% endif %}
+
+    <!-- PAGE CONTENT WRAPPER -->
+    <div class="app-main" id="page-content-wrapper">
         {% if user.is_authenticated %}
-        <!-- SIDEBAR -->
-        <div class="bg-dark text-white" id="sidebarMenu" style="width: 260px; flex-shrink: 0;">
-            <div class="p-3">
-                <h5 class="fw-bold">{{ config.nombre_empresa }}</h5>
+        <header class="app-topbar">
+            <button class="icon-btn" id="sidebarToggle" type="button" aria-label="Mostrar u ocultar el menú" aria-controls="sidebarMenu">
+                <i class="bi bi-list"></i>
+            </button>
+            <div class="min-w-0 me-auto">
+                <h1 class="app-title text-truncate">{% block page_title %}{% endblock %}</h1>
+                <div class="app-clock d-none d-md-block" id="realtime-clock"></div>
             </div>
-            <nav class="sidebar-nav flex-grow-1 overflow-y-auto">
-                <div class="sidebar-section-title px-4 py-2 small opacity-50">Operaciones</div>
-                
-                <a class="nav-link text-white {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}">
-                    <i class="bi bi-grid-1x2 me-2"></i> Dashboard
-                </a>
-                
-                <a class="nav-link text-white {% if 'pos' in request.path %}active{% endif %}" href="{% url 'sales:pos' %}">
-                    <i class="bi bi-cart3 me-2"></i> Ventas / POS
+
+            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <!-- SPEC-UX-18 Etapa 1 / SPEC-PWA-11: semáforo de red (en el POS lo maneja pos-offline.js) -->
+                <div class="d-flex align-items-center gap-2" role="status" aria-live="polite">
+                    <span id="pos-net-badge" class="net-pill is-online" title="Estado de la conexión">
+                        <span class="net-dot"></span><span id="pos-net-text" class="net-label">Conectado</span>
+                    </span>
+                    <a id="pos-pending-badge" href="{% url 'sales:pos' %}" class="net-pill is-pending d-none" title="Ventas guardadas en este equipo, pendientes de enviar al servidor">
+                        <i class="bi bi-cloud-arrow-up"></i><span id="pos-pending-text" class="net-label"></span>
+                    </a>
+                    {% block topbar_status %}{% endblock %}
+                </div>
+
+                <!-- Turno de caja activo (SPEC-POS-03: por estado, sin filtrar por fecha) -->
+                {% now "Ymd" as today_ymd %}
+                <a href="{% if perms.finance.view_cashsession %}{% url 'finance:cash_dashboard' %}{% else %}{% url 'finance:close_cash' %}{% endif %}"
+                   class="status-pill d-none d-sm-inline-flex {% if ui_cash_session %}{% if ui_cash_session.start_date|date:'Ymd' < today_ymd %}is-stale{% else %}is-open{% endif %}{% else %}is-closed{% endif %}"
+                   title="{% if ui_cash_session %}Caja #{{ ui_cash_session.id }} abierta el {{ ui_cash_session.start_date|date:'d/m H:i' }}{% else %}No hay caja abierta{% endif %}">
+                    {% if ui_cash_session %}
+                        <i class="bi bi-unlock-fill"></i><span class="status-label">Caja #{{ ui_cash_session.id }}{% if ui_cash_session.start_date|date:'Ymd' < today_ymd %} · de ayer{% endif %}</span>
+                    {% else %}
+                        <i class="bi bi-lock-fill"></i><span class="status-label">Caja cerrada</span>
+                    {% endif %}
                 </a>
 
-                {% if perms.finance.view_cashsession %}
-                <a class="nav-link text-white {% if 'finance' in request.path %}active{% endif %}" href="{% url 'finance:cash_dashboard' %}">
-                    <i class="bi bi-cash-stack me-2"></i> Caja / Arqueo
-                </a>
+                {% if trial_expiration_enabled and not user.is_superuser %}
+                    {% load custom_filters %}
+                    <span class="status-pill d-none d-lg-inline-flex text-warn" title="Período de prueba">
+                        <i class="bi bi-clock-history"></i>{{ user.date_joined|remaining_trial_days }} días
+                    </span>
                 {% endif %}
 
-                <a class="nav-link text-white {% if request.resolver_match.url_name == 'sale_list' %}active{% endif %}" href="{% url 'sales:sale_list' %}">
-                    <i class="bi bi-receipt me-2"></i> Historial Ventas
-                </a>
+                <button class="icon-btn d-none d-md-inline-grid" type="button" onclick="openSearch()" title="Buscar (Ctrl+K)" aria-label="Buscar">
+                    <i class="bi bi-search"></i>
+                </button>
+                <button class="icon-btn" type="button" onclick="toggleDarkMode()" title="Cambiar tema claro / oscuro" aria-label="Cambiar tema">
+                    <i class="bi bi-moon-stars" id="themeIcon"></i>
+                </button>
 
-                <a class="nav-link text-white {% if request.resolver_match.url_name == 'reservation_list' %}active{% endif %}" href="{% url 'sales:reservation_list' %}">
-                    <i class="bi bi-bookmark-check me-2"></i> Pedidos / Señas
-                </a>
-
-                <a class="nav-link text-white {% if request.resolver_match.url_name == 'close_cash' %}active{% endif %}" href="{% url 'finance:close_cash' %}">
-                    <i class="bi bi-lock me-2"></i> Cerrar Caja
-                </a>
-
-                <div class="sidebar-section-title px-4 py-2 small opacity-50">Gestión Comercial</div>
-
-                {% if perms.customers.view_customer %}
-                <a class="nav-link text-white {% if 'customers' in request.path %}active{% endif %}" href="{% url 'customers:customer_list' %}">
-                    <i class="bi bi-people me-2"></i> Clientes
-                </a>
-                {% endif %}
-
-                {% if perms.products.view_product %}
-                <a class="nav-link text-white {% if 'products' in request.path %}active{% endif %}" href="{% url 'products:product_list' %}">
-                    <i class="bi bi-archive me-2"></i> Inventario
-                </a>
-                {% endif %}
-
-                <a class="nav-link text-white {% if 'categories' in request.path %}active{% endif %}" href="{% url 'products:category_list' %}">
-                    <i class="bi bi-tags me-2"></i> Categorías
-                </a>
-
-                <a class="nav-link text-white {% if 'suppliers' in request.path %}active{% endif %}" href="{% url 'suppliers:supplier_list' %}">
-                    <i class="bi bi-truck me-2"></i> Proveedores
-                </a>
-
-                <a class="nav-link text-white {% if 'purchase' in request.path %}active{% endif %}" href="{% url 'products:purchase_list' %}">
-                    <i class="bi bi-bag-plus me-2"></i> Compras y OC
-                </a>
-
-                <a class="nav-link text-white {% if 'reception' in request.path %}active{% endif %}" href="{% url 'products:stock_reception' %}">
-                    <i class="bi bi-upc-scan me-2"></i> Recepción por escáner
-                </a>
-
-                <a class="nav-link text-white {% if 'users' in request.path %}active{% endif %}" href="{% url 'users:user_list' %}">
-                    <i class="bi bi-people-fill me-2"></i> Gestión de Usuarios
-                </a>
-
-                {% if es_admin %}
-                <div class="px-4 py-2 small opacity-50">CONTROL Y REPORTES</div>
-                <a class="nav-link text-white" href="{% url 'products:bi_dashboard' %}"><i class="bi bi-graph-up me-2"></i> Informes / BI</a>
-                <a class="nav-link text-white" href="{% url 'finance:fiscal_reports' %}"><i class="bi bi-file-earmark-bar-graph me-2"></i> Reportes Fiscales</a>
-                <a class="nav-link text-white" href="{% url 'finance:profit_report' %}"><i class="bi bi-calculator me-2"></i> Ganancia Neta</a>
-                <a class="nav-link text-white" href="{% url 'products:admin_tools' %}"><i class="bi bi-shield-lock me-2"></i> Herramientas</a>
-                {% endif %}
-            </nav>
-            <div class="p-3 border-top border-white border-opacity-10">
-                <form action="{% url 'logout' %}" method="post">
-                    {% csrf_token %}
-                    <button type="submit" class="btn btn-outline-light w-100 rounded-pill"><i class="bi bi-box-arrow-left me-2"></i>Cerrar Sesión</button>
-                </form>
+                <div class="dropdown">
+                    <button class="user-chip" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <span class="avatar">{{ user.get_full_name|default:user.username|slice:":2" }}</span>
+                        <span class="d-none d-lg-flex flex-column align-items-start lh-1 text-start">
+                            <span class="small fw-semibold">{{ user.username }}</span>
+                            <span class="role-badge {{ ui_role.css }} mt-1">{{ ui_role.label }}</span>
+                        </span>
+                        <i class="bi bi-chevron-down small opacity-50 d-none d-lg-inline"></i>
+                    </button>
+                    <div class="dropdown-menu dropdown-menu-end p-2" style="min-width: 240px;">
+                        <div class="px-2 pt-1 pb-2 border-bottom mb-2">
+                            <div class="fw-semibold text-truncate">{{ user.get_full_name|default:user.username }}</div>
+                            <span class="role-badge {{ ui_role.css }}">{{ ui_role.label }}</span>
+                        </div>
+                        {% if es_admin %}
+                        <a class="dropdown-item rounded-2" href="{% url 'configuracion' %}"><i class="bi bi-gear me-2"></i>Configuración</a>
+                        {% endif %}
+                        {% if user.is_staff %}
+                        <a class="dropdown-item rounded-2" href="/admin/"><i class="bi bi-database-gear me-2"></i>Administración Django</a>
+                        {% endif %}
+                        <button class="dropdown-item rounded-2" type="button" onclick="openSearch()"><i class="bi bi-search me-2"></i>Buscar <span class="kbd float-end">Ctrl K</span></button>
+                        {# SPEC-UX-18: comparar con el diseño anterior (queda guardado en este equipo) #}
+                        <a class="dropdown-item rounded-2" href="?theme=classic"><i class="bi bi-layout-sidebar me-2"></i>Vista: Clásica</a>
+                        <div class="dropdown-divider"></div>
+                        <form action="{% url 'logout' %}" method="post">
+                            {% csrf_token %}
+                            <button type="submit" class="dropdown-item rounded-2 text-danger-soft"><i class="bi bi-box-arrow-left me-2"></i>Cerrar Sesión</button>
+                        </form>
+                    </div>
+                </div>
             </div>
+        </header>
+        {% endif %}
+
+        <!-- Mensajes del servidor -->
+        {% if messages %}
+        <div class="app-toasts" aria-live="polite">
+            {% for message in messages %}
+                {% with level=message.tags|default:'info' %}
+                <div class="app-toast alert-{% if level == 'error' %}danger{% else %}{{ level }}{% endif %} is-{% if level == 'error' %}danger{% else %}{{ level }}{% endif %}" role="alert" data-autohide="{% if level == 'success' or level == 'info' %}1{% endif %}">
+                    <i class="bi {% if level == 'success' %}bi-check-circle-fill{% elif level == 'warning' %}bi-exclamation-triangle-fill{% elif level == 'error' %}bi-x-octagon-fill{% else %}bi-info-circle-fill{% endif %}"></i>
+                    <div>{{ message }}</div>
+                    <button type="button" class="btn-close" aria-label="Cerrar"></button>
+                </div>
+                {% endwith %}
+            {% endfor %}
         </div>
         {% endif %}
 
-        <!-- PAGE CONTENT WRAPPER -->
-        <main id="page-content-wrapper" style="flex-grow: 1; width: 100%; min-width: 0; padding: 1.5rem;">
-            {% if user.is_authenticated %}
-            <!-- Topbar -->
-            <nav class="navbar navbar-expand bg-white shadow-sm px-4 py-2 mb-4 d-flex align-items-center rounded-3">
-                <button class="btn btn-link p-0 me-3" id="sidebarToggle">
-                    <i class="bi bi-list fs-3"></i>
-                </button>
-                <h5 class="mb-0 fw-bold">{% block page_title %}{% endblock %}</h5>
-                <div class="ms-3 text-muted small" id="realtime-clock"></div>
-                
-                <div class="d-flex align-items-center ms-auto">
-                    {% block topbar_status %}{% endblock %}
-                    <!-- Theme Toggle -->
-                    <button class="btn btn-link text-dark me-2" onclick="toggleDarkMode()">
-                        <i class="bi bi-moon-stars" id="themeIcon"></i>
-                    </button>
-                    
-                    {% if es_admin %}
-                    <!-- Settings -->
-                    <a href="{% url 'configuracion' %}" class="btn btn-link text-dark me-2"><i class="bi bi-gear"></i></a>
-                    {% endif %}
-
-                    {% if not user.is_superuser %}
-                        {% load custom_filters %}
-                        <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill px-3 py-2 me-3">
-                            <i class="bi bi-clock-history me-1"></i> Días restantes: {{ user.date_joined|remaining_trial_days }}
-                        </span>
-                    {% endif %}
-                    <a href="/admin/" class="btn btn-secondary rounded-pill px-3">{{ user.username }}</a>
-                </div>
-            </nav>
-            {% endif %}
-            
-            <!-- Content -->
-            {% if messages %}
-                {% for message in messages %}
-                    <div class="alert alert-{{ message.tags }}">{{ message }}</div>
-                {% endfor %}
-            {% endif %}
-
+        <main class="app-content">
             {% block content %}{% endblock %}
         </main>
+
+        <footer class="app-footer">
+            <span>&copy; 2026 Impulso Digital Sgo Todos los Derechos Reservados</span>
+            <span class="fw-semibold">Impulso Smart v1.0</span>
+        </footer>
     </div>
-
-    <footer class="footer py-3 bg-body-tertiary border-top mt-auto">
-        <div class="container-fluid px-4">
-            <div class="d-flex justify-content-between align-items-center small opacity-75">
-                <span>&copy; 2026 Impulso Digital Sgo Todos los Derechos Reservados</span>
-                <div class="d-flex gap-3">
-                    <span class="fw-bold text-primary">Impulso Smart v1.0</span>
-                </div>
-            </div>
-        </div>
-    </footer>
-
-
-
+</div>
+{% endwith %}
 
     <!-- Buscador Global Modal -->
     <div class="modal fade" id="searchModal" tabindex="-1">
@@ -205,68 +252,54 @@
 
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{% static 'js/impulso-ui.js' %}"></script>
     <script>
         // Reloj en tiempo real
         function updateClock() {
-            const now = new Date();
-            const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
-            document.getElementById('realtime-clock').innerText = now.toLocaleDateString('es-AR', options);
+            const clock = document.getElementById('realtime-clock');
+            if (!clock) return;
+            const options = { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' };
+            clock.innerText = new Date().toLocaleDateString('es-AR', options);
         }
-        setInterval(updateClock, 1000);
+        setInterval(updateClock, 15000);
         updateClock();
 
-        // Toggle Sidebar
-        const sidebarToggle = document.getElementById("sidebarToggle");
-        if (sidebarToggle) {
-            sidebarToggle.addEventListener("click", function(e) {
+        // Menú lateral: en escritorio se colapsa, en tablet/celular se superpone
+        (function () {
+            const shell = document.getElementById('wrapper');
+            const toggle = document.getElementById('sidebarToggle');
+            const backdrop = document.getElementById('sidebarBackdrop');
+            const mobile = () => window.matchMedia('(max-width: 991.98px)').matches;
+            try { if (localStorage.getItem('impulso-sidebar') === 'collapsed') shell.classList.add('is-collapsed'); } catch (e) { /* sin storage */ }
+            if (toggle) toggle.addEventListener('click', (e) => {
                 e.preventDefault();
-                document.getElementById("wrapper").classList.toggle("toggled");
+                if (mobile()) { shell.classList.toggle('is-open'); return; }
+                shell.classList.toggle('is-collapsed');
+                try { localStorage.setItem('impulso-sidebar', shell.classList.contains('is-collapsed') ? 'collapsed' : 'open'); } catch (e2) { /* sin storage */ }
             });
-        }
+            if (backdrop) backdrop.addEventListener('click', () => shell.classList.remove('is-open'));
+        })();
 
-
-        // Theme & Color Management
-        function setTheme(theme) {
+        // Tema claro / oscuro
+        function setTheme(theme, persist) {
             document.documentElement.setAttribute('data-bs-theme', theme);
-            localStorage.setItem('theme', theme);
-            
-            // Sincronizar switch de sidebar
-            const switchSidebar = document.getElementById('darkModeSidebar');
-            if (switchSidebar) {
-                switchSidebar.checked = (theme === 'dark');
-            }
-
-            const btnLight = document.getElementById('btn-theme-light');
-            const btnDark = document.getElementById('btn-theme-dark');
-            if (btnLight && btnDark) {
-                btnLight.classList.toggle('active', theme === 'light');
-                btnDark.classList.toggle('active', theme === 'dark');
-            }
+            if (persist) { try { localStorage.setItem('impulso-theme', theme); } catch (e) { /* sin storage */ } }
+            const icon = document.getElementById('themeIcon');
+            if (icon) icon.className = theme === 'dark' ? 'bi bi-sun' : 'bi bi-moon-stars';
+            document.dispatchEvent(new CustomEvent('impulso:theme', { detail: { theme } }));
         }
-
         function toggleDarkMode() {
-            const currentTheme = document.documentElement.getAttribute('data-bs-theme');
-            setTheme(currentTheme === 'dark' ? 'light' : 'dark');
+            const current = document.documentElement.getAttribute('data-bs-theme');
+            setTheme(current === 'dark' ? 'light' : 'dark', true);
         }
+        setTheme(document.documentElement.getAttribute('data-bs-theme'), false);
 
-        function setPrimaryColor(hex, rgb, element) {
-            document.documentElement.style.setProperty('--primary-color', hex);
-            document.documentElement.style.setProperty('--primary-rgb', rgb);
-            localStorage.setItem('primaryColor', hex);
-            localStorage.setItem('primaryRGB', rgb);
-
-            document.querySelectorAll('.color-dot').forEach(dot => dot.classList.remove('active'));
-            if (element) {
-                element.classList.add('active');
-            } else {
-                document.querySelectorAll('.color-dot').forEach(dot => {
-                    const bgColor = dot.style.backgroundColor;
-                    if (bgColor.includes(hex) || bgColor.replace(/\s/g, '').includes('rgb(' + rgb + ')')) {
-                        dot.classList.add('active');
-                    }
-                });
-            }
-        }
+        // Avisos del servidor: éxito / info se ocultan solos; errores y advertencias quedan hasta cerrarlos
+        document.querySelectorAll('.app-toast').forEach((toast) => {
+            const dismiss = () => { toast.classList.add('is-leaving'); setTimeout(() => toast.remove(), 220); };
+            toast.querySelector('.btn-close').addEventListener('click', dismiss);
+            if (toast.dataset.autohide) setTimeout(dismiss, 6000);
+        });
 
         // Global Search Logic
         let searchModal;
@@ -275,7 +308,7 @@
                 searchModal = new bootstrap.Modal(document.getElementById('searchModal'));
             }
             searchModal.show();
-            setTimeout(() => document.getElementById('globalSearchInput').focus(), 500);
+            setTimeout(() => document.getElementById('globalSearchInput').focus(), 300);
         }
 
         document.addEventListener('keydown', function(e) {
@@ -301,7 +334,7 @@
                         return;
                     }
                     resultsContainer.innerHTML = data.results.map(r => `
-                        <a href="${escapeHtml(r.url)}" class="d-flex align-items-center p-3 text-decoration-none border-bottom hover-bg-light">
+                        <a href="${escapeHtml(r.url)}" class="d-flex align-items-center p-3 text-decoration-none border-bottom rounded-2">
                             <div class="bg-primary-subtle p-2 rounded-3 me-3">
                                 <i class="bi ${escapeHtml(r.icon)} text-primary"></i>
                             </div>
@@ -314,16 +347,11 @@
                     `).join('');
                 });
         });
-
-        (function() {
-            const savedTheme = localStorage.getItem('theme') || 'light';
-            const savedColor = localStorage.getItem('primaryColor') || '#4318ff';
-            const savedRGB = localStorage.getItem('primaryRGB') || '67, 24, 255';
-            
-            setTheme(savedTheme);
-            setPrimaryColor(savedColor, savedRGB);
-        })();
     </script>
     {% block extra_js %}{% endblock %}
+    {% if user.is_authenticated %}
+    <!-- Semáforo de red fuera del POS (en el POS lo actualiza pos-offline.js) -->
+    <script src="{% static 'js/net-status.js' %}"></script>
+    {% endif %}
 </body>
 </html>

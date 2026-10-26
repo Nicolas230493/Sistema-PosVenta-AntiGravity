@@ -1,0 +1,145 @@
+IMPLEMENTACIÓN SPEC-UX-18 — Rediseño visual "Propuesta C"
+Fecha: 26/10/2026
+Verificación: suite de tests de Django + recorrido automático en Chrome headless
+(27 chequeos de comportamiento, 0 errores de consola) sobre una base de demo aparte.
+Migración nueva: core/0007_ui_propuesta_c.
+
+======================================================================
+18.1 Reversibilidad (triple seguro)
+======================================================================
+1. Tag anotado v1.0-ui-clasica: specs 15 a 19 con la interfaz clásica
+   (commit "Spec 19: ..."). Volver: git switch --detach v1.0-ui-clasica,
+   o mover main a ese tag.
+2. Rama ui-propuesta-c, un commit por etapa (1, 2 y 3). Se puede revertir
+   una etapa sola con git revert <commit>.
+3. Selector en vivo, sin tocar base ni migraciones:
+   - Las plantillas rediseñadas quedan en templates/; las clásicas, intactas,
+     en templates_classic/ (base, login, POS, caja, cierre, dashboard, BI y
+     listado de productos). Con el tema clásico ese directorio se busca
+     primero (core/themes.py: loader propio + caché separada por tema).
+   - settings.UI_THEME = os.getenv('UI_THEME', 'proposal_c').
+   - ?theme=classic / ?theme=proposal_c en cualquier URL: queda en la cookie
+     ui_theme de ese equipo (1 año). Menú de usuario: "Vista: Clásica"; en la
+     clásica, "Vista: Propuesta C" sobre Cerrar Sesión (único agregado).
+   - La hoja de la Propuesta C pasa a static/css/theme-proposal-c.css y el
+     <body> lleva la clase theme-proposal-c.
+   - pos-offline.js pinta el semáforo con las clases de cada tema; el
+     manifiesto de la PWA usa los colores del tema elegido.
+   - La migración 0007 solo cambia el color de Configuración, que la
+     interfaz clásica no usa: no afecta al volver atrás.
+
+======================================================================
+18.2 Integridad del DOM (comparado contra las plantillas clásicas)
+======================================================================
+- Sin cambios en base, login, cierre de caja, dashboard y BI.
+- Diferencias intencionales (en la clásica siguen igual):
+  · #pos-net-badge / #pos-net-text / #pos-pending-*: se movieron del POS a
+    base.html (siguen en la página del POS; pos-offline.js los encuentra).
+  · #search: buscador por nombre del POS clásico; en la Propuesta C hay un
+    solo buscador (código, SKU, balanza o nombre).
+  · #closeCashModal / #closeCashPosModal (declared_cash, declared_digital,
+    notes, next): reemplazados por el cierre por pasos, que envía los mismos
+    campos a la misma URL.
+- No existe .claude/skills/pos-ui-superpower/SKILL.md en el repo: se usaron
+  las reglas de la spec (tabular-nums, 48 px, Slate/alto contraste).
+
+======================================================================
+Sistema visual (static/css/theme-proposal-c.css)
+======================================================================
+- Tokens por tema sobre las variables de Bootstrap 5.3. Oscuro por defecto:
+  fondo #0f172a, barras/tarjetas #1e293b. Acento #0ea5e9 (#38bdf8 hover).
+  Semánticos: rojo #ef4444 (agotado), ámbar #f59e0b (mínimo / vencimientos),
+  verde #10b981 (stock OK / turno cuadrado).
+- El acento sale de Configuración (color_primario) y el texto encima se
+  calcula por contraste WCAG (core/context_processors.accent_tokens).
+- font-variant-numeric: tabular-nums en todo el sistema; clase .num.
+- Las utilidades claras fijas (bg-white, bg-light, text-dark…) que usan las
+  pantallas viejas se adaptan al modo oscuro sin tocar cada plantilla.
+- Sin fuentes externas: el POS se ve igual sin conexión.
+- Configuración: color_primario y modo_oscuro existían pero NO se usaban.
+  Ahora definen el acento y el tema por defecto; cada equipo puede cambiar
+  claro/oscuro (localStorage 'impulso-theme'). La migración pasa al tema
+  oscuro solo las configuraciones que seguían con el violeta original.
+
+======================================================================
+Etapa 1 — Layout, navbar y semáforo (templates/base.html)
+======================================================================
+- Barra lateral oscura con estado activo por ruta (antes "products" en la URL
+  marcaba Inventario y Categorías a la vez). En celular/tablet es un panel
+  superpuesto; en escritorio se colapsa y recuerda el estado.
+- Semáforo de red en todas las pantallas: verde parpadeante "Conectado" /
+  ámbar "Sin conexión" + píldora de ventas pendientes en IndexedDB (link al
+  POS). Fuera del POS lo maneja static/js/net-status.js, que abre la base
+  sin crearla (si no, pos-offline.js no podría crear sus stores).
+- Indicador de turno de caja: "Caja #N", ámbar si es de un día anterior,
+  "Caja cerrada" si no hay.
+- Menú de usuario con iniciales, nombre y rol (Administrador / Encargado /
+  Cajero), Configuración, Admin Django (solo staff), Buscar (Ctrl+K) y
+  Cerrar sesión.
+- El contador "Días restantes" de prueba solo aparece con
+  ENABLE_TRIAL_EXPIRATION=True (antes se mostraba siempre).
+- Mensajes del servidor como avisos: éxito/info se ocultan solos; errores y
+  advertencias quedan. Los mensajes 'error' ahora se ven rojos (antes usaban
+  la clase inexistente alert-error).
+- Login rediseñado con el mismo sistema. Ícono PWA y manifiesto con la
+  paleta nueva. /favicon.ico redirige al ícono (antes daba 404).
+
+======================================================================
+Etapa 2 — POS (templates/sales/pos.html)
+======================================================================
+- Dos paneles: izquierda buscador + chips de categoría + grilla de productos;
+  derecha carrito, cliente, lista de precios, modo Venta/Seña, cobro y total.
+- Un solo buscador con autofoco persistente: filtra mientras se escribe
+  (sin tildes) y Enter agrega por código de barras, SKU, etiqueta de balanza
+  o, si queda un único resultado, por nombre. Si el foco quedó en un botón,
+  la primera tecla vuelve al buscador (lector de códigos). En pantallas
+  táctiles no se fuerza el foco (abriría el teclado virtual).
+- Atajos: F2 buscar, Esc limpiar, F9 cobrar.
+- Código desconocido: aviso rojo sin alert() (antes el alert trababa el
+  escaneo continuo).
+- Carrito con +/- y cantidad editable (acepta coma: 1,250 kg). Antes las
+  unidades no se podían restar sin borrar la línea.
+- Feedback inmediato: la tarjeta y la línea destellan; si la cantidad supera
+  el stock cargado se avisa en ámbar y la línea lleva "auto-ajuste"
+  (AUTO_ADJUST_IN, SPEC-INV-02). El servidor sigue siendo quien decide.
+- Botones de pago rápido por medio de pago; "Pago mixto" abre las filas de
+  montos (misma lógica y mismo payload que antes).
+- Todos los botones táctiles del POS miden >= 48 px (verificado).
+- Contrato con pos-offline.js intacto: mismos IDs, mismos campos del form,
+  #total-amount con el número sin formato, posResetSale y orden de los
+  listeners de submit.
+- Precios mostrados con formato es-AR ($1.499,90) en tarjetas y carrito.
+- Botón flotante "carrito" en celular.
+- Cache del Service Worker pasa a impulso-pos-v4 (CSS/JS nuevos).
+
+======================================================================
+Etapa 3 — Caja, arqueo ciego y BI
+======================================================================
+- Cierre de caja por pasos: 1 Efectivo (con contador por billetes opcional),
+  2 Comprobantes, 3 Revisar y cerrar. Enter avanza de paso en lugar de
+  cerrar la caja. Sin JavaScript se ven los tres pasos juntos.
+- Arqueo ciego: el bloque de esperado no se renderiza para Cajeros ni
+  Encargados (la vista ya no lo envía). El Administrador ve el esperado y
+  la diferencia proyectada antes de confirmar.
+- El modal de cierre duplicado del panel de Caja y del POS se reemplazó por
+  un link al cierre por pasos (un solo flujo).
+- Panel de Caja con KPIs, historial exportable a CSV.
+- BI: KPIs, gráfico de horas con barras (ventas) + línea (facturación),
+  Top 10 en barras horizontales, tablas de proveedores y capital
+  inmovilizado exportables a CSV (con números crudos). Los datos llegan
+  como float + json.dumps (nunca Decimal). Los gráficos toman los colores
+  del tema y se redibujan al cambiar claro/oscuro (static/js/impulso-ui.js).
+- Dashboard principal: el gráfico usaba #4318ff fijo; ahora el acento.
+- Listado de productos: cabecera de la tabla fija bajo la barra superior
+  (pantallas de 992 px o más) y badge "Inactivo / Histórico" en los
+  productos desactivados.
+
+======================================================================
+Bugs encontrados en la revisión visual
+======================================================================
+- compute_expected devolvía las sumas sin redondear: con SQLite el panel
+  mostraba "$212085,700000000". Ahora se redondea a centavos (ROUND_HALF_UP).
+- POS: los productos de la grilla hacían una consulta por categoría
+  (select_related agregado).
+  Estos dos arreglos son de backend: quedaron en el commit de la spec 19,
+  así también los tiene la interfaz clásica.
