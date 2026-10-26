@@ -556,3 +556,11 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 /* Utilidades que Bootstrap 5.3 no trae */
 .min-w-0 { min-width: 0; }
 @media (min-width: 768px) { .d-md-inline-grid { display: inline-grid !important; } }
+
+/* Listados largos: la cabecera de la tabla queda fija bajo la barra superior.
+   overflow: clip mantiene las esquinas redondeadas sin crear un contenedor de scroll
+   (con overflow: hidden el sticky deja de funcionar). En pantallas chicas la tabla scrollea igual que antes. */
+@media (min-width: 992px) {
+    .table-sticky-head.overflow-hidden { overflow: clip !important; }
+    .table-sticky-head > .table > thead th { position: sticky; top: var(--topbar-h); z-index: 2; background: var(--surface); }
+}

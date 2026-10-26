@@ -66,3 +66,12 @@ class ThemeSwitchTests(TestCase):
         self.assertEqual(self.client.get(reverse('web_manifest')).json()['theme_color'], '#0f172a')
         self.client.cookies[COOKIE_NAME] = 'classic'
         self.assertEqual(self.client.get(reverse('web_manifest')).json()['theme_color'], '#4318ff')
+
+    def test_product_list_marks_inactive_products(self):
+        from products.models import Product
+        Product.objects.create(sku='VIEJO', name='Matambre viejo', price=Decimal('10.00'), active=False)
+        self.client.force_login(self.user)
+        response = self.client.get(reverse('products:product_list') + '?inactivos=1')
+        self.assertContains(response, 'Matambre viejo')
+        self.assertContains(response, 'Inactivo / Histórico')
+        self.assertContains(response, 'table-sticky-head')

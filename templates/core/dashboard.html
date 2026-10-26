@@ -208,52 +208,43 @@
 {% block extra_js %}
 <script>
     document.addEventListener('DOMContentLoaded', function() {
-        const ctx = document.getElementById('salesHourChart').getContext('2d');
-        new Chart(ctx, {
+        const moneyFmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+        // SPEC-UX-18: colores del tema (acento de Configuración); se redibuja al cambiar claro/oscuro
+        ImpulsoCharts.create(document.getElementById('salesHourChart'), (t) => ({
             type: 'line',
             data: {
                 labels: {{ hour_labels|safe }},
                 datasets: [{
                     label: 'Ventas ($)',
                     data: {{ hour_data|safe }},
-                    borderColor: '#4318ff',
-                    backgroundColor: 'rgba(67, 24, 255, 0.1)',
-                    borderWidth: 3,
+                    borderColor: t.accent,
+                    backgroundColor: ImpulsoCharts.alpha(t.accent, .12),
+                    borderWidth: 2.5,
                     fill: true,
-                    tension: 0.4,
-                    pointRadius: 4,
-                    pointBackgroundColor: '#4318ff'
+                    tension: 0.35,
+                    pointRadius: 0,
+                    pointHoverRadius: 4,
+                    pointBackgroundColor: t.accent
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: { display: false },
                     tooltip: {
-                        mode: 'index',
-                        intersect: false,
                         callbacks: {
-                            label: function(context) {
-                                return 'Ventas: $' + context.parsed.y.toLocaleString();
-                            }
+                            label: (context) => ' Ventas: $' + moneyFmt.format(context.parsed.y)
                         }
                     }
                 },
                 scales: {
-                    y: {
-                        beginAtZero: true,
-                        grid: { color: 'rgba(0,0,0,0.05)', drawBorder: false },
-                        ticks: {
-                            callback: function(value) { return '$' + value; }
-                        }
-                    },
-                    x: {
-                        grid: { display: false }
-                    }
+                    y: { beginAtZero: true, ticks: { callback: (value) => '$' + moneyFmt.format(value) } },
+                    x: { grid: { display: false } }
                 }
             }
-        });
+        }));
     });
 </script>
 {% endblock %}

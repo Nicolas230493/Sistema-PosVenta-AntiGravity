@@ -1,272 +1,247 @@
 {% extends 'base.html' %}
+{% load l10n %}
 
 {% block page_title %}Inteligencia de Negocios{% endblock %}
 
 {% block content %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
-
-<div class="row g-4 mb-4 align-items-center">
-    <div class="col-md-6">
-        <h4 class="mb-0 fw-bold opacity-75">Panel de Inteligencia</h4>
-        <p class="text-muted small mb-0">Análisis detallado del rendimiento de tu negocio.</p>
+<div class="page-head">
+    <div>
+        <h2>Panel de Inteligencia</h2>
+        <p>Análisis detallado del rendimiento de tu negocio.</p>
     </div>
-    <div class="col-md-6 text-md-end">
-        <div class="btn-group shadow-sm rounded-pill p-1 bg-white">
-            <a href="?period=today" class="btn btn-sm rounded-pill px-3 {% if period == 'today' %}btn-primary{% else %}btn-light{% endif %}">Hoy</a>
-            <a href="?period=week" class="btn btn-sm rounded-pill px-3 {% if period == 'week' %}btn-primary{% else %}btn-light{% endif %}">7 Días</a>
-            <a href="?period=month" class="btn btn-sm rounded-pill px-3 {% if period == 'month' %}btn-primary{% else %}btn-light{% endif %}">Este Mes</a>
-            <a href="?period=all" class="btn btn-sm rounded-pill px-3 {% if period == 'all' %}btn-primary{% else %}btn-light{% endif %}">Histórico</a>
-        </div>
-        <a href="{% url 'products:export_advanced_excel' %}" class="btn btn-success rounded-pill px-4 shadow-sm ms-2">
-            <i class="bi bi-file-earmark-excel me-2"></i>Excel
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <nav class="segmented" aria-label="Período">
+            <a href="?period=today" class="{% if period == 'today' %}is-active{% endif %}">Hoy</a>
+            <a href="?period=week" class="{% if period == 'week' %}is-active{% endif %}">7 Días</a>
+            <a href="?period=month" class="{% if period == 'month' %}is-active{% endif %}">Este Mes</a>
+            <a href="?period=all" class="{% if period == 'all' %}is-active{% endif %}">Histórico</a>
+        </nav>
+        <a href="{% url 'products:export_advanced_excel' %}" class="btn btn-sm btn-success rounded-pill px-3">
+            <i class="bi bi-file-earmark-excel me-1"></i>Excel
         </a>
     </div>
 </div>
 
-<div class="row g-4 mb-4">
-    <!-- Métricas de Rentabilidad Neta -->
-    <div class="col-md-3">
-        <div class="card border-0 shadow-sm rounded-4 bg-primary text-white h-100">
-            <div class="card-body p-4 text-center">
-                <div class="bg-white bg-opacity-25 rounded-circle d-inline-block p-2 mb-2">
-                    <i class="bi bi-cash-stack fs-4"></i>
-                </div>
-                <p class="small fw-bold text-uppercase mb-1 opacity-75">Ingresos Brutos</p>
-                <h3 class="fw-bold mb-0">${{ net_profit_data.revenue|floatformat:2 }}</h3>
-            </div>
-        </div>
+<!-- Métricas de Rentabilidad Neta -->
+<div class="kpi-grid">
+    <div class="kpi is-accent is-hero">
+        <div class="kpi-label"><i class="bi bi-cash-stack"></i>Ingresos Brutos</div>
+        <div class="kpi-value num">${{ net_profit_data.revenue|floatformat:"2g" }}</div>
     </div>
-    <div class="col-md-3">
-        <div class="card border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4 text-center">
-                <p class="text-muted small fw-bold text-uppercase mb-1">Costo Mercadería</p>
-                <h3 class="fw-bold mb-0 text-danger">-${{ net_profit_data.cost|floatformat:2 }}</h3>
-                <div class="small mt-2 text-muted">Gastos de Operación: <strong>${{ net_profit_data.expenses|floatformat:0 }}</strong></div>
-            </div>
-        </div>
+    <div class="kpi is-warn">
+        <div class="kpi-label"><i class="bi bi-tag"></i>Costo Mercadería</div>
+        <div class="kpi-value num">-${{ net_profit_data.cost|floatformat:"2g" }}</div>
+        <div class="kpi-foot">Gastos de Operación: <strong class="num">${{ net_profit_data.expenses|floatformat:"0g" }}</strong></div>
     </div>
-    <div class="col-md-3">
-        <div class="card border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4 text-center">
-                <p class="text-muted small fw-bold text-uppercase mb-1">Devoluciones</p>
-                <h3 class="fw-bold mb-0 text-warning">-${{ net_profit_data.returns|floatformat:2 }}</h3>
-                <div class="small mt-2 text-muted">Impacto en Caja</div>
-            </div>
-        </div>
+    <div class="kpi is-warn">
+        <div class="kpi-label"><i class="bi bi-arrow-counterclockwise"></i>Devoluciones</div>
+        <div class="kpi-value num">-${{ net_profit_data.returns|floatformat:"2g" }}</div>
+        <div class="kpi-foot">Impacto en Caja</div>
     </div>
-    <div class="col-md-3">
-        <div class="card border-0 shadow-sm rounded-4 bg-success text-white h-100">
-            <div class="card-body p-4 text-center">
-                <div class="bg-white bg-opacity-25 rounded-circle d-inline-block p-2 mb-2">
-                    <i class="bi bi-piggy-bank fs-4"></i>
-                </div>
-                <p class="small fw-bold text-uppercase mb-1 opacity-75">Ganancia Real</p>
-                <h3 class="fw-bold mb-0">${{ net_profit_data.profit|floatformat:2 }}</h3>
-            </div>
-        </div>
+    <div class="kpi {% if net_profit_data.profit < 0 %}is-danger{% else %}is-ok{% endif %}">
+        <div class="kpi-label"><i class="bi bi-piggy-bank"></i>Ganancia Real</div>
+        <div class="kpi-value num {% if net_profit_data.profit < 0 %}text-danger-soft{% else %}text-ok{% endif %}">${{ net_profit_data.profit|floatformat:"2g" }}</div>
     </div>
 </div>
 
-<div class="row g-4 mb-4">
+<div class="row g-3 mb-3">
+    <!-- Gráfico de Horas Pico -->
+    <div class="col-xl-8">
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-clock-history"></i>Actividad por Horario</h3>
+                <span class="small text-muted">Barras: cantidad de ventas · Línea: facturación</span>
+            </div>
+            <div class="panel-body">
+                <div class="chart-box"><canvas id="hoursChart" aria-label="Ventas por hora del día" role="img"></canvas></div>
+            </div>
+        </div>
+    </div>
+
     <!-- Impacto de Marketing -->
-    <div class="col-md-4">
-        <div class="card border-0 shadow-sm rounded-4 h-100">
-            <div class="card-body p-4">
-                <div class="d-flex align-items-center mb-4">
-                    <div class="bg-warning bg-opacity-10 p-3 rounded-4 me-3">
-                        <i class="bi bi-megaphone text-warning fs-3"></i>
-                    </div>
-                    <div>
-                        <h6 class="fw-bold mb-0">Estrategia Comercial</h6>
-                        <small class="text-muted">Descuentos y puntos</small>
-                    </div>
-                </div>
+    <div class="col-xl-4">
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-megaphone"></i>Estrategia Comercial</h3>
+                <span class="small text-muted">Descuentos y puntos</span>
+            </div>
+            <div class="panel-body">
                 <div class="d-flex justify-content-between mb-2">
                     <span class="small text-muted">Por Promociones:</span>
-                    <span class="fw-bold text-danger">-${{ marketing_impact.promo_discounts|floatformat:2 }}</span>
+                    <span class="fw-bold text-danger-soft num">-${{ marketing_impact.promo_discounts|floatformat:"2g" }}</span>
                 </div>
                 <div class="d-flex justify-content-between mb-2">
                     <span class="small text-muted">Por Canje Puntos:</span>
-                    <span class="fw-bold text-danger">-${{ marketing_impact.points_discounts|floatformat:2 }}</span>
+                    <span class="fw-bold text-danger-soft num">-${{ marketing_impact.points_discounts|floatformat:"2g" }}</span>
                 </div>
                 <hr>
                 <div class="d-flex justify-content-between align-items-center">
                     <span class="fw-bold">Inversión en Marketing:</span>
-                    <span class="badge bg-primary rounded-pill px-3 fs-6">${{ marketing_impact.total_investment|floatformat:2 }}</span>
+                    <span class="fs-5 fw-bold num text-primary">${{ marketing_impact.total_investment|floatformat:"2g" }}</span>
                 </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Gráfico de Horas Pico -->
-    <div class="col-lg-8">
-        <div class="card border-0 shadow-sm h-100">
-            <div class="card-body p-4">
-                <h5 class="fw-bold mb-4"><i class="bi bi-clock-history me-2 text-primary"></i>Actividad por Horario</h5>
-                <canvas id="hoursChart" height="120"></canvas>
             </div>
         </div>
     </div>
 </div>
 
-<div class="row g-4 mb-4">
+<div class="row g-3 mb-3">
     <!-- Gráfico Top Productos -->
-    <div class="col-lg-5">
-        <div class="card border-0 shadow-sm h-100">
-            <div class="card-body p-4">
-                <h5 class="fw-bold mb-4 text-primary"><i class="bi bi-star me-2"></i>Top 10 Productos</h5>
-                <canvas id="topProductsChart" height="250"></canvas>
+    <div class="col-xl-6">
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-star"></i>Top 10 Productos</h3>
+                <span class="small text-muted">Cantidad vendida (kg / unidades)</span>
+            </div>
+            <div class="panel-body">
+                <div class="chart-box is-tall"><canvas id="topProductsChart" aria-label="Productos más vendidos" role="img"></canvas></div>
+                <div class="empty-state d-none" id="top-empty"><i class="bi bi-bar-chart"></i>Sin ventas en este período</div>
             </div>
         </div>
     </div>
 
     <!-- Ranking de Proveedores -->
-    <div class="col-lg-7">
-        <div class="card border-0 shadow-sm h-100">
-            <div class="card-body p-4">
-                <h5 class="fw-bold mb-4 text-primary"><i class="bi bi-truck me-2"></i>Proveedores con Mayor Inversión</h5>
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle">
-                        <thead class="bg-light small">
-                            <tr>
-                                <th>Proveedor</th>
-                                <th class="text-end">Monto Compras</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for s in supplier_ranking %}
-                            <tr>
-                                <td class="fw-medium">
-                                    <div class="d-flex align-items-center">
-                                        <div class="bg-light p-2 rounded-2 me-2">
-                                            <i class="bi bi-building text-secondary"></i>
-                                        </div>
-                                        {{ s.product__supplier__name|default:"General" }}
-                                    </div>
-                                </td>
-                                <td class="text-end fw-bold text-success">${{ s.total_spent|floatformat:2 }}</td>
-                            </tr>
-                            {% empty %}
-                            <tr><td colspan="2" class="text-center py-4 opacity-75 small">Sin datos en este periodo</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
+    <div class="col-xl-6">
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-truck"></i>Proveedores con Mayor Inversión</h3>
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" data-export-csv="#supplier-table" data-filename="proveedores_inversion.csv">
+                    <i class="bi bi-filetype-csv me-1"></i>CSV
+                </button>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0" id="supplier-table">
+                    <thead>
+                        <tr>
+                            <th class="ps-3">Proveedor</th>
+                            <th class="text-end pe-3">Monto Compras</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for s in supplier_ranking %}
+                        <tr>
+                            <td class="ps-3 fw-medium"><i class="bi bi-building text-muted me-2"></i>{{ s.product__supplier__name|default:"General" }}</td>
+                            <td class="text-end pe-3 fw-bold num" data-value="{{ s.total_spent|default:0|unlocalize }}">${{ s.total_spent|floatformat:"2g" }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="2" class="empty-state">Sin datos en este periodo</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
 </div>
 
-<div class="row g-4">
-    <!-- Productos Muertos -->
-    <div class="col-12">
-        <div class="card border-0 shadow-sm">
-            <div class="card-body p-4">
-                <div class="d-flex justify-content-between align-items-center mb-4">
-                    <h5 class="fw-bold mb-0 text-danger"><i class="bi bi-ghost me-2"></i>Capital Inmovilizado (>60 días sin rotación)</h5>
-                    <div class="text-end">
-                        <span class="badge bg-danger rounded-pill px-3 py-2">Total Capital: ${{ total_dead_capital|floatformat:2 }}</span>
-                    </div>
-                </div>
-                <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-5 g-3">
-                    {% for p in dead_products %}
-                    <div class="col">
-                        <div class="card border-light bg-light h-100 shadow-sm-hover">
-                            <div class="card-body p-3">
-                                <h6 class="text-truncate small fw-bold mb-1">{{ p.name }}{% if not p.active %} <span class="badge bg-secondary">Inactivo / Histórico</span>{% endif %}</h6>
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <span class="text-muted small">Stock: {{ p.stock|floatformat:0 }}</span>
-                                    <span class="badge bg-white text-danger border small">${{ p.capital|floatformat:0 }}</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    {% empty %}
-                    <div class="col-12 text-center py-5">
-                        <i class="bi bi-check2-circle text-success fs-1 mb-2"></i>
-                        <p class="opacity-75">Toda tu mercadería está rotando correctamente.</p>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
+<!-- Productos Muertos -->
+<div class="panel">
+    <div class="panel-head">
+        <h3 class="section-title"><i class="bi bi-hourglass-split" style="color: var(--danger);"></i>Capital Inmovilizado (&gt;60 días sin rotación)</h3>
+        <div class="d-flex align-items-center gap-2">
+            <span class="stock-chip stock-out num">Total Capital: ${{ total_dead_capital|floatformat:"2g" }}</span>
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" data-export-csv="#dead-table" data-filename="capital_inmovilizado.csv">
+                <i class="bi bi-filetype-csv me-1"></i>CSV
+            </button>
         </div>
     </div>
+    {% if dead_products %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0" id="dead-table">
+            <thead>
+                <tr>
+                    <th class="ps-3">Producto</th>
+                    <th class="text-end">Stock</th>
+                    <th class="text-end">Costo</th>
+                    <th class="text-end pe-3">Capital</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in dead_products %}
+                <tr>
+                    <td class="ps-3 fw-medium">{{ p.name }}{% if not p.active %} <span class="badge text-bg-secondary">Inactivo / Histórico</span>{% endif %}</td>
+                    <td class="text-end num" data-value="{{ p.stock|unlocalize }}">{{ p.stock|floatformat:"-3" }} {{ p.unit }}</td>
+                    <td class="text-end num text-muted" data-value="{{ p.cost_price|unlocalize }}">${{ p.cost_price|floatformat:"2g" }}</td>
+                    <td class="text-end pe-3 fw-bold num text-danger-soft" data-value="{{ p.capital|unlocalize }}">${{ p.capital|floatformat:"2g" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <i class="bi bi-check2-circle" style="color: var(--ok);"></i>
+        Toda tu mercadería está rotando correctamente.
+    </div>
+    {% endif %}
 </div>
+{% endblock %}
 
-<style>
-    .shadow-sm-hover:hover {
-        transform: translateY(-2px);
-        transition: all 0.2s;
-        box-shadow: 0 .5rem 1rem rgba(0,0,0,.15)!important;
-    }
-</style>
-
+{% block extra_js %}
 <script>
-    const primaryColor = getComputedStyle(document.documentElement).getPropertyValue('--primary-color').trim() || '#4318ff';
-    
-    // Config Gráfico Horas
-    const hourCtx = document.getElementById('hoursChart').getContext('2d');
+    // Datos serializados en la vista con float + json.dumps (nunca Decimal crudo)
     const hourData = {{ sales_hour_data|safe }};
-    
-    // Rellenar horas faltantes para que el gráfico se vea completo (0-23)
-    const fullHours = Array.from({length: 24}, (_, i) => {
-        const found = hourData.find(d => d.hour === i);
-        return found ? found.count : 0;
-    });
-
-    new Chart(hourCtx, {
-        type: 'line',
-        data: {
-            labels: Array.from({length: 24}, (_, i) => i + ':00'),
-            datasets: [{
-                label: 'Cantidad de Ventas',
-                data: fullHours,
-                backgroundColor: primaryColor + '22',
-                borderColor: primaryColor,
-                borderWidth: 3,
-                fill: true,
-                tension: 0.4,
-                pointRadius: 4,
-                pointBackgroundColor: primaryColor
-            }]
-        },
-        options: { 
-            responsive: true, 
-            plugins: { legend: { display: false } },
-            scales: {
-                y: { beginAtZero: true, ticks: { stepSize: 1 } },
-                x: { grid: { display: false } }
-            }
-        }
-    });
-
-    // Config Gráfico Top Productos
-    const topCtx = document.getElementById('topProductsChart').getContext('2d');
     const topData = {{ top_products|safe }};
-    new Chart(topCtx, {
-        type: 'doughnut',
+    const moneyFmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+    const qtyFmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 3 });
+
+    // Rellenar horas faltantes para que el gráfico se vea completo (0-23)
+    const byHour = Object.fromEntries(hourData.map(d => [d.hour, d]));
+    const hours = Array.from({ length: 24 }, (_, i) => i);
+
+    ImpulsoCharts.create(document.getElementById('hoursChart'), (t) => ({
         data: {
-            labels: topData.map(d => d.inactive ? `${d.product__name} [Inactivo / Histórico]` : d.product__name),
-            datasets: [{
-                data: topData.map(d => d.total_qty),
-                backgroundColor: [
-                    primaryColor, '#0dced1', '#ffc107', '#fd7e14', '#dc3545',
-                    '#6610f2', '#6f42c1', '#e83e8c', '#20c997', '#198754'
-                ],
-                borderWidth: 2,
-                hoverOffset: 10
-            }]
+            labels: hours.map(h => String(h).padStart(2, '0') + 'h'),
+            datasets: [
+                {
+                    type: 'bar', label: 'Ventas', yAxisID: 'y',
+                    data: hours.map(h => byHour[h] ? byHour[h].count : 0),
+                    backgroundColor: ImpulsoCharts.alpha(t.accent, .55), hoverBackgroundColor: t.accent,
+                    borderRadius: 4, maxBarThickness: 22,
+                },
+                {
+                    type: 'line', label: 'Facturación', yAxisID: 'y1',
+                    data: hours.map(h => byHour[h] ? byHour[h].total : 0),
+                    borderColor: t.ok, backgroundColor: t.ok, borderWidth: 2, tension: .35,
+                    pointRadius: 0, pointHoverRadius: 4,
+                },
+            ],
         },
-        options: { 
-            responsive: true, 
-            cutout: '70%',
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
             plugins: {
-                legend: {
-                    position: 'bottom',
-                    labels: { boxWidth: 12, font: { size: 10 } }
-                }
-            }
-        }
-    });
+                legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } },
+                tooltip: { callbacks: { label: (c) => c.dataset.yAxisID === 'y1' ? ` Facturación: $${moneyFmt.format(c.parsed.y)}` : ` Ventas: ${c.parsed.y}` } },
+            },
+            scales: {
+                x: { grid: { display: false } },
+                y: { beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'Ventas' } },
+                y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: (v) => '$' + moneyFmt.format(v) } },
+            },
+        },
+    }));
+
+    if (!topData.length) {
+        document.getElementById('topProductsChart').parentElement.classList.add('d-none');
+        document.getElementById('top-empty').classList.remove('d-none');
+    } else {
+        ImpulsoCharts.create(document.getElementById('topProductsChart'), (t) => ({
+            type: 'bar',
+            data: {
+                labels: topData.map(d => d.inactive ? `${d.product__name} [Inactivo / Histórico]` : d.product__name),
+                datasets: [{
+                    label: 'Cantidad vendida',
+                    data: topData.map(d => d.total_qty),
+                    // Desactivados en gris: siguen en el ranking por sus ventas históricas
+                    backgroundColor: topData.map((d, i) => d.inactive ? ImpulsoCharts.alpha(t.text, .55) : ImpulsoCharts.alpha(t.accent, i === 0 ? .95 : .55)),
+                    borderRadius: 4, maxBarThickness: 24,
+                }],
+            },
+            options: {
+                indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ' ' + qtyFmt.format(c.parsed.x) } } },
+                scales: { x: { beginAtZero: true, ticks: { callback: (v) => qtyFmt.format(v) } }, y: { grid: { display: false } } },
+            },
+        }));
+    }
 </script>
 {% endblock %}

@@ -72,6 +72,9 @@ def cash_session_report(request, pk):
         'stock_summary': session_stock_summary(session),
     })
 
+CASH_DENOMINATIONS = (20000, 10000, 2000, 1000, 500, 200, 100)
+
+
 @manager_required
 def cash_dashboard(request):
     # SPEC-POS-03: sesión activa global, sin filtrar por fecha ni por usuario
@@ -239,6 +242,8 @@ def close_cash(request):
         'next': _safe_next(request, ''),
         'adjustments': adjustments,
         'adjustments_total': adjustments_total,
+        # SPEC-UX-18: ayuda para contar el cajón por billetes (pesos argentinos en circulación)
+        'denominations': CASH_DENOMINATIONS,
     }
     if not blind:
         with transaction.atomic():

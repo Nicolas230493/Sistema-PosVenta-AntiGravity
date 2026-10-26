@@ -1,59 +1,207 @@
 {% extends 'base.html' %}
+{% load l10n %}
 
 {% block page_title %}Cierre de Caja{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-lg-6">
-        <form method="post" class="card border-0 shadow-sm rounded-4">
+<div class="row justify-content-center g-4">
+    <div class="col-xl-7 col-lg-8">
+        <!-- SPEC-UX-18 Etapa 3: cierre por pasos. Sin JavaScript se ven los tres pasos juntos. -->
+        <form method="post" class="panel" id="close-cash-form" novalidate>
             {% csrf_token %}
             {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-            <div class="card-body p-4">
-                <h4 class="fw-bold mb-1">Cierre de Turno — Caja #{{ session.id }}</h4>
-                <p class="small opacity-75 mb-4">Abierta por {{ session.user.username|default:"N/A" }} el {{ session.start_date|date:"d/m/Y H:i" }}</p>
-
-                {% if blind %}
-                <div class="alert alert-info border-0 small">
-                    <i class="bi bi-eye-slash me-1"></i>
-                    <strong>Arqueo ciego:</strong> contá el efectivo y los comprobantes que tenés físicamente. El sistema no muestra el monto esperado; la diferencia se informa al cerrar.
+            <div class="panel-head">
+                <div>
+                    <h2 class="section-title"><i class="bi bi-safe2"></i>Cierre de Turno — Caja #{{ session.id }}</h2>
+                    <div class="small text-muted mt-1">Abierta por {{ session.user.username|default:"N/A" }} el {{ session.start_date|date:"d/m/Y H:i" }}</div>
                 </div>
-                {% else %}
-                <div class="bg-light rounded-3 p-3 mb-4 small">
-                    <div class="d-flex justify-content-between"><span>Monto inicial</span><span class="fw-bold">${{ session.initial_amount }}</span></div>
-                    <div class="d-flex justify-content-between"><span>Ingresos en efectivo (+)</span><span class="fw-bold">${{ expected.cash_in }}</span></div>
-                    <div class="d-flex justify-content-between"><span>Egresos (-)</span><span class="fw-bold">${{ expected.expenses }}</span></div>
-                    <hr class="my-2">
-                    <div class="d-flex justify-content-between fs-6"><span>Efectivo esperado</span><span class="fw-bold text-primary">${{ expected.expected_cash }}</span></div>
-                    <div class="d-flex justify-content-between fs-6"><span>Digital esperado</span><span class="fw-bold text-primary">${{ expected.expected_digital }}</span></div>
-                </div>
-                {% endif %}
-
-                <label class="form-label fw-bold small text-uppercase opacity-75">Efectivo Físico en Cajón ($)</label>
-                <div class="input-group mb-3">
-                    <span class="input-group-text border-0 bg-light fs-5">$</span>
-                    <input type="number" name="declared_cash" class="form-control form-control-lg border-0 bg-light fw-bold" required min="0" step="0.01" autofocus>
+                {% if blind %}<span class="role-badge role-admin"><i class="bi bi-eye-slash me-1"></i>Arqueo ciego</span>{% endif %}
+            </div>
+            <div class="panel-body">
+                <div class="steps" id="close-steps" hidden>
+                    <button type="button" class="step-tab is-current" data-step="0"><span class="step-num">1</span>Efectivo</button>
+                    <button type="button" class="step-tab" data-step="1"><span class="step-num">2</span>Comprobantes</button>
+                    <button type="button" class="step-tab" data-step="2"><span class="step-num">3</span>Revisar y cerrar</button>
                 </div>
 
-                <label class="form-label fw-bold small text-uppercase opacity-75">Total Comprobantes Digitales / Transferencias / Tarjetas ($)</label>
-                <div class="input-group mb-3">
-                    <span class="input-group-text border-0 bg-light">$</span>
-                    <input type="number" name="declared_digital" class="form-control border-0 bg-light fw-bold" required min="0" step="0.01" value="0">
-                </div>
+                <!-- Paso 1: efectivo contado -->
+                <section class="step-panel is-current" data-step="0">
+                    {% if blind %}
+                    <div class="blind-note mb-3">
+                        <i class="bi bi-eye-slash"></i>
+                        <div><strong>Arqueo ciego:</strong> contá el efectivo y los comprobantes que tenés físicamente. El sistema no muestra el monto esperado; la diferencia se informa al cerrar.</div>
+                    </div>
+                    {% endif %}
+                    <label class="form-label fw-bold small text-uppercase text-muted" for="declared-cash">Efectivo Físico en Cajón ($)</label>
+                    <div class="input-group mb-2">
+                        <span class="input-group-text money-prefix">$</span>
+                        <input type="number" name="declared_cash" id="declared-cash" class="form-control money-input" required min="0" step="0.01" inputmode="decimal" placeholder="0,00" autofocus>
+                    </div>
+                    <details class="mb-1" id="denoms-box">
+                        <summary class="small fw-semibold text-muted py-2" style="cursor: pointer;"><i class="bi bi-calculator me-1"></i>Contar por billetes</summary>
+                        <div class="denoms mt-2">
+                            {% for value in denominations %}
+                            <div class="denom">
+                                <label for="denom-{{ value }}">${{ value|floatformat:"0g" }}</label>
+                                <span class="text-muted small">×</span>
+                                <input type="number" min="0" step="1" class="form-control form-control-sm num denom-qty" id="denom-{{ value }}" data-value="{{ value }}" inputmode="numeric" placeholder="0">
+                            </div>
+                            {% endfor %}
+                            <div class="denom">
+                                <label for="denom-coins">Monedas $</label>
+                                <input type="number" min="0" step="0.01" class="form-control form-control-sm num" id="denom-coins" inputmode="decimal" placeholder="0" style="width: 84px;">
+                            </div>
+                        </div>
+                        <div class="small text-muted mt-2">El total se carga solo en el campo de efectivo (podés corregirlo a mano).</div>
+                    </details>
+                    <div class="d-flex justify-content-end mt-3 js-only" hidden>
+                        <button type="button" class="btn btn-primary px-4" style="min-height: 48px;" data-next>Siguiente <i class="bi bi-arrow-right ms-1"></i></button>
+                    </div>
+                </section>
 
-                <label class="form-label fw-bold small">Observaciones de Cierre</label>
-                <textarea name="notes" class="form-control border-0 bg-light mb-4" rows="2" placeholder="Opcional: novedades, diferencias, etc."></textarea>
+                <!-- Paso 2: comprobantes digitales -->
+                <section class="step-panel" data-step="1">
+                    <label class="form-label fw-bold small text-uppercase text-muted" for="declared-digital">Total Comprobantes Digitales / Transferencias / Tarjetas ($)</label>
+                    <div class="input-group mb-2">
+                        <span class="input-group-text money-prefix">$</span>
+                        <input type="number" name="declared_digital" id="declared-digital" class="form-control money-input" required min="0" step="0.01" inputmode="decimal" value="0">
+                    </div>
+                    <div class="small text-muted">Sumá transferencias, Mercado Pago / QR y cupones de tarjeta del turno. Si no hubo, dejá 0.</div>
+                    <div class="d-flex justify-content-between mt-3 js-only" hidden>
+                        <button type="button" class="btn btn-outline-secondary px-4" style="min-height: 48px;" data-prev><i class="bi bi-arrow-left me-1"></i>Atrás</button>
+                        <button type="button" class="btn btn-primary px-4" style="min-height: 48px;" data-next>Siguiente <i class="bi bi-arrow-right ms-1"></i></button>
+                    </div>
+                </section>
 
-                <button type="submit" class="btn btn-danger w-100 rounded-pill py-3 fw-bold"
-                        onclick="return confirm('El cierre es irreversible. ¿Confirmás los montos contados?');">
-                    <i class="bi bi-lock me-2"></i>CERRAR CAJA (IRREVERSIBLE)
-                </button>
+                <!-- Paso 3: revisión -->
+                <section class="step-panel" data-step="2">
+                    <div class="review-list mb-3 js-only" hidden>
+                        <div class="review-row"><span>Efectivo declarado</span><strong class="num" id="review-cash">$0,00</strong></div>
+                        <div class="review-row"><span>Comprobantes digitales</span><strong class="num" id="review-digital">$0,00</strong></div>
+                        <div class="review-row"><span class="fw-semibold">Total declarado</span><strong class="num" id="review-total">$0,00</strong></div>
+                    </div>
+
+                    {% if not blind %}
+                    <!-- Solo Administrador: esperado del sistema (SPEC-FIN-06 §6.1) -->
+                    <div class="panel p-3 mb-3" style="box-shadow: none;" id="expected-box"
+                         data-expected-cash="{{ expected.expected_cash|unlocalize }}" data-expected-digital="{{ expected.expected_digital|unlocalize }}">
+                        <div class="small fw-bold text-uppercase text-muted mb-2">Según el sistema</div>
+                        <div class="d-flex justify-content-between small"><span>Monto inicial</span><span class="num fw-semibold">${{ session.initial_amount }}</span></div>
+                        <div class="d-flex justify-content-between small"><span>Ingresos en efectivo (+)</span><span class="num fw-semibold">${{ expected.cash_in }}</span></div>
+                        <div class="d-flex justify-content-between small"><span>Egresos (-)</span><span class="num fw-semibold">${{ expected.expenses }}</span></div>
+                        <hr class="my-2">
+                        <div class="d-flex justify-content-between"><span>Efectivo esperado</span><span class="num fw-bold text-primary">${{ expected.expected_cash }}</span></div>
+                        <div class="d-flex justify-content-between"><span>Digital esperado</span><span class="num fw-bold text-primary">${{ expected.expected_digital }}</span></div>
+                        <div class="d-flex justify-content-between mt-2 pt-2 border-top js-only" hidden><span class="fw-semibold">Diferencia proyectada</span><span class="num fw-bold" id="projected-diff">—</span></div>
+                    </div>
+                    {% endif %}
+
+                    <label class="form-label fw-bold small" for="close-notes">Observaciones de Cierre</label>
+                    <textarea name="notes" id="close-notes" class="form-control mb-3" rows="2" placeholder="Opcional: novedades, diferencias, etc."></textarea>
+
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-outline-secondary px-4 js-only" style="min-height: 56px;" data-prev hidden><i class="bi bi-arrow-left"></i></button>
+                        <button type="submit" class="btn btn-danger flex-grow-1 fw-bold" style="min-height: 56px;"
+                                onclick="return confirm('El cierre es irreversible. ¿Confirmás los montos contados?');">
+                            <i class="bi bi-lock me-2"></i>CERRAR CAJA (IRREVERSIBLE)
+                        </button>
+                    </div>
+                </section>
             </div>
         </form>
     </div>
     {% if adjustments %}
-    <div class="col-lg-10 mt-4">
+    <div class="col-xl-10">
         {% include 'finance/_forced_adjustments.html' %}
     </div>
     {% endif %}
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    const form = document.getElementById('close-cash-form');
+    const panels = Array.from(form.querySelectorAll('.step-panel'));
+    const tabs = Array.from(form.querySelectorAll('.step-tab'));
+    const cash = document.getElementById('declared-cash');
+    const digital = document.getElementById('declared-digital');
+    const moneyFmt = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmt = (v) => '$' + moneyFmt.format(Number(v) || 0);
+    let current = 0;
+
+    form.classList.add('js-steps');
+    document.getElementById('close-steps').hidden = false;
+    form.querySelectorAll('.js-only').forEach((el) => { el.hidden = false; });
+
+    function validStep(index) {
+        const input = index === 0 ? cash : index === 1 ? digital : null;
+        if (!input) return true;
+        if (input.value === '' || Number(input.value) < 0) {
+            input.classList.add('is-invalid');
+            input.focus();
+            return false;
+        }
+        input.classList.remove('is-invalid');
+        return true;
+    }
+
+    function go(index) {
+        if (index > current) {
+            for (let i = current; i < index; i++) if (!validStep(i)) { index = i; break; }
+        }
+        current = index;
+        panels.forEach((p, i) => p.classList.toggle('is-current', i === current));
+        tabs.forEach((t, i) => {
+            t.classList.toggle('is-current', i === current);
+            t.classList.toggle('is-done', i < current);
+        });
+        renderReview();
+        const focusable = panels[current].querySelector('input, textarea');
+        if (focusable) focusable.focus();
+    }
+
+    function renderReview() {
+        const c = Number(cash.value) || 0;
+        const d = Number(digital.value) || 0;
+        document.getElementById('review-cash').textContent = fmt(c);
+        document.getElementById('review-digital').textContent = fmt(d);
+        document.getElementById('review-total').textContent = fmt(c + d);
+        const box = document.getElementById('expected-box');
+        if (box) {
+            const diff = (c + d) - (Number(box.dataset.expectedCash) + Number(box.dataset.expectedDigital));
+            const el = document.getElementById('projected-diff');
+            const rounded = Math.round(diff * 100) / 100;
+            el.textContent = rounded === 0 ? 'Sin diferencias' : (rounded > 0 ? 'Sobrante ' : 'Faltante ') + fmt(Math.abs(rounded));
+            el.className = 'num fw-bold ' + (rounded === 0 ? 'text-ok' : rounded > 0 ? 'text-primary' : 'text-danger-soft');
+        }
+    }
+
+    form.querySelectorAll('[data-next]').forEach((b) => b.addEventListener('click', () => go(current + 1)));
+    form.querySelectorAll('[data-prev]').forEach((b) => b.addEventListener('click', () => go(current - 1)));
+    tabs.forEach((t, i) => t.addEventListener('click', () => go(i)));
+    form.addEventListener('keydown', (e) => {
+        // Enter en un monto avanza de paso en lugar de cerrar la caja
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT' && current < panels.length - 1) {
+            e.preventDefault();
+            go(current + 1);
+        }
+    });
+    form.addEventListener('submit', (e) => {
+        if (!validStep(0)) { e.preventDefault(); go(0); return; }
+        if (!validStep(1)) { e.preventDefault(); go(1); }
+    });
+
+    // Conteo por billetes: completa el efectivo declarado
+    const denomInputs = Array.from(document.querySelectorAll('.denom-qty'));
+    const coins = document.getElementById('denom-coins');
+    function sumDenoms() {
+        const total = denomInputs.reduce((acc, i) => acc + (Number(i.value) || 0) * Number(i.dataset.value), 0) + (Number(coins.value) || 0);
+        cash.value = (Math.round(total * 100) / 100).toFixed(2);
+        cash.classList.remove('is-invalid');
+    }
+    denomInputs.concat(coins).forEach((i) => i.addEventListener('input', sumDenoms));
+    [cash, digital].forEach((i) => i.addEventListener('input', renderReview));
+})();
+</script>
 {% endblock %}
