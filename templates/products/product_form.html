@@ -4,41 +4,43 @@
 {% block page_title %}{{ title }}{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-7">
-        <div class="card border-0 shadow-sm overflow-hidden rounded-4">
-            <div class="card-header bg-primary text-white py-3">
-                <h5 class="mb-0 fw-bold"><i class="bi bi-box-seam me-2"></i>Información del Producto</h5>
+<div class="panel form-panel">
+    <div class="panel-head">
+        <h3 class="section-title"><i class="bi bi-box-seam"></i>Información del Producto</h3>
+    </div>
+    <div class="panel-body">
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            <div class="row g-3">
+                {% for field in form %}
+                <div class="{% if field.name == 'description' or field.name == 'address' %}col-12{% else %}col-md-6{% endif %}">
+                    <label class="form-label">{{ field.label }}</label>
+                    {% if field|widget_type == 'select' %}
+                        {% render_field field class="form-select" %}
+                    {% elif field|widget_type == 'textarea' %}
+                        {% render_field field class="form-control" rows="3" %}
+                    {% else %}
+                        {% render_field field class="form-control" %}
+                    {% endif %}
+                    {% if field.help_text %}
+                    <div class="form-text small">{{ field.help_text }}</div>
+                    {% endif %}
+                    {% for error in field.errors %}
+                    <div class="field-error">{{ error }}</div>
+                    {% endfor %}
+                </div>
+                {% endfor %}
             </div>
-            <div class="card-body p-4">
-                <form method="post" enctype="multipart/form-data">
-                    {% csrf_token %}
-                    <div class="row g-3">
-                        {% for field in form %}
-                        <div class="{% if field.name == 'description' or field.name == 'address' %}col-12{% else %}col-md-6{% endif %}">
-                            <label class="form-label fw-bold opacity-75 small">{{ field.label }}</label>
-                            {% render_field field class="form-control bg-body-secondary border-0" %}
-                            {% if field.help_text %}
-                            <div class="form-text small">{{ field.help_text }}</div>
-                            {% endif %}
-                            {% for error in field.errors %}
-                            <div class="text-danger small mt-1">{{ error }}</div>
-                            {% endfor %}
-                        </div>
-                        {% endfor %}
-                    </div>
-                    
-                    <div class="d-flex gap-2 mt-5">
-                        <button type="submit" class="btn btn-primary rounded-pill px-5 py-2 fw-bold shadow-sm">
-                            <i class="bi bi-check2-circle me-2"></i>Guardar Producto
-                        </button>
-                        <a href="{% url 'products:product_list' %}" class="btn btn-outline-secondary rounded-pill px-4 py-2">
-                            Cancelar
-                        </a>
-                    </div>
-                </form>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">
+                    <i class="bi bi-check2-circle me-2"></i>Guardar producto
+                </button>
+                <a href="{% url 'products:product_list' %}" class="btn btn-outline-secondary">
+                    Cancelar
+                </a>
             </div>
-        </div>
+        </form>
     </div>
 </div>
 {% endblock %}

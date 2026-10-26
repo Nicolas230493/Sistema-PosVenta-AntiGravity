@@ -3,115 +3,109 @@
 {% block page_title %}Historial de Movimientos{% endblock %}
 
 {% block content %}
-<div class="card p-3 mb-4 border-0 shadow-sm">
-    <div class="row g-3 align-items-center">
-        <div class="col-md-6">
-            <h5 class="mb-0 fw-bold opacity-75">Kardex de Inventario</h5>
-        </div>
-        <div class="col-md-6 text-end">
-            <a href="{% url 'products:stock_entry_scanner' %}" class="btn btn-primary rounded-pill px-4 shadow-sm">
-                <i class="bi bi-box-arrow-in-down me-2"></i>Registrar Entrada
-            </a>
-        </div>
+<div class="page-head">
+    <div>
+        <h2>Kardex de inventario</h2>
+        <p>Todos los movimientos de stock con su usuario y motivo.</p>
     </div>
-    <!-- SPEC-UI-12 §12.2: filtros de auditoría -->
-    <form method="get" class="row g-2 align-items-end mt-2">
-        <div class="col-sm-5 col-md-4">
-            <label class="form-label small fw-bold mb-1">Tipo de movimiento</label>
-            <select name="movement_type" class="form-select form-select-sm">
-                <option value="">Todos</option>
-                {% for value, label in movement_types %}
-                <option value="{{ value }}" {% if value == movement_type %}selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="col-sm-4 col-md-3">
-            <label class="form-label small fw-bold mb-1">Día</label>
-            <input type="date" name="date" class="form-control form-control-sm" value="{{ day|date:'Y-m-d' }}">
-        </div>
-        <div class="col-sm-3 col-md-auto d-flex gap-2">
-            <button type="submit" class="btn btn-sm btn-primary rounded-pill px-3">Filtrar</button>
-            {% if movement_type or day %}<a href="{% url 'products:inventory_history' %}" class="btn btn-sm btn-outline-secondary rounded-pill px-3">Limpiar</a>{% endif %}
-        </div>
-    </form>
+    <a href="{% url 'products:stock_entry_scanner' %}" class="btn btn-primary">
+        <i class="bi bi-box-arrow-in-down me-2"></i>Registrar entrada
+    </a>
+</div>
+
+<!-- SPEC-UI-12 §12.2: filtros de auditoría -->
+<div class="panel mb-3">
+    <div class="panel-body">
+        <form method="get" class="filter-bar">
+            <div>
+                <label class="form-label">Tipo de movimiento</label>
+                <select name="movement_type" class="form-select">
+                    <option value="">Todos</option>
+                    {% for value, label in movement_types %}
+                    <option value="{{ value }}" {% if value == movement_type %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="form-label">Día</label>
+                <input type="date" name="date" class="form-control" value="{{ day|date:'Y-m-d' }}">
+            </div>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+                {% if movement_type or day %}<a href="{% url 'products:inventory_history' %}" class="btn btn-outline-secondary">Limpiar</a>{% endif %}
+            </div>
+        </form>
+    </div>
 </div>
 
 {% if product_totals %}
-<div class="card border-0 shadow-sm rounded-4 mb-4">
-    <div class="card-body p-3">
-        <h6 class="fw-bold mb-2">Total por producto{% if day %} — {{ day|date:"d/m/Y" }}{% endif %}</h6>
-        <div class="d-flex flex-wrap gap-2">
-            {% for row in product_totals %}
-            <span class="badge bg-primary-subtle text-primary-emphasis rounded-pill px-3 py-2">
-                {{ row.product__name }}: {{ row.total|floatformat:"-3" }} {{ row.product__unit }} <span class="opacity-75">({{ row.count }} mov.)</span>
-            </span>
-            {% endfor %}
-        </div>
+<div class="panel mb-3">
+    <div class="panel-head">
+        <h3 class="section-title"><i class="bi bi-calculator"></i>Total por producto{% if day %} — {{ day|date:"d/m/Y" }}{% endif %}</h3>
+    </div>
+    <div class="panel-body d-flex flex-wrap gap-2">
+        {% for row in product_totals %}
+        <span class="chip is-accent num">
+            {{ row.product__name }}: {{ row.total|floatformat:"-3" }} {{ row.product__unit }} <span class="text-muted">({{ row.count }} mov.)</span>
+        </span>
+        {% endfor %}
     </div>
 </div>
 {% endif %}
 
-<div class="table-container shadow-sm overflow-hidden rounded-4">
-    <table class="table table-hover align-middle mb-0">
-        <thead class="bg-body-tertiary">
-            <tr>
-                <th class="ps-4">Fecha y Hora</th>
-                <th>Producto</th>
-                <th>Tipo</th>
-                <th>Cantidad</th>
-                <th>Referencia</th>
-                <th>Motivo / Auditoría</th>
-                <th class="pe-4">Usuario</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for m in movements %}
-            <tr>
-                <td class="ps-4 small">{{ m.date|date:"d/m/Y H:i" }}</td>
-                <td class="fw-bold">
-                    <a href="{% url 'products:product_kardex' pk=m.product.pk %}" class="text-decoration-none">
-                        {{ m.product.name }}
-                    </a>
-                </td>
-                <td>
-                    {% if m.movement_type == 'PURCHASE_IN' or m.movement_type == 'IN' %}
-                        <span class="badge bg-success-subtle text-success rounded-pill border border-success-subtle px-3">
-                            <i class="bi bi-box-arrow-in-down me-1"></i>Entrada / Compra
-                        </span>
-                    {% elif m.movement_type == 'SALE_CANCEL_IN' %}
-                        <span class="badge bg-info-subtle text-info rounded-pill border border-info-subtle px-3">
-                            <i class="bi bi-arrow-counterclockwise me-1"></i>Anulación Venta
-                        </span>
-                    {% elif m.movement_type == 'AUTO_ADJUST_IN' %}
-                        <span class="badge bg-primary-subtle text-primary rounded-pill border border-primary-subtle px-3">
-                            <i class="bi bi-magic me-1"></i>Auto-Ajuste POS
-                        </span>
-                    {% elif m.movement_type == 'ADJ' %}
-                        <span class="badge bg-warning-subtle text-warning-emphasis rounded-pill border border-warning-subtle px-3">
-                            <i class="bi bi-sliders me-1"></i>Ajuste Manual
-                        </span>
-                    {% else %}
-                        <span class="badge bg-danger-subtle text-danger rounded-pill border border-danger-subtle px-3">
-                            <i class="bi bi-box-arrow-up me-1"></i>Salida / Venta
-                        </span>
-                    {% endif %}
-                </td>
-                <td class="fw-bold">{{ m.quantity|floatformat:"-3" }} {{ m.product.get_unit_display }}</td>
-                <td>{{ m.reference|default:"---" }}</td>
-                <td class="small text-muted">{{ m.reason|default:"---" }}</td>
-                <td class="pe-4 small">
-                    <i class="bi bi-person-circle me-1 opacity-50"></i>{{ m.user.username|default:"Sistema" }}
-                </td>
-            </tr>
-            {% empty %}
-            <tr>
-                <td colspan="7" class="text-center py-5">
-                    <i class="bi bi-clock-history fs-1 text-body-secondary mb-3 d-block"></i>
-                    <p class="text-body-secondary">No hay movimientos registrados en el historial.</p>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+<div class="panel">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Fecha y Hora</th>
+                    <th>Producto</th>
+                    <th>Tipo</th>
+                    <th class="text-end">Cantidad</th>
+                    <th>Referencia</th>
+                    <th>Motivo / Auditoría</th>
+                    <th>Usuario</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in movements %}
+                <tr>
+                    <td class="small num">{{ m.date|date:"d/m/Y H:i" }}</td>
+                    <td class="fw-bold">
+                        <a href="{% url 'products:product_kardex' pk=m.product.pk %}" class="text-decoration-none">
+                            {{ m.product.name }}
+                        </a>
+                    </td>
+                    <td>
+                        {% if m.movement_type == 'PURCHASE_IN' or m.movement_type == 'IN' %}
+                            <span class="chip is-ok"><i class="bi bi-box-arrow-in-down"></i>Entrada / Compra</span>
+                        {% elif m.movement_type == 'SALE_CANCEL_IN' %}
+                            <span class="chip is-accent"><i class="bi bi-arrow-counterclockwise"></i>Anulación Venta</span>
+                        {% elif m.movement_type == 'AUTO_ADJUST_IN' %}
+                            <span class="chip is-accent"><i class="bi bi-magic"></i>Auto-Ajuste POS</span>
+                        {% elif m.movement_type == 'ADJ' %}
+                            <span class="chip is-warn"><i class="bi bi-sliders"></i>Ajuste Manual</span>
+                        {% else %}
+                            <span class="chip is-danger"><i class="bi bi-box-arrow-up"></i>Salida / Venta</span>
+                        {% endif %}
+                    </td>
+                    <td class="num text-end fw-bold">{{ m.quantity|floatformat:"-3" }} {{ m.product.get_unit_display }}</td>
+                    <td>{{ m.reference|default:"---" }}</td>
+                    <td class="small text-muted">{{ m.reason|default:"---" }}</td>
+                    <td class="small">
+                        <i class="bi bi-person-circle me-1 text-muted"></i>{{ m.user.username|default:"Sistema" }}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="empty-state">
+                        <i class="bi bi-clock-history"></i>
+                        No hay movimientos registrados en el historial.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
-{% endblock %}
+{% endblock %}

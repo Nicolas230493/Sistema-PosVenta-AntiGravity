@@ -4,65 +4,68 @@
 {% block page_title %}Recepción por escáner{% endblock %}
 
 {% block content %}
-<div class="row g-4">
+<div class="row g-3">
     <div class="col-lg-8">
-        <div class="card border-0 shadow-sm rounded-4">
-            <div class="card-body p-4">
+        <div class="panel">
+            <div class="panel-body">
                 <div class="row g-3 mb-3">
                     <div class="col-md-7">
-                        <label class="form-label fw-bold small" for="rx-supplier">Proveedor</label>
+                        <label class="form-label" for="rx-supplier">Proveedor</label>
                         <select id="rx-supplier" class="form-select" required>
                             <option value="">Elegí el proveedor…</option>
                             {% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
                         </select>
                     </div>
                     <div class="col-md-5">
-                        <label class="form-label fw-bold small" for="rx-invoice">N° de factura o remito</label>
+                        <label class="form-label" for="rx-invoice">N° de factura o remito</label>
                         <input id="rx-invoice" type="text" class="form-control" placeholder="Opcional">
                     </div>
                 </div>
 
-                <label class="form-label fw-bold small" for="rx-code">Código de barras, SKU o etiqueta de balanza</label>
+                <label class="form-label" for="rx-code">Código de barras, SKU o etiqueta de balanza</label>
                 <div class="input-group input-group-lg mb-2">
-                    <span class="input-group-text bg-white"><i class="bi bi-upc-scan"></i></span>
+                    <span class="input-group-text"><i class="bi bi-upc-scan"></i></span>
                     <input id="rx-code" type="text" class="form-control" placeholder="Escaneá con el lector o escribí el código y Enter" autocomplete="off" autofocus>
                     <button type="button" class="btn btn-outline-primary" id="rx-camera"><i class="bi bi-camera me-1"></i>Cámara</button>
                 </div>
                 <div id="rx-feedback" class="small mb-3" aria-live="polite"></div>
-
-                <div class="table-responsive">
-                    <table class="table align-middle mb-0">
-                        <thead class="table-light">
-                            <tr>
-                                <th scope="col">Producto</th>
-                                <th scope="col" style="width: 140px">Cantidad</th>
-                                <th scope="col" style="width: 150px">Costo unitario ($)</th>
-                                <th scope="col" class="text-end">Subtotal</th>
-                                <th scope="col"><span class="visually-hidden">Quitar</span></th>
-                            </tr>
-                        </thead>
-                        <tbody id="rx-rows"></tbody>
-                    </table>
-                </div>
-                <p id="rx-empty" class="text-center text-body-secondary py-4 mb-0">Todavía no escaneaste nada.</p>
             </div>
+
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead>
+                        <tr>
+                            <th scope="col">Producto</th>
+                            <th scope="col" class="col-qty">Cantidad</th>
+                            <th scope="col" class="col-money">Costo unitario ($)</th>
+                            <th scope="col" class="text-end">Subtotal</th>
+                            <th scope="col"><span class="visually-hidden">Quitar</span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="rx-rows"></tbody>
+                </table>
+            </div>
+            <p id="rx-empty" class="empty-state mb-0"><i class="bi bi-upc-scan"></i>Todavía no escaneaste nada.</p>
         </div>
     </div>
 
     <div class="col-lg-4">
-        <div class="card border-0 shadow-sm rounded-4 sticky-lg-top" style="top: 1rem">
-            <div class="card-body p-4 d-flex flex-column gap-3">
-                <div class="d-flex justify-content-between align-items-baseline">
-                    <span class="text-body-secondary">Ítems</span>
-                    <span class="fw-bold" id="rx-count">0</span>
+        <div class="panel sticky-lg-top sticky-below-topbar">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-receipt"></i>Resumen de la compra</h3>
+            </div>
+            <div class="panel-body d-flex flex-column gap-3">
+                <div class="kv">
+                    <span>Ítems</span>
+                    <span class="num" id="rx-count">0</span>
                 </div>
-                <div class="d-flex justify-content-between align-items-baseline">
-                    <span class="text-body-secondary">Total de la compra</span>
-                    <span class="fs-3 fw-bold" id="rx-total">$ 0,00</span>
+                <div class="kv">
+                    <span>Total de la compra</span>
+                    <span class="fs-3 num" id="rx-total">$ 0,00</span>
                 </div>
-                <button type="button" class="btn btn-primary btn-lg rounded-pill fw-bold" id="rx-confirm">Confirmar recepción</button>
-                <button type="button" class="btn btn-outline-secondary rounded-pill" id="rx-clear">Vaciar lista</button>
-                <p class="small text-body-secondary mb-0">
+                <button type="button" class="btn btn-primary btn-lg" id="rx-confirm">Confirmar recepción</button>
+                <button type="button" class="btn btn-outline-secondary" id="rx-clear">Vaciar lista</button>
+                <p class="small text-muted mb-0">
                     Al confirmar se registra la compra: suma el stock, recalcula el costo promedio (CPP) y deja los movimientos de inventario,
                     igual que una compra cargada a mano. La lista se guarda en este equipo hasta que la confirmes.
                 </p>
@@ -74,26 +77,26 @@
 <!-- Alta rápida: el código leído no existe -->
 <div class="modal fade" id="rx-new-modal" tabindex="-1" aria-labelledby="rx-new-title" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <form class="modal-content border-0 rounded-4" id="rx-new-form" novalidate>
-            <div class="modal-header border-0">
+        <form class="modal-content" id="rx-new-form" novalidate>
+            <div class="modal-header">
                 <h5 class="modal-title fw-bold" id="rx-new-title">Producto nuevo</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
-            <div class="modal-body pt-0">
-                <p class="small text-body-secondary">El código <strong id="rx-new-code-label"></strong> no está cargado. Completá los datos y se agrega a la recepción.</p>
+            <div class="modal-body">
+                <p class="small text-muted">El código <strong class="mono text-body" id="rx-new-code-label"></strong> no está cargado. Completá los datos y se agrega a la recepción.</p>
                 <div class="mb-3">
-                    <label class="form-label small fw-bold" for="rx-new-name">Nombre</label>
+                    <label class="form-label" for="rx-new-name">Nombre</label>
                     <input id="rx-new-name" type="text" class="form-control" required>
                 </div>
                 <div class="row g-3 mb-3">
                     <div class="col-6">
-                        <label class="form-label small fw-bold" for="rx-new-unit">Unidad</label>
+                        <label class="form-label" for="rx-new-unit">Unidad</label>
                         <select id="rx-new-unit" class="form-select">
                             {% for value, label in unit_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
                         </select>
                     </div>
                     <div class="col-6">
-                        <label class="form-label small fw-bold" for="rx-new-category">Categoría</label>
+                        <label class="form-label" for="rx-new-category">Categoría</label>
                         <select id="rx-new-category" class="form-select">
                             <option value="">Sin categoría</option>
                             {% for c in categories %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
@@ -102,19 +105,19 @@
                 </div>
                 <div class="row g-3">
                     <div class="col-6">
-                        <label class="form-label small fw-bold" for="rx-new-price">Precio de venta ($)</label>
-                        <input id="rx-new-price" type="number" min="0" step="0.01" class="form-control" required>
+                        <label class="form-label" for="rx-new-price">Precio de venta ($)</label>
+                        <input id="rx-new-price" type="number" min="0" step="0.01" class="form-control num" required>
                     </div>
                     <div class="col-6">
-                        <label class="form-label small fw-bold" for="rx-new-cost">Costo ($)</label>
-                        <input id="rx-new-cost" type="number" min="0" step="0.01" class="form-control" value="0">
+                        <label class="form-label" for="rx-new-cost">Costo ($)</label>
+                        <input id="rx-new-cost" type="number" min="0" step="0.01" class="form-control num" value="0">
                     </div>
                 </div>
-                <div id="rx-new-error" class="text-danger small mt-3" role="alert"></div>
+                <div id="rx-new-error" class="field-error mt-3" role="alert"></div>
             </div>
-            <div class="modal-footer border-0">
-                <button type="button" class="btn btn-outline-secondary rounded-pill" data-bs-dismiss="modal">Cancelar</button>
-                <button type="submit" class="btn btn-primary rounded-pill px-4">Crear y agregar</button>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary px-4">Crear y agregar</button>
             </div>
         </form>
     </div>
@@ -208,7 +211,7 @@
             const subtotal = (Number(row.qty) || 0) * (Number(row.cost) || 0);
             total += subtotal;
             const sub = document.createElement('td');
-            sub.className = 'text-end fw-bold';
+            sub.className = 'text-end fw-bold num';
             sub.textContent = money.format(subtotal);
 
             const removeCell = document.createElement('td');
@@ -324,8 +327,9 @@
                 return;
             }
             const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-            const alertEl = doc.querySelector('.alert');
-            feedback(alertEl ? alertEl.textContent.trim() : 'No se pudo registrar la recepción.', 'error');
+            // Los mensajes del servidor llegan como avisos (.app-toast) desde el rediseño de la spec 18
+            const alertEl = doc.querySelector('.app-toast.is-danger, .app-toast, .alert');
+            feedback(alertEl ? alertEl.textContent.replace(/\s+/g, ' ').trim() : 'No se pudo registrar la recepción.', 'error');
         } catch (e) {
             feedback('No se pudo registrar la recepción. La lista sigue guardada en este equipo.', 'error');
         } finally {

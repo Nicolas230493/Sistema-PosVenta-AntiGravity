@@ -3,19 +3,18 @@
 {% block page_title %}Herramientas de Administrador{% endblock %}
 
 {% block content %}
-<div class="row g-4">
+<div class="row g-3">
     <!-- Actualización de Precios -->
     <div class="col-md-6">
-        <div class="card h-100 border-0 shadow-sm">
-            <div class="card-body p-4">
-                <div class="d-flex align-items-center mb-4 text-primary">
-                    <i class="bi bi-graph-up-arrow fs-2 me-3"></i>
-                    <h4 class="fw-bold mb-0">Actualización Masiva de Precios</h4>
-                </div>
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-graph-up-arrow"></i>Actualización masiva de precios</h3>
+            </div>
+            <div class="panel-body">
                 <form method="post" action="{% url 'products:admin_tools' %}">
                     {% csrf_token %}
                     <div class="mb-3">
-                        <label class="form-label fw-semibold">Categoría</label>
+                        <label class="form-label">Categoría</label>
                         <select name="category" class="form-select">
                             <option value="">Todas las categorías</option>
                             {% for cat in categories %}
@@ -24,17 +23,19 @@
                         </select>
                         <div class="form-text">Si no seleccionas ninguna, se aplicará a TODO el inventario.</div>
                     </div>
-                    <div class="mb-4">
-                        <label class="form-label fw-semibold">Porcentaje de Aumento (%)</label>
-                        <div class="input-group input-group-lg">
-                            <span class="input-group-text bg-body-secondary border-0">+</span>
-                            <input type="number" name="percentage" step="0.01" class="form-control bg-body-secondary border-0" placeholder="Ej: 15.5" required>
-                            <span class="input-group-text bg-body-secondary border-0">%</span>
+                    <div class="mb-3">
+                        <label class="form-label">Porcentaje de aumento (%)</label>
+                        <div class="input-group">
+                            <span class="input-group-text">+</span>
+                            <input type="number" name="percentage" step="0.01" class="form-control num" placeholder="Ej: 15.5" required>
+                            <span class="input-group-text">%</span>
                         </div>
                     </div>
-                    <button type="submit" class="btn btn-primary rounded-pill w-100 py-3 fw-bold shadow" onclick="return confirm('¿Estás seguro de actualizar estos precios?')">
-                        <i class="bi bi-check2-all me-2"></i>APLICAR AUMENTO
-                    </button>
+                    <div class="form-actions">
+                        <button type="submit" class="btn btn-primary w-100" onclick="return confirm('¿Estás seguro de actualizar estos precios?')">
+                            <i class="bi bi-check2-all me-2"></i>Aplicar aumento
+                        </button>
+                    </div>
                 </form>
             </div>
         </div>
@@ -42,19 +43,20 @@
 
     <!-- Copia de Seguridad -->
     <div class="col-md-6">
-        <div class="card h-100 border-0 shadow-sm">
-            <div class="card-body p-4 text-center">
-                <div class="bg-body-secondary d-inline-block p-4 rounded-circle mb-4">
-                    <i class="bi bi-database-fill-down fs-1 text-success"></i>
-                </div>
-                <h4 class="fw-bold mb-3">Copia de Seguridad</h4>
-                <p class="opacity-75 mb-4">Descarga una copia completa de la base de datos (db.sqlite3) con la fecha y hora actual.</p>
-                <div class="alert alert-warning small border-0 mb-4 text-start shadow-sm">
+        <div class="panel h-100">
+            <div class="panel-head">
+                <h3 class="section-title"><i class="bi bi-database-down"></i>Copia de seguridad</h3>
+            </div>
+            <div class="panel-body">
+                <p class="text-muted">Descarga una copia completa de la base de datos (db.sqlite3) con la fecha y hora actual.</p>
+                <div class="alert alert-warning small">
                     <i class="bi bi-info-circle-fill me-2"></i> Mantén este archivo en un lugar seguro. Contiene toda la información del sistema.
                 </div>
-                <a href="{% url 'products:download_backup' %}" class="btn btn-success btn-lg rounded-pill w-100 py-3 fw-bold shadow">
-                    <i class="bi bi-download me-2"></i>DESCARGAR BACKUP
-                </a>
+                <div class="form-actions">
+                    <a href="{% url 'products:download_backup' %}" class="btn btn-success w-100">
+                        <i class="bi bi-download me-2"></i>Descargar backup
+                    </a>
+                </div>
             </div>
         </div>
     </div>

@@ -3,149 +3,136 @@
 
 {% block content %}
 <!-- Cabecera del Producto -->
-<div class="card p-3 mb-4 border-0 shadow-sm rounded-4">
-    <div class="row g-3 align-items-center">
-        <div class="col-md-7">
-            <div class="d-flex align-items-center">
-                <div class="bg-primary bg-opacity-10 p-3 rounded-4 me-3">
-                    <i class="bi bi-journal-text text-primary fs-3"></i>
-                </div>
-                <div>
-                    <h5 class="mb-0 fw-bold">{{ product.name }}</h5>
-                    <div class="small text-muted font-monospace">
-                        SKU: {{ product.sku|default:"---" }} | Barcode: {{ product.barcode|default:"---" }} | Unidad: {{ product.get_unit_display }}
-                    </div>
-                </div>
-            </div>
+<div class="page-head">
+    <div class="d-flex align-items-center gap-3">
+        <span class="icon-tile is-lg"><i class="bi bi-journal-text"></i></span>
+        <div>
+            <h2>{{ product.name }}</h2>
+            <p class="mono">
+                SKU: {{ product.sku|default:"---" }} | Barcode: {{ product.barcode|default:"---" }} | Unidad: {{ product.get_unit_display }}
+            </p>
         </div>
-        <div class="col-md-5 text-md-end">
-            <div class="d-inline-flex align-items-center gap-2">
-                <div class="bg-body-secondary px-3 py-2 rounded-4 text-start">
-                    <span class="text-xs text-muted d-block text-uppercase fw-semibold">Stock Actual</span>
-                    <span class="h5 mb-0 fw-bold text-{{ product.stock_status }}">{{ product.stock|floatformat:"-3" }} {{ product.get_unit_display }}</span>
-                </div>
-                <a href="{% url 'products:stock_adjust' %}?product={{ product.id }}" class="btn btn-warning rounded-pill px-3 shadow-sm">
-                    <i class="bi bi-sliders me-1"></i>Ajustar Stock
-                </a>
-                <a href="{% url 'products:product_list' %}" class="btn btn-outline-secondary rounded-pill px-3">
-                    Volver
-                </a>
-            </div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="kpi py-2 px-3">
+            <div class="kpi-label">Stock actual</div>
+            <div class="h5 mb-0 fw-bold num text-{{ product.stock_status }}">{{ product.stock|floatformat:"-3" }} {{ product.get_unit_display }}</div>
         </div>
+        <a href="{% url 'products:stock_adjust' %}?product={{ product.id }}" class="btn btn-warning">
+            <i class="bi bi-sliders me-1"></i>Ajustar stock
+        </a>
+        <a href="{% url 'products:product_list' %}" class="btn btn-outline-secondary">
+            Volver
+        </a>
     </div>
 </div>
 
 <!-- Tabla de Kardex -->
-<div class="table-container shadow-sm overflow-hidden rounded-4">
-    <table class="table table-hover align-middle mb-0">
-        <thead class="bg-body-tertiary">
-            <tr>
-                <th class="ps-4">Fecha y Hora</th>
-                <th>Tipo de Movimiento</th>
-                <th class="text-center">Cantidad</th>
-                <th class="text-center">Saldo Resultante</th>
-                <th>Referencia</th>
-                <th>Motivo / Justificación</th>
-                <th class="pe-4">Usuario</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for row in kardex_rows %}
-            <tr>
-                <td class="ps-4 small text-muted font-monospace">
-                    {{ row.movement.date|date:"d/m/Y H:i:s" }}
-                </td>
-                <td>
-                    {% if row.movement.movement_type == 'PURCHASE_IN' or row.movement.movement_type == 'IN' %}
-                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3">
-                            <i class="bi bi-box-arrow-in-down me-1"></i>Entrada / Compra
-                        </span>
-                    {% elif row.movement.movement_type == 'SALE_CANCEL_IN' %}
-                        <span class="badge bg-info-subtle text-info border border-info-subtle rounded-pill px-3">
-                            <i class="bi bi-arrow-counterclockwise me-1"></i>Anulación Venta
-                        </span>
-                    {% elif row.movement.movement_type == 'AUTO_ADJUST_IN' %}
-                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3">
-                            <i class="bi bi-magic me-1"></i>Auto-Ajuste POS
-                        </span>
-                    {% elif row.movement.movement_type == 'ADJ' %}
-                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3">
-                            <i class="bi bi-sliders me-1"></i>Ajuste Manual
-                        </span>
-                    {% elif row.movement.movement_type == 'OUT' %}
-                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3">
-                            <i class="bi bi-box-arrow-up me-1"></i>Salida / Venta
-                        </span>
-                    {% else %}
-                        <span class="badge bg-secondary-subtle text-secondary rounded-pill px-3">
-                            {{ row.movement.get_movement_type_display }}
-                        </span>
-                    {% endif %}
-                </td>
-                <td class="text-center fw-bold">
-                    {% if row.movement.movement_type in 'IN PURCHASE_IN SALE_CANCEL_IN AUTO_ADJUST_IN' %}
-                        <span class="text-success">+{{ row.movement.quantity|floatformat:"-3" }}</span>
-                    {% elif row.movement.movement_type == 'OUT' %}
-                        <span class="text-danger">-{{ row.movement.quantity|floatformat:"-3" }}</span>
-                    {% else %}
-                        <span class="text-warning-emphasis">{{ row.movement.quantity|floatformat:"-3" }}</span>
-                    {% endif %}
-                </td>
-                <td class="text-center font-monospace fw-bold text-dark">
-                    {{ row.running_balance|floatformat:"-3" }}
-                </td>
-                <td class="small">{{ row.movement.reference|default:"---" }}</td>
-                <td class="small text-muted">{{ row.movement.reason|default:"---" }}</td>
-                <td class="pe-4 small">
-                    {% if row.movement.user %}
-                        <i class="bi bi-person-circle me-1 opacity-50"></i>{{ row.movement.user.username }}
-                    {% else %}
-                        <span class="text-muted">Sistema</span>
-                    {% endif %}
-                </td>
-            </tr>
-            {% empty %}
-            <tr>
-                <td colspan="7" class="text-center py-5">
-                    <i class="bi bi-journal-x fs-1 text-body-secondary mb-3 d-block"></i>
-                    <p class="text-body-secondary">No hay movimientos registrados para este producto todavía.</p>
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+<div class="panel">
+    <div class="panel-head">
+        <h3 class="section-title"><i class="bi bi-arrow-left-right"></i>Movimientos</h3>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Fecha y Hora</th>
+                    <th>Tipo de Movimiento</th>
+                    <th class="text-end">Cantidad</th>
+                    <th class="text-end">Saldo Resultante</th>
+                    <th>Referencia</th>
+                    <th>Motivo / Justificación</th>
+                    <th>Usuario</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in kardex_rows %}
+                <tr>
+                    <td class="small text-muted num">
+                        {{ row.movement.date|date:"d/m/Y H:i:s" }}
+                    </td>
+                    <td>
+                        {% if row.movement.movement_type == 'PURCHASE_IN' or row.movement.movement_type == 'IN' %}
+                            <span class="chip is-ok"><i class="bi bi-box-arrow-in-down"></i>Entrada / Compra</span>
+                        {% elif row.movement.movement_type == 'SALE_CANCEL_IN' %}
+                            <span class="chip is-accent"><i class="bi bi-arrow-counterclockwise"></i>Anulación Venta</span>
+                        {% elif row.movement.movement_type == 'AUTO_ADJUST_IN' %}
+                            <span class="chip is-accent"><i class="bi bi-magic"></i>Auto-Ajuste POS</span>
+                        {% elif row.movement.movement_type == 'ADJ' %}
+                            <span class="chip is-warn"><i class="bi bi-sliders"></i>Ajuste Manual</span>
+                        {% elif row.movement.movement_type == 'OUT' %}
+                            <span class="chip is-danger"><i class="bi bi-box-arrow-up"></i>Salida / Venta</span>
+                        {% else %}
+                            <span class="chip">{{ row.movement.get_movement_type_display }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="num text-end fw-bold">
+                        {% if row.movement.movement_type in 'IN PURCHASE_IN SALE_CANCEL_IN AUTO_ADJUST_IN' %}
+                            <span class="text-ok">+{{ row.movement.quantity|floatformat:"-3" }}</span>
+                        {% elif row.movement.movement_type == 'OUT' %}
+                            <span class="text-danger-soft">-{{ row.movement.quantity|floatformat:"-3" }}</span>
+                        {% else %}
+                            <span class="text-warn">{{ row.movement.quantity|floatformat:"-3" }}</span>
+                        {% endif %}
+                    </td>
+                    <td class="num text-end fw-bold text-body">
+                        {{ row.running_balance|floatformat:"-3" }}
+                    </td>
+                    <td class="small">{{ row.movement.reference|default:"---" }}</td>
+                    <td class="small text-muted">{{ row.movement.reason|default:"---" }}</td>
+                    <td class="small">
+                        {% if row.movement.user %}
+                            <i class="bi bi-person-circle me-1 text-muted"></i>{{ row.movement.user.username }}
+                        {% else %}
+                            <span class="text-muted">Sistema</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="empty-state">
+                        <i class="bi bi-journal-x"></i>
+                        No hay movimientos registrados para este producto todavía.
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
 
 <!-- Historial de precios: quién cambió cada precio (solo superadministrador o dueño del negocio) -->
-<div class="card border-0 shadow-sm rounded-4 mt-4">
-    <div class="card-header bg-transparent border-0 pt-4 px-4">
-        <h5 class="fw-bold mb-1">Historial de precios</h5>
-        <p class="small text-body-secondary mb-0">Los precios de venta y el costo manual solo los cambian el superadministrador o el dueño del negocio. El costo por compras se recalcula solo (CPP).</p>
+<div class="panel mt-3">
+    <div class="panel-head">
+        <div>
+            <h3 class="section-title"><i class="bi bi-tag"></i>Historial de precios</h3>
+            <p class="small text-muted mb-0 mt-1">Los precios de venta y el costo manual solo los cambian el superadministrador o el dueño del negocio. El costo por compras se recalcula solo (CPP).</p>
+        </div>
     </div>
     <div class="table-responsive">
-        <table class="table align-middle mb-0">
-            <thead class="bg-body-tertiary">
+        <table class="table align-middle">
+            <thead>
                 <tr>
-                    <th class="ps-4">Fecha</th>
+                    <th>Fecha</th>
                     <th>Tipo</th>
                     <th class="text-end">Anterior</th>
                     <th class="text-end">Nuevo</th>
                     <th>Usuario</th>
-                    <th class="pe-4">Motivo</th>
+                    <th>Motivo</th>
                 </tr>
             </thead>
             <tbody>
                 {% for log in price_history %}
                 <tr>
-                    <td class="ps-4 small">{{ log.date|date:"d/m/Y H:i" }}</td>
+                    <td class="small num">{{ log.date|date:"d/m/Y H:i" }}</td>
                     <td>{{ log.get_price_type_display }}</td>
-                    <td class="text-end">${{ log.old_price }}</td>
-                    <td class="text-end fw-bold">${{ log.new_price }}</td>
+                    <td class="num text-end text-muted">${{ log.old_price }}</td>
+                    <td class="num text-end fw-bold">${{ log.new_price }}</td>
                     <td>{{ log.user.username|default:"Sistema" }}</td>
-                    <td class="pe-4 small text-body-secondary">{{ log.reason|default:"—" }}</td>
+                    <td class="small text-muted">{{ log.reason|default:"—" }}</td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="6" class="text-center py-4 text-body-secondary">Sin cambios de precio registrados.</td></tr>
+                <tr><td colspan="6" class="empty-state">Sin cambios de precio registrados.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

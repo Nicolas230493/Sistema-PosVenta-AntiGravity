@@ -48,7 +48,8 @@
     --ok-text: #34d399;
     --warn-text: #fbbf24;
     --danger-text: #f87171;
-    --accent-text: color-mix(in srgb, var(--accent) 70%, #fff);
+    /* Texto de acento legible sobre fondo oscuro con cualquier color de Configuración */
+    --accent-text: color-mix(in srgb, var(--accent) 55%, #fff);
 }
 
 [data-bs-theme="light"] {
@@ -308,8 +309,9 @@ body {
 .app-backdrop { display: none; }
 /* Tablet/celular: la barra es un panel superpuesto */
 @media (max-width: 991.98px) {
-    .app-sidebar { position: fixed; left: 0; top: 0; transform: translateX(-100%); margin-left: 0 !important; box-shadow: 0 0 40px rgba(0, 0, 0, .4); }
-    .app-shell.is-open .app-sidebar { transform: none; }
+    /* La sombra solo con el panel abierto: cerrado asomaba una franja en el borde izquierdo */
+    .app-sidebar { position: fixed; left: 0; top: 0; transform: translateX(-100%); margin-left: 0 !important; }
+    .app-shell.is-open .app-sidebar { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, .4); }
     .app-shell.is-open .app-backdrop { display: block; position: fixed; inset: 0; background: rgba(2, 6, 23, .55); z-index: 1035; }
     :root { --gutter: 1rem; }
 }
@@ -552,6 +554,75 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
     .app-sidebar, .app-topbar, .app-footer, .app-toasts { display: none !important; }
     .app-content { padding: 0; }
 }
+
+/* ---------- SPEC-UX-FULL-21: sistema común para todas las pantallas ---------- */
+/* Controles táctiles de 48 px en todo el sistema (botones, campos, selects) */
+.btn:not(.btn-close) { min-height: var(--touch); display: inline-flex; align-items: center; justify-content: center; gap: .1rem; }
+.btn.d-block, .btn.w-100 { display: flex; }
+.form-control:not(textarea):not([type="color"]), .form-select, .input-group-text { min-height: var(--touch); }
+.form-check-input { width: 1.25em; height: 1.25em; }
+.segmented a, .segmented button { min-height: calc(var(--touch) - 8px); display: inline-flex; align-items: center; }
+
+/* Paneles con tabla: la tabla toca los bordes del panel */
+.panel > .table-responsive > .table, .panel > .table { margin-bottom: 0; }
+.panel .table > :not(caption) > * > :first-child { padding-left: 1.15rem; }
+.panel .table > :not(caption) > * > :last-child { padding-right: 1.15rem; }
+.panel > .table-responsive:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+
+/* Chips neutros y semánticos (tipos de movimiento, estados, contadores) */
+.chip { display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .6rem; border-radius: 999px; font-size: .76rem; font-weight: 600; white-space: nowrap; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); }
+.chip.is-accent { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; }
+.chip.is-ok { color: var(--ok-text); background: rgba(var(--ok-rgb), .12); border-color: transparent; }
+.chip.is-warn { color: var(--warn-text); background: rgba(var(--warn-rgb), .14); border-color: transparent; }
+.chip.is-danger { color: var(--danger-text); background: rgba(var(--danger-rgb), .13); border-color: transparent; }
+
+/* Ícono en recuadro para filas y encabezados */
+.icon-tile { width: 40px; height: 40px; flex-shrink: 0; display: grid; place-items: center; border-radius: var(--radius-sm); font-size: 1.1rem; color: var(--accent-text); background: var(--accent-soft); }
+.icon-tile.is-lg { width: 52px; height: 52px; font-size: 1.45rem; border-radius: var(--radius); }
+.icon-tile.is-ok { color: var(--ok-text); background: rgba(var(--ok-rgb), .12); }
+.icon-tile.is-warn { color: var(--warn-text); background: rgba(var(--warn-rgb), .14); }
+.icon-tile.is-danger { color: var(--danger-text); background: rgba(var(--danger-rgb), .13); }
+
+/* Formularios: ancho de lectura, etiquetas y barra de acciones */
+.form-panel { max-width: 760px; margin-inline: auto; }
+.form-panel.is-narrow { max-width: 560px; }
+.form-label { font-weight: 600; font-size: .85rem; color: var(--text-strong); margin-bottom: .35rem; }
+.field-error { color: var(--danger-text); font-size: .82rem; margin-top: .3rem; }
+.field-error ul { margin: 0; padding-left: 1rem; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1.5rem; padding-top: 1.15rem; border-top: 1px solid var(--line); }
+.form-actions .btn-primary, .form-actions .btn-success, .form-actions .btn-warning, .form-actions .btn-danger { padding-inline: 1.5rem; }
+
+/* Confirmaciones (eliminar, desactivar, anular) */
+.confirm-panel { max-width: 520px; margin: 1.5rem auto; text-align: center; padding: 2rem 1.5rem; }
+.confirm-icon { width: 72px; height: 72px; margin: 0 auto 1rem; display: grid; place-items: center; border-radius: 50%; font-size: 2rem; }
+.confirm-icon.is-danger { color: var(--danger-text); background: rgba(var(--danger-rgb), .13); }
+.confirm-icon.is-warn { color: var(--warn-text); background: rgba(var(--warn-rgb), .14); }
+.confirm-panel h2 { font-size: 1.3rem; font-weight: 700; margin-bottom: .5rem; }
+.confirm-panel p { color: var(--muted); }
+.confirm-actions { display: grid; gap: .5rem; margin-top: 1.5rem; }
+
+/* Pares etiqueta / valor (resúmenes, fichas) */
+.kv { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .5rem 0; border-bottom: 1px dashed var(--line); }
+.kv:last-child { border-bottom: 0; }
+.kv > span:first-child { color: var(--muted); }
+.kv > :last-child { font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+
+/* Filtros sobre listados */
+.filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+.filter-bar > div { min-width: 160px; }
+
+/* Anchos fijos de columnas de carga y paneles que acompañan el scroll */
+.col-qty { width: 140px; }
+.col-money { width: 160px; }
+.coverage-input { width: 7rem; }
+.sticky-below-topbar { top: calc(var(--topbar-h) + 1rem); }
+
+/* text-primary de Bootstrap usa el acento crudo: en oscuro se lee poco */
+.text-primary { color: var(--accent-text) !important; }
+
+/* Acciones por fila: una sola línea, íconos cuadrados de 48 px */
+.row-actions { display: inline-flex; flex-wrap: nowrap; justify-content: flex-end; gap: .25rem; }
+.row-actions > .btn:not(.px-3) { width: var(--touch); padding-inline: 0; }
 
 /* Utilidades que Bootstrap 5.3 no trae */
 .min-w-0 { min-width: 0; }
