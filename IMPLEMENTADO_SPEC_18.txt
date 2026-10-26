@@ -30,8 +30,8 @@ Migración nueva: core/0007_ui_propuesta_c.
   · #closeCashModal / #closeCashPosModal (declared_cash, declared_digital,
     notes, next): reemplazados por el cierre por pasos, que envía los mismos
     campos a la misma URL.
-- No existe .claude/skills/pos-ui-superpower/SKILL.md en el repo: se usaron
-  las reglas de la spec (tabular-nums, 48 px, Slate/alto contraste).
+- .claude/skills/pos-ui-superpower/SKILL.md se creó en la spec 20 (fuera de
+  git); la revisión con ese skill está en IMPLEMENTADO_SPEC_20.txt.
 
 ======================================================================
 Sistema visual (static/css/theme-proposal-c.css)
@@ -94,7 +94,11 @@ Etapa 2 — POS (templates/sales/pos.html)
   (AUTO_ADJUST_IN, SPEC-INV-02). El servidor sigue siendo quien decide.
 - Botones de pago rápido por medio de pago; "Pago mixto" abre las filas de
   montos (misma lógica y mismo payload que antes).
-- Todos los botones táctiles del POS miden >= 48 px (verificado).
+- Todos los controles del POS miden >= 48 px. La primera versión decía
+  esto pero no era cierto: chips de categoría (36 px), selects de cliente y
+  lista, Venta/Seña y filas de pago (44 px), "descuento/recargo" (32 px) y
+  los botones de la barra superior (40 px). Corregido en la revisión de la
+  spec 20 y medido en Chrome headless a 1280 y 375 px: 0 controles < 48 px.
 - Contrato con pos-offline.js intacto: mismos IDs, mismos campos del form,
   #total-amount con el número sin formato, posResetSale y orden de los
   listeners de submit.

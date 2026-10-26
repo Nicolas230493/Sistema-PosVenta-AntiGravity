@@ -96,7 +96,7 @@
                         <option value="{{ customer.id }}"
                                 data-balance="{{ customer.balance|unlocalize }}"
                                 data-price-list="{{ customer.price_list_id|default:'default' }}"
-                                data-points="{{ customer.points }}"
+                                data-points="{{ customer.points|unlocalize }}"
                                 {% if customer.id == default_customer.id %}selected{% endif %}>
                             {{ customer.full_name }} {% if customer.balance > 0 %}(Deuda: ${{ customer.balance }}){% endif %}
                         </option>

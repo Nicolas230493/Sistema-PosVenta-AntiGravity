@@ -164,3 +164,6 @@ staticfiles/*
 
 # Backups de editores
 *~
+
+# SPEC-SKILLS-20: skills locales de Claude Code / Gemini CLI (contenido de terceros)
+.claude/

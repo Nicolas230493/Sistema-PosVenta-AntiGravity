@@ -1,0 +1,36 @@
+IMPLEMENTACIÓN SPEC-SKILLS-20 — Skills locales (Superpowers + Frontend Design)
+Fecha: 26/10/2026
+
+20.1 Instalación en .claude/skills/
+- obra/superpowers (commit 2ce8aa1, licencia MIT): brainstorming, writing-plans,
+  executing-plans, test-driven-development, systematic-debugging,
+  verification-before-completion.
+- anthropics/skills (commit dbd4588): frontend-design.
+- pos-ui-superpower: escrito para este proyecto con los tokens reales de
+  theme-proposal-c.css, la regla |unlocalize, 48 px y el contrato del DOM
+  con pos-offline.js.
+- Se bajaron primero a una carpeta temporal y se revisaron: son instrucciones
+  en Markdown y scripts locales; no descargan ni ejecutan nada remoto.
+- Detalle de origen en .claude/skills/ORIGEN.txt.
+- Nota: los scripts de executing-plans (task-start) llaman a
+  subagent-driven-development, que la spec no pide; el SKILL.md funciona
+  igual, solo esos scripts auxiliares no.
+- Gemini CLI: los SKILL.md son Markdown con frontmatter estándar; Gemini CLI
+  no lee .claude/skills/ por su cuenta, hay que indicarle la ruta (o
+  instalar la extensión oficial de superpowers para Gemini).
+
+20.2 Git
+- .gitignore excluye .claude/ entero (skills de terceros fuera del repo).
+
+20.3 Revisión de las etapas 1-3 de la spec 18 con los skills
+(frontend-design, pos-ui-superpower, verification-before-completion)
+- POS: controles por debajo de 48 px -> corregidos (chips, selects,
+  Venta/Seña, pagos, descuento/recargo, barra superior). Medido en Chrome
+  headless a 1280 y 375 px: 0 controles < 48 px, sin scroll horizontal y sin
+  errores de JS. Cache del Service Worker a impulso-pos-v5.
+- data-points del cliente en el POS sin |unlocalize -> corregido.
+- Contrato del DOM de pos-offline.js: los 10 IDs presentes una sola vez.
+- Inicio, Caja, BI y Productos: sin scroll horizontal ni errores de JS a
+  375 y 1280 px. Tienen botones de menos de 48 px, pero son pantallas de
+  gestión (la regla de 48 px es del mostrador).
+- makemigrations --check: sin cambios pendientes.
