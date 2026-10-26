@@ -1,7 +1,7 @@
 from django.db import models
 from django.core.validators import MinValueValidator
 from suppliers.models import Supplier
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 class Category(models.Model):
     name = models.CharField(max_length=100, verbose_name="Nombre de Categoría")
@@ -249,12 +249,12 @@ class Purchase(models.Model):
 class PurchaseDetail(models.Model):
     purchase = models.ForeignKey(Purchase, related_name='details', on_delete=models.CASCADE)
     product = models.ForeignKey(Product, on_delete=models.CASCADE, verbose_name="Producto")
-    quantity = models.IntegerField(verbose_name="Cantidad")
+    quantity = models.DecimalField(max_digits=10, decimal_places=3, verbose_name="Cantidad")
     cost_price = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Precio de Costo")
     subtotal = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Subtotal")
 
     def save(self, *args, **kwargs):
-        self.subtotal = self.quantity * self.cost_price
+        self.subtotal = (Decimal(str(self.quantity)) * Decimal(str(self.cost_price))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         super().save(*args, **kwargs)
 
 class PurchaseOrder(models.Model):
@@ -282,7 +282,7 @@ class PurchaseOrder(models.Model):
 class PurchaseOrderDetail(models.Model):
     order = models.ForeignKey(PurchaseOrder, related_name='details', on_delete=models.CASCADE)
     product = models.ForeignKey(Product, on_delete=models.CASCADE, verbose_name="Producto")
-    quantity = models.IntegerField(verbose_name="Cantidad")
+    quantity = models.DecimalField(max_digits=10, decimal_places=3, verbose_name="Cantidad")
     estimated_cost = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Costo Estimado")
 
     def __str__(self):

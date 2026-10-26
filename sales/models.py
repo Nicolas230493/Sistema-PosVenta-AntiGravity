@@ -46,6 +46,9 @@ class Sale(models.Model):
 
     @property
     def amount_paid(self):
+        # Con prefetch_related('payments') suma en memoria (evita una consulta por venta en listados)
+        if 'payments' in getattr(self, '_prefetched_objects_cache', {}):
+            return sum((p.amount for p in self.payments.all()), Decimal('0.00'))
         return self.payments.aggregate(total=models.Sum('amount'))['total'] or Decimal('0.00')
 
     @property

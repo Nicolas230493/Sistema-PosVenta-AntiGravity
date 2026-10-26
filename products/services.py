@@ -53,6 +53,6 @@ def purchase_suggestions(coverage_days=DEFAULT_COVERAGE_DAYS):
         group['items'].append({
             'product': product,
             'velocity': v14.quantize(Decimal('0.001')),
-            'suggested': math.ceil(suggested),
+            'suggested': Decimal(math.ceil(suggested)),
         })
     return sorted(groups.values(), key=lambda g: (g['supplier'] is None, g['supplier'].name if g['supplier'] else ''))

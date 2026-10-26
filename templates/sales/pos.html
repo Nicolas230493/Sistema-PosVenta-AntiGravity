@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load static %}
+{% load static l10n %}
 {% block topbar_status %}
 <!-- SPEC-PWA-11 §11.2: semáforo de conexión y ventas pendientes (lo actualiza pos-offline.js) -->
 <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 me-3" role="status" aria-live="polite">
@@ -64,7 +64,7 @@
                         <button class="btn btn-primary btn-sm w-100 rounded-pill add-to-cart" 
                             data-id="{{ product.id }}"
                             data-name="{{ product.name }}" 
-                            data-price="{{ product.price }}"
+                            data-price="{{ product.price|unlocalize }}"
                             data-unit="{{ product.unit }}"
                             data-sku="{{ product.sku }}"
                             data-barcode="{{ product.barcode|default:'' }}"
@@ -91,7 +91,7 @@
             <select name="customer_id" id="customer-select" form="pos-form" class="form-select border-0 shadow-sm bg-body-secondary">
                 {% for customer in customers %}
                     <option value="{{ customer.id }}" 
-                            data-balance="{{ customer.balance }}"
+                            data-balance="{{ customer.balance|unlocalize }}"
                             data-price-list="{{ customer.price_list_id|default:'default' }}"
                             data-points="{{ customer.points }}"
                             {% if customer.id == default_customer.id %}selected{% endif %}>

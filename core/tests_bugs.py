@@ -175,7 +175,7 @@ class SaleReturnBugTests(TestCase):
 
 class BusinessIntelligenceBugTests(TestCase):
     def setUp(self):
-        self.user = _admin('admin_bi')  # grupo "Administrador" (el que crea setup_groups)
+        self.user = _admin('admin_bi')  # grupo "Administrador" (singular, aceptado igual que "Administradores")
         self.client.force_login(self.user)
 
     def test_admin_group_can_open_bi_and_charts_receive_valid_json(self):

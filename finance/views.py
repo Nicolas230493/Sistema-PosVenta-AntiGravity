@@ -76,7 +76,7 @@ def cash_session_report(request, pk):
 def cash_dashboard(request):
     # SPEC-POS-03: sesión activa global, sin filtrar por fecha ni por usuario
     active_session = CashSession.get_active()
-    recent_sessions = CashSession.objects.filter(is_open=False).order_by('-end_date')[:5]
+    recent_sessions = CashSession.objects.filter(is_open=False).select_related('user').order_by('-end_date')[:5]
 
     # Datos de Rentabilidad (Utilidad Bruta) del día actual para todos los usuarios (Vista Gerencial)
     today = timezone.localdate()
@@ -284,10 +284,10 @@ def fiscal_reports(request):
     # IVA Ventas: solo ventas concretadas; las anuladas y los pedidos con seña pendientes no se declaran
     sales = Sale.objects.filter(
         fecha_hora__month=month, fecha_hora__year=year, status=Sale.STATUS_COMPLETED
-    ).order_by('fecha_hora')
+    ).select_related('customer').order_by('fecha_hora')
     
     # IVA Compras
-    purchases = Purchase.objects.filter(date__month=month, date__year=year).order_by('date')
+    purchases = Purchase.objects.filter(date__month=month, date__year=year).select_related('supplier').order_by('date')
 
     if 'export' in request.GET:
         import pandas as pd

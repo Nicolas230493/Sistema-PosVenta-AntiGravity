@@ -33,7 +33,7 @@
                                 <td class="fw-bold">{{ order.supplier.name }}</td>
                                 <td>
                                     <span class="badge bg-secondary-subtle text-secondary rounded-pill">
-                                        {{ order.details.count }} items
+                                        {{ order.details.all|length }} items
                                     </span>
                                 </td>
                                 <td class="fw-bold text-primary">${{ order.total_amount }}</td>
@@ -126,7 +126,7 @@
                                                     {% for detail in order.details.all %}
                                                         <tr>
                                                             <td>{{ detail.product.name }}</td>
-                                                            <td class="text-center">{{ detail.quantity }}</td>
+                                                            <td class="text-center">{{ detail.quantity|floatformat:"-3" }}</td>
                                                             <td class="text-end">${{ detail.estimated_cost }}</td>
                                                         </tr>
                                                     {% endfor %}

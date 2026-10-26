@@ -12,6 +12,7 @@ from products.models import InventoryMovement, PriceLog, Product
 from .models import Supplier, SupplierAccountMovement
 
 MONEY = Decimal('0.01')
+QTY = Decimal('0.001')
 
 
 class SupplierError(Exception):
@@ -23,7 +24,10 @@ def weighted_average_cost(current_stock, current_cost, qty_received, purchase_co
     SPEC-SUP-07 §7.1:
     CPP = (max(stock, 0) * costo_actual + cantidad * costo_compra) / (max(stock, 0) + cantidad)
     """
-    stock = max(current_stock, Decimal('0'))
+    stock = max(Decimal(str(current_stock)), Decimal('0')).quantize(QTY, rounding=ROUND_HALF_UP)
+    qty_received = Decimal(str(qty_received)).quantize(QTY, rounding=ROUND_HALF_UP)
+    current_cost = Decimal(str(current_cost))
+    purchase_cost = Decimal(str(purchase_cost))
     total_qty = stock + qty_received
     if total_qty <= 0:
         return purchase_cost.quantize(MONEY, rounding=ROUND_HALF_UP)
@@ -102,7 +106,7 @@ def receive_purchase_order(*, order, user, due_date=None):
 
         total = Decimal('0.00')
         for detail in order.details.select_related('product'):
-            qty = Decimal(detail.quantity)
+            qty = Decimal(str(detail.quantity))
             receive_stock(
                 product=detail.product,
                 quantity=qty,
@@ -111,7 +115,7 @@ def receive_purchase_order(*, order, user, due_date=None):
                 reason=f"Recepción OC #{order.id} - Proveedor: {order.supplier.name}",
                 user=user,
             )
-            total += (qty * detail.estimated_cost).quantize(MONEY)
+            total += (qty * detail.estimated_cost).quantize(MONEY, rounding=ROUND_HALF_UP)
 
         order.total_amount = total
         order.status = 'RECEIVED'

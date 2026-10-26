@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.shortcuts import redirect
 from django.contrib import messages
 from django.urls import resolve, reverse, Resolver404
@@ -50,10 +51,17 @@ class RoleAccessMiddleware:
         return response
 
 class ExpirationCheckMiddleware:
+    """
+    Bloqueo por período de prueba (30 días desde date_joined).
+    SPEC-FIX-15 §15.1: desactivado salvo ENABLE_TRIAL_EXPIRATION=True en el entorno,
+    para que cajeros y encargados nunca queden bloqueados por antigüedad.
+    """
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
+        if not getattr(settings, 'ENABLE_TRIAL_EXPIRATION', False):
+            return self.get_response(request)
         if request.user.is_authenticated and not request.user.is_superuser:
             if request.path_info == reverse('cuenta_expirada'):
                 return self.get_response(request)

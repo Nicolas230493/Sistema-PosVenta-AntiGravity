@@ -1,0 +1,89 @@
+IMPLEMENTACIÓN SPECS 15, 16 Y 17 — Impulso Smart POS
+Fecha: 26/10/2026
+Estado: implementado y testeado (173 tests OK: 160 previos + 13 nuevos).
+        `manage.py check` y `makemigrations --check` sin problemas.
+        Migración nueva: products/0023_purchase_quantity_decimal.
+
+======================================================================
+1. SPEC-FIX-15 — Bugs críticos
+======================================================================
+15.1 Bloqueo de 30 días (core/middleware.py, settings.py)
+- ENABLE_TRIAL_EXPIRATION (env, default False). Con False el middleware no hace nada.
+- BUG EXTRA: ExpirationCheckMiddleware y RoleAccessMiddleware corrían ANTES de
+  MessageMiddleware y llaman a messages.error(): con el bloqueo activo (o un
+  cajero entrando a una ruta restringida) daba MessageFailure -> 500. Se
+  movieron después de MessageMiddleware.
+
+15.2 Compras fraccionales (products/models.py, products/views.py, suppliers/services.py)
+- PurchaseDetail.quantity y PurchaseOrderDetail.quantity: DecimalField(10, 3).
+- purchase_create: ya no hace int(qty) (truncaba 14.5 kg -> 14 en el detalle);
+  cantidades a 3 decimales y costos a 2 con ROUND_HALF_UP; productos por
+  unidad rechazan decimales en vez de truncarlos.
+- PurchaseDetail.save: subtotal redondeado a centavos (ROUND_HALF_UP).
+- weighted_average_cost: opera con Decimal(str(...)) y cantidades a 3
+  decimales; el costo resultante se redondea a 2 decimales ROUND_HALF_UP.
+- receive_purchase_order: Decimal(str(quantity)) en vez de Decimal(quantity).
+- purchase_suggestions: la cantidad sugerida es Decimal (sigue redondeando
+  hacia arriba).
+- purchase_form.html: el campo cantidad usaba parseInt (truncaba 14.5 -> 14);
+  ahora step 0.001, se envía el texto tal cual y el servidor lo convierte
+  con Decimal.
+
+15.3 Consultas N+1 (medido: consultas constantes con 2 vs. 5 filas)
+- finance cash_dashboard: recent_sessions con select_related('user').
+- finance fiscal_reports: ventas con select_related('customer'), compras con
+  select_related('supplier'). BUG EXTRA: la tabla mostraba s.date (no existe
+  en Sale) -> fecha vacía; ahora s.fecha_hora.
+- products purchase_order_list: prefetch_related('details__product') y
+  |length en vez de .count.
+- sales reservation_list: Sale.amount_paid suma en memoria si los pagos ya
+  están precargados (antes 2 consultas por pedido).
+- sales export_consolidated_report: select_related('user').
+- Resto de listados de finance, products, sales, customers y suppliers:
+  medidos sin crecimiento.
+
+15.3 Decimals en JS / BI
+- Los gráficos de BI y del dashboard ya serializaban con float + json.dumps.
+- BUG EXTRA: con LANGUAGE_CODE es-ar Django imprime Decimal('1499.90') como
+  "1499,90"; parseFloat lo leía como 1499. Afectaba data-price y
+  data-balance del POS y data-cost del formulario de compras. Ahora
+  |unlocalize.
+
+15.3 SMTP (settings.py)
+- Con EMAIL_HOST_USER definido: SMTP (EMAIL_HOST, EMAIL_PORT, EMAIL_USE_TLS,
+  EMAIL_HOST_PASSWORD, EMAIL_TIMEOUT). Sin él: console.EmailBackend.
+- Nota: hoy no hay código que envíe correos; queda preparado.
+
+======================================================================
+2. SPEC-DB-16 — Purga y reinicio
+======================================================================
+- Respaldo previo: ../backups_db/db.sqlite3.antes-SPEC-DB-16_2026-10-26
+  (la base vieja tenía 1 usuario, 0 ventas, 0 productos).
+- db.sqlite3 borrada; migrate desde cero sin errores (83 migraciones).
+- Verificado en la base nueva: índice único parcial unique_open_cash_session,
+  client_uuid único en sales_sale, quantity decimal en compras.
+- setup_groups: ahora crea Administradores, Encargados y Cajeros (plural,
+  según la spec; los decoradores y el middleware aceptan ambas formas).
+- seed_initial_data: agrega medios de pago Efectivo, Transferencia,
+  Mercado Pago, Débito/Crédito y Cuenta Corriente (la usa el POS para fiar).
+- ensure_superuser: usuario 'admin' creado (luego se cambió la clave, ver SPEC-GIT-17).
+- En PostgreSQL (Render) no se hizo reset: este reinicio es solo local.
+
+======================================================================
+3. SPEC-GIT-17 — Higiene de repositorio y credenciales
+======================================================================
+- git rm --cached db.sqlite3 (el archivo local sigue en disco).
+- .gitignore: *.sqlite3, *.sqlite3-journal, *.sqlite3.*, backups_db/,
+  .env y .env.* (excepto .env.example). staticfiles/ se mantiene como
+  "staticfiles/*" + "!staticfiles/.gitkeep" (SPEC-OPS-14: el directorio se
+  versiona vacío); el contenido generado queda excluido igual.
+- .env local: DJANGO_SUPERUSER_USERNAME/EMAIL/PASSWORD (clave aleatoria de
+  24 caracteres), ENABLE_TRIAL_EXPIRATION=False, EMAIL_HOST_USER=.
+  Respaldo del .env anterior en ../backups_db/.
+- Usuario admin local actualizado a esa clave ('admin' ya no es válida).
+- .env.example nuevo con todas las variables documentadas.
+- Ramas: solo existe main (local y origin); no había nada que fusionar.
+
+NOTA: db.sqlite3 sigue en el HISTORIAL de git (commits anteriores). La base
+vieja solo tenía el usuario admin; si hubiera que borrarla del historial
+hace falta reescribirlo (git filter-repo) y forzar el push.

@@ -44,7 +44,7 @@ def export_thermal_ticket(request, pk):
 
 @manager_required
 def export_consolidated_report(request):
-    sales = Sale.objects.all().order_by('-fecha_hora')
+    sales = Sale.objects.select_related('user').order_by('-fecha_hora')
     buffer = generate_total_sales_report(sales)
     return FileResponse(buffer, as_attachment=True, filename="Reporte_Ventas_ImpulsoSmart.pdf")
 

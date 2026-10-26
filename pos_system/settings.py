@@ -59,6 +59,9 @@ if IS_PRODUCTION:
     SECURE_HSTS_PRELOAD = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
 
+# SPEC-FIX-15 §15.1: bloqueo de cuentas a los 30 días de date_joined (solo para demos/pruebas)
+ENABLE_TRIAL_EXPIRATION = os.getenv('ENABLE_TRIAL_EXPIRATION', 'False').lower() in ('true', '1')
+
 
 # Application definition
 
@@ -88,9 +91,10 @@ MIDDLEWARE = [
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'core.middleware.CurrentUserMiddleware',
+    'django.contrib.messages.middleware.MessageMiddleware',
+    # Después de MessageMiddleware: ambos usan messages.error() al redirigir
     'core.middleware.RoleAccessMiddleware',
     'core.middleware.ExpirationCheckMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -190,3 +194,17 @@ LOGIN_URL = 'login'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# SPEC-FIX-15 §15.3: correo saliente por SMTP solo si hay credenciales en el entorno;
+# sin EMAIL_HOST_USER se usa la consola para no romper con un 500 al enviar reportes.
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS', 'True').lower() in ('true', '1')
+EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', '10'))
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'no-reply@impulsosmart.local')
+if EMAIL_HOST_USER:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'

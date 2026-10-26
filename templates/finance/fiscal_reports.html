@@ -59,7 +59,7 @@
                     <tbody>
                         {% for s in sales %}
                         <tr>
-                            <td class="ps-4 small">{{ s.date|date:"d/m/Y" }}</td>
+                            <td class="ps-4 small">{{ s.fecha_hora|date:"d/m/Y" }}</td>
                             <td>#{{ s.id }}</td>
                             <td class="small">{{ s.customer.full_name|default:"Consumidor Final" }}</td>
                             <td class="text-end fw-medium">${{ s.net_amount|floatformat:2 }}</td>

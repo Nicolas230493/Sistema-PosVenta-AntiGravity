@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load l10n %}
 
 {% block page_title %}{{ title }}{% endblock %}
 
@@ -42,14 +43,14 @@
                         <select id="product-selector" class="form-select border-0 bg-body-secondary">
                             <option value="">Seleccionar Producto...</option>
                             {% for product in products %}
-                                <option value="{{ product.id }}" data-name="{{ product.name }}" data-cost="{{ product.cost_price }}">
+                                <option value="{{ product.id }}" data-name="{{ product.name }}" data-cost="{{ product.cost_price|unlocalize }}" data-discrete="{{ product.is_discrete|yesno:'1,0' }}">
                                     {{ product.name }} (Actual: ${{ product.cost_price }})
                                 </option>
                             {% endfor %}
                         </select>
                     </div>
                     <div class="col-md-2">
-                        <input type="number" id="qty-input" class="form-control border-0 bg-body-secondary" placeholder="Cant.">
+                        <input type="number" step="0.001" min="0.001" id="qty-input" class="form-control border-0 bg-body-secondary" placeholder="Cant.">
                     </div>
                     <div class="col-md-2">
                         <input type="number" step="0.01" id="cost-input" class="form-control border-0 bg-body-secondary" placeholder="Costo">
@@ -96,18 +97,28 @@
     document.getElementById('add-item-btn').addEventListener('click', function() {
         const selector = document.getElementById('product-selector');
         const selectedOption = selector.options[selector.selectedIndex];
-        const qty = parseInt(document.getElementById('qty-input').value);
+        // Cantidad fraccional (hasta 3 decimales, ej. 14.500 kg); el servidor la convierte con Decimal
+        const qtyRaw = document.getElementById('qty-input').value.trim();
+        const qty = Number(qtyRaw);
         const cost = parseFloat(document.getElementById('cost-input').value);
 
-        if (!selectedOption.value || isNaN(qty) || isNaN(cost)) {
+        if (!selectedOption.value || !qtyRaw || isNaN(qty) || isNaN(cost)) {
             alert("Complete todos los campos del producto");
+            return;
+        }
+        if (qty <= 0) {
+            alert("La cantidad debe ser mayor a cero");
+            return;
+        }
+        if (selectedOption.dataset.discrete === '1' && !Number.isInteger(qty)) {
+            alert("Este producto se maneja por unidades enteras y no admite decimales");
             return;
         }
 
         const product_id = selectedOption.value;
         const name = selectedOption.dataset.name;
 
-        items.push({ product_id, name, qty, cost });
+        items.push({ product_id, name, qty: qtyRaw, cost });
         updateItemsTable();
         
         // Limpiar
@@ -122,12 +133,12 @@
         let total = 0;
 
         items.forEach((item, index) => {
-            const subtotal = item.qty * item.cost;
+            const subtotal = Number(item.qty) * item.cost;
             total += subtotal;
             tbody.innerHTML += `
                 <tr>
                     <td>${escapeHtml(item.name)}</td>
-                    <td>${item.qty}</td>
+                    <td>${escapeHtml(String(item.qty))}</td>
                     <td>$${item.cost.toFixed(2)}</td>
                     <td>$${subtotal.toFixed(2)}</td>
                     <td class="text-end">

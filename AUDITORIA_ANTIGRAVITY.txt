@@ -1,0 +1,116 @@
+================================================================================
+AUDITORIA ANTIGRAVITY — SISTEMA POS VENTA (IMPULSO SMART)
+================================================================================
+Rol: Arquitecto de Software Principal & Auditor de Seguridad/QA
+Fecha: 24 de Octubre de 2026
+Entorno: Linux / Python 3.12 / Django 5.2.8 (.venv)
+Modo: Auditoría Integral de Producción
+
+--------------------------------------------------------------------------------
+1. ESTADO DE GIT Y SINCRONIZACIÓN DE RAMAS
+--------------------------------------------------------------------------------
+Comprobaciones ejecutadas:
+- `git status -uall`: Rama 'main' limpia y actualizada con 'origin/main'.
+- `git branch -a`: Solo rama 'main' activa y sincronizada con el remoto.
+- `git log -n 5 --oneline`:
+    27f76e2 Migraciones aplicadas a la base: PLU de balanza, configuración de balanza y producto activo
+    135a8a2 Resumen de lo hecho y lo pendiente 24-10
+    187c960 Specs desde 11 al 15, Arreglo de Bugs y errores, Principio de Diseño UX/UI 24-10
+    eef043d Specs 11 a 14: PWA offline, arqueo ciego, tests E2E y ticket térmico
+    659c34f Specs 06 a 10.md 23-10
+
+Verificación de la rama 'codigo-barras':
+- Todo el trabajo de la rama 'codigo-barras' (commits 187c960 y 135a8a2) fue fusionado linealmente en 'main' y la rama de trabajo fue eliminada al concluir.
+- No quedaron commits divergentes ni cambios sin seguimiento.
+- El archivo .gitignore aísla correctamente .env, .venv/, db.sqlite3, __pycache__/ y carpetas de media.
+
+--------------------------------------------------------------------------------
+2. CUMPLIMIENTO ESTRICTO DE SPECS (SPEC-01 A SPEC-14)
+--------------------------------------------------------------------------------
+
+[✅ CUMPLIDO] SPEC-SEC-01: Hardening de Entorno y Seguridad
+- pos_system/settings.py (líneas 27-61): IS_PRODUCTION = not DEBUG and not IS_TESTING. Prohibición estricta de SECRET_KEY fallback o que empiece con 'django-insecure' (lanza ImproperlyConfigured). HSTS (1 año, subdominios, preload), SSL redirect y cookies de sesión/CSRF HTTPOnly y Secure.
+- build.sh (líneas 1-13) y core/management/commands/ensure_superuser.py: Sin credenciales fijas versionadas, inicialización idempotente leyendo DJANGO_SUPERUSER_*.
+
+[✅ CUMPLIDO] SPEC-INV-02: Desposte Dinámico y Stock No Bloqueante
+- sales/services.py (líneas 83-115 y 386-483): Procesamiento bajo transaction.atomic() y select_for_update(). Si stock < cantidad vendida, calcula el delta vendido sobre cero, crea InventoryMovement tipo 'AUTO_ADJUST_IN' y fija stock final en 0.000. Agrupa productos repetidos del carrito para evitar condiciones de carrera.
+
+[✅ CUMPLIDO] SPEC-POS-03: Zona Horaria y Validación de Turno Activo
+- pos_system/settings.py (líneas 160-164): TIME_ZONE = 'America/Argentina/Buenos_Aires', USE_TZ = True.
+- finance/models.py (líneas 37-39, 48-54): CashSession.get_active() consulta por is_open=True sin filtrar por fecha UTC ni usuario. UniqueConstraint en base de datos impide doble caja abierta simultánea a nivel de motor.
+
+[✅ CUMPLIDO] SPEC-IMP-04: Importador CSV Tolerante a Fallos
+- products/importers.py (líneas 42-106, 224-258): Decodificación secuencial utf-8-sig -> utf-8 -> latin-1. Detección automática de delimitador (, o ;) con csv.Sniffer. Normalización regex de encabezados y sanitización de importes numéricos ($, comas y espacios). Savepoint por fila (transaction.atomic()) con lista de advertencias sin generar Error 500.
+
+[✅ CUMPLIDO] SPEC-FIN-06: Cierre de Caja Ciego y Ganancia Neta Real
+- templates/finance/close_cash.html (líneas 15-35) y finance/views.py (líneas 200-245): Si el usuario no es Administrador, la variable de contexto 'expected' es None y el monto esperado no se renderiza en el DOM.
+- finance/services.py (líneas 125-156, 210-268): Panel de AUTO_ADJUST_IN valuado al precio unitario cobrado con usuario responsable. Fórmula de Ganancia Neta Real: Ventas Netas (sin anuladas) - CMV (costo histórico en SaleDetail.unit_cost) - Gastos Operativos (excluyendo pagos a proveedores) - Mermas al costo.
+
+[✅ CUMPLIDO] SPEC-SUP-07: Costo Promedio Ponderado (CPP) y Cuenta Corriente de Proveedores
+- suppliers/services.py (líneas 21-32, 34-69, 89-128): Fórmula CPP = (max(stock,0) * costo_actual + cant * costo_compra) / (max(stock,0) + cant) con redondeo ROUND_HALF_UP a 2 decimales. Generación de PriceLog(price_type='COST'), InventoryMovement PURCHASE_IN y asientos DEBIT/CREDIT. Registro de pago desde caja vía CashExpense(kind='SUPPLIER_PAYMENT').
+
+[✅ CUMPLIDO] SPEC-POS-08: Pagos Mixtos y Ticket Térmico ESC/POS
+- sales/models.py (líneas 118-132) y sales/services.py (líneas 117-164): Modelo SalePayment para múltiples medios de pago en la misma venta. Soporte de pedidos/señas (RESERVED) y entrega posterior con cobro de saldo exacto.
+- sales/templates/sales/ticket_escpos.html (líneas 8-33): Formato térmico ESC/POS (58mm y 80mm), tipografía monoespaciada sin imágenes pesadas y clase @media print { .no-print { display: none !important; } }.
+
+[✅ CUMPLIDO] SPEC-INV-09 & SPEC-CRM-10: Vencimientos y Fidelización de Clientes
+- products/services.py (líneas 15-58): Alertas de vencimiento configurables en ConfiguracionSistema. Sugerencias de compra V14 basadas en velocidad de venta de los últimos 14 días agrupadas por proveedor.
+- customers/views.py y sales/services.py: Listas de precios por cliente aplicadas automáticamente en el POS y servidor. Estado de cuenta en PDF y resumen formateado directo para WhatsApp (wa.me).
+
+[✅ CUMPLIDO] SPEC-PWA-11: PWA, IndexedDB y Sincronización Offline
+- pos_system/urls.py (líneas 15-16), static/js/pos-sw.js y static/js/pos-offline.js: /sw.js y /manifest.json servidos desde la raíz con Service-Worker-Allowed: /. IndexedDB 'ImpulsoPOS_DB' (catalog_cache y offline_sales_queue). Endpoint idempotente /api/sales/sync/ por client_uuid. Semáforo visual en el POS: Conectado (verde) / Modo Sin Conexión (amarillo) / Pendientes (azul) con sincronización automática y manual.
+
+--------------------------------------------------------------------------------
+3. AUDITORÍA DE CÓDIGO DE BARRAS Y FLUJO DE MOSTRADOR (UI/UX)
+--------------------------------------------------------------------------------
+- Resolución de Códigos: products/barcodes.py y static/js/barcode-tools.js resuelven en cascada Código de Barras -> SKU -> Etiqueta de Balanza EAN-13 (prefijos 20-29 con PLU y peso/importe). Misma lógica en cliente y servidor para operar offline.
+- Ergonomía de Mostrador: El buscador #sku-scanner en templates/sales/pos.html cuenta con autofocus, captura automática de 'Enter', limpieza de campo y feedback visual. Suma el peso al producto existente evitando líneas duplicadas. Cuenta con escáner de cámara integrado vía ZXing y API nativa BarcodeDetector.
+- Inyección Numérica en Gráficos (BI): En products/views.py (líneas 323-335) y core/views.py (línea 222), todos los totales y cantidades se convierten a float() y se serializan con json.dumps(...).replace('<', '\\u003c'). Cero renderizado de literales Decimal('...') dentro de scripts JS.
+
+--------------------------------------------------------------------------------
+4. RENDIMIENTO Y BASE DE DATOS (ORM & MIGRACIONES)
+--------------------------------------------------------------------------------
+- Migraciones: 'python manage.py showmigrations' reporta 100% de migraciones aplicadas. 'makemigrations --check --dry-run' confirma cero modelos pendientes.
+- Campos de Dinero y Stock:
+  * Dinero: DecimalField(max_digits=10/12, decimal_places=2) en todos los modelos financieros y de precios.
+  * Peso y Stock: DecimalField(max_digits=10, decimal_places=3) en Product.stock, SaleDetail.quantity, InventoryMovement.quantity, StockLoss.quantity.
+  * ⚠️ DISCREPANCIA DETECTADA: En products/models.py (líneas 252 y 285), PurchaseDetail.quantity y PurchaseOrderDetail.quantity usan IntegerField. En PostgreSQL provocará error de tipo o truncamiento al comprar mercadería fraccional en kilogramos (ej. 14.500 kg de pollo).
+- Consultas N+1:
+  * Consultas en sales_list, product_list, inventory_history y reservation_list optimizadas con select_related y prefetch_related.
+  * ⚠️ CONSULTA N+1 DETECTADA: En finance/views.py (línea 79), recent_sessions = CashSession.objects.filter(is_open=False).order_by('-end_date')[:5] accede a session.user.username en el template finance/dashboard.html sin select_related('user').
+
+--------------------------------------------------------------------------------
+5. SEGURIDAD Y CHEQUEO DE DESPLIEGUE
+--------------------------------------------------------------------------------
+- Chequeo de Despliegue: Con ALLOWED_HOSTS configurado y DEBUG=False, 'python manage.py check --deploy' arroja 0 errores y 0 advertencias.
+- Control de Acceso: Todas las vistas del sistema poseen decoradores de autenticación y permisos (@login_required, @manager_required, @staff_member_required, @user_passes_test). Solo /cuenta-expirada/, /sw.js y /manifest.json son públicos por diseño.
+- Métodos Mutantes: Todos los endpoints de borrado, anulación y cobro validan el método POST o usan @require_POST.
+
+--------------------------------------------------------------------------------
+6. EJECUCIÓN DE SUITE DE TESTS Y COBERTURA
+--------------------------------------------------------------------------------
+- Resultado: Ran 160 tests in 216.023s — OK. 0 errores, 0 fallos.
+- Test E2E de Ciclo Completo (core/tests_e2e.py: 'DiaCompletoEnPolleriaE2ETests'):
+  Ejecuta por HTTP real: Apertura de caja ($10.000) -> 2 compras con CPP ($2.250/kg) -> Venta mixta fraccional (1.5 kg, mitad efectivo / mitad transferencia) -> Venta sin stock de Alitas (2 kg -> AUTO_ADJUST_IN 2 kg y stock en 0.000) -> Sync offline idempotente -> Egreso de caja ($500) -> Cierre ciego por cajero (ocultando esperado en DOM y declarando faltante de $100) -> Ganancia Neta Real ($6.875).
+
+--------------------------------------------------------------------------------
+7. HALLAZGOS DE BUGS, ERRORES Y MATRIZ FINAL DE ACCIÓN
+--------------------------------------------------------------------------------
+
+Bugs detectados:
+1. BLOQUEO DE PERSONAL A LOS 30 DÍAS (core/middleware.py, líneas 52-68): ExpirationCheckMiddleware expulsa y bloquea a cualquier usuario no-superuser tras 30 días de antigüedad (date_joined + timedelta(days=30)). En producción, los cajeros y encargados quedarán bloqueados al mes de uso.
+2. TIPO INTEGER EN COMPRAS FRACCIONALES (products/models.py, líneas 252 y 285): PurchaseDetail.quantity y PurchaseOrderDetail.quantity son IntegerField en vez de DecimalField(max_digits=10, decimal_places=3).
+3. CONSULTA N+1 EN DASHBOARD DE FINANZAS (finance/views.py, línea 79): Falta select_related('user') en recent_sessions.
+
+Matriz Priorizada de Acción:
+
++------------+------------------------------------+-------------------------------------+--------------------------------------------------------------------------------------------------------------------------+
+| Prioridad  | Archivo Exacto                     | Función / Elemento                  | Cambio Requerido para Producción                                                                                         |
++------------+------------------------------------+-------------------------------------+--------------------------------------------------------------------------------------------------------------------------+
+| CRÍTICO    | core/middleware.py:52-68           | ExpirationCheckMiddleware.__call__  | Desactivar o condicionar la caducidad hardcodeada de 30 días para evitar el bloqueo del personal del local (cajeros).    |
+| ALTO       | products/models.py:252, 285        | PurchaseDetail.quantity             | Cambiar IntegerField a DecimalField(max_digits=10, decimal_places=3) y generar migración para admitir compras al peso.   |
+|            |                                    | PurchaseOrderDetail.quantity        |                                                                                                                          |
+| MEDIO      | finance/views.py:79                | cash_dashboard                      | Agregar .select_related('user') en recent_sessions para eliminar N+1 en el dashboard de caja.                           |
+| BAJO       | .env en servidor / Render          | ALLOWED_HOSTS                       | Configurar los dominios finales de producción para evitar la advertencia security.W020 en Django.                       |
++------------+------------------------------------+-------------------------------------+--------------------------------------------------------------------------------------------------------------------------+
+================================================================================

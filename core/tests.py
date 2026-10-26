@@ -4,10 +4,11 @@ import sys
 from io import StringIO
 
 from django.conf import settings
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.core.management import call_command
 from django.test import TestCase
 
+from finance.models import PaymentMethod
 from products.models import Category
 from suppliers.models import Supplier
 
@@ -55,6 +56,19 @@ class DeployCommandsTests(TestCase):
 
         self.assertEqual(Supplier.objects.filter(name__in=['Avícola Granja', 'Panificadora Central', 'Proveedor General']).count(), 3)
         self.assertEqual(Category.objects.filter(name__in=['Pollería', 'Panadería', 'Granja', 'Rebozados', 'Otros']).count(), 5)
+        methods = dict(PaymentMethod.objects.values_list('name', 'is_digital'))
+        self.assertEqual(methods, {
+            'Efectivo': False, 'Transferencia': True, 'Mercado Pago': True,
+            'Débito/Crédito': True, 'Cuenta Corriente': False,
+        })
+
+    def test_setup_groups_creates_roles_with_pos_permission(self):
+        call_command('setup_groups', stdout=StringIO())
+        call_command('setup_groups', stdout=StringIO())
+
+        for name in ('Administradores', 'Encargados', 'Cajeros'):
+            group = Group.objects.get(name=name)
+            self.assertTrue(group.permissions.filter(codename='add_sale').exists())
 
     def test_ensure_superuser_reads_env_and_is_idempotent(self):
         env = {'DJANGO_SUPERUSER_USERNAME': 'jefe', 'DJANGO_SUPERUSER_PASSWORD': 'Clave-Segura-123'}

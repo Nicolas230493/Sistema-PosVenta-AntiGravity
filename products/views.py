@@ -12,7 +12,7 @@ from datetime import datetime, time, timedelta
 import os
 import json
 import pandas as pd
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 import csv
 from .models import Product, InventoryMovement, Category, StockLoss, Purchase, PurchaseDetail, PurchaseOrder, PurchaseOrderDetail, LOSS_REASONS, MOVEMENT_TYPES
@@ -525,7 +525,7 @@ def update_purchase_order_status(request, pk):
 
 @staff_member_required
 def purchase_order_list(request):
-    orders = PurchaseOrder.objects.select_related('supplier').all()
+    orders = PurchaseOrder.objects.select_related('supplier').prefetch_related('details__product')
     return render(request, 'products/purchase_order_list.html', {'orders': orders})
 
 @staff_member_required
@@ -807,15 +807,19 @@ def purchase_create(request):
             items = json.loads(items_data)
             with transaction.atomic():
                 purchase = Purchase.objects.create(supplier_id=supplier_id, invoice_number=invoice_number, user=request.user)
-                total = 0
+                total = Decimal('0.00')
                 for item in items:
                     product = Product.objects.select_for_update().get(id=item['product_id'])
                     qty, cost = Decimal(str(item['qty'])), Decimal(str(item['cost']))
                     if qty <= 0 or cost < 0:
                         raise Exception("Las cantidades deben ser mayores a cero y los costos no pueden ser negativos.")
-                    subtotal = (qty * cost).quantize(Decimal('0.01'))
+                    if product.is_discrete and (qty % Decimal('1')) != Decimal('0'):
+                        raise Exception(f"El producto '{product.name}' se maneja por unidades enteras y no admite decimales.")
+                    qty = qty.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+                    cost = cost.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                    subtotal = (qty * cost).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                     total += subtotal
-                    PurchaseDetail.objects.create(purchase=purchase, product=product, quantity=int(qty) if product.is_discrete else qty, cost_price=cost, subtotal=subtotal)
+                    PurchaseDetail.objects.create(purchase=purchase, product=product, quantity=qty, cost_price=cost, subtotal=subtotal)
                     receive_stock(
                         product=product,
                         quantity=qty,
