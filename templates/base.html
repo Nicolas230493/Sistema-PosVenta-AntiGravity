@@ -104,9 +104,12 @@
             <a class="nav-link {% if un == 'stock_reception' %}active{% endif %}" href="{% url 'products:stock_reception' %}">
                 <i class="bi bi-upc-scan"></i> Recepción por escáner
             </a>
+            {% if es_admin %}
+            <!-- SPEC-SEC-23: sin rastro en el DOM para el personal operativo -->
             <a class="nav-link {% if ns == 'users' %}active{% endif %}" href="{% url 'users:user_list' %}">
                 <i class="bi bi-person-gear"></i> Gestión de Usuarios
             </a>
+            {% endif %}
 
             {% if es_admin %}
             <div class="app-nav-title">Control y Reportes</div>

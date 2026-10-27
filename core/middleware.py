@@ -6,6 +6,8 @@ from django.contrib.auth import logout
 from django.utils import timezone
 from datetime import timedelta
 
+from core.decorators import es_administrador
+
 class RoleAccessMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
@@ -45,6 +47,12 @@ class RoleAccessMiddleware:
                 
             if is_supervisor and current_url_name in restricted_for_supervisors:
                 messages.error(request, "Acceso Denegado: Solo el Administrador puede ver métricas de rentabilidad.")
+                return redirect('dashboard')
+
+            # SPEC-SEC-23 §23.2: toda la Gestión de Usuarios (/users/) es solo para Administradores.
+            # Login y logout viven en core, fuera de este espacio de nombres.
+            if match.app_name == 'users' and not es_administrador(request.user):
+                messages.error(request, "Acceso Denegado: Solo el Administrador gestiona usuarios.")
                 return redirect('dashboard')
 
         response = self.get_response(request)

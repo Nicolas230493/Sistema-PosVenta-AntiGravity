@@ -17,6 +17,15 @@ class UserForm(forms.ModelForm):
         model = User
         fields = ['username', 'first_name', 'last_name', 'email', 'is_active', 'is_staff', 'is_superuser', 'user_permissions']
 
+    # SPEC-SEC-23: un Administrador que no es superusuario no puede otorgar privilegios mayores a los suyos
+    SUPERUSER_ONLY_FIELDS = ('is_staff', 'is_superuser', 'user_permissions')
+
+    def __init__(self, *args, actor=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if actor is not None and not actor.is_superuser:
+            for name in self.SUPERUSER_ONLY_FIELDS:
+                self.fields.pop(name, None)
+
     def save(self, commit=True):
         user = super().save(commit=False)
         if self.cleaned_data.get('password'):
