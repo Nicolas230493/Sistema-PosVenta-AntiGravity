@@ -1,7 +1,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.models import User
 from django.contrib import messages
-from core.decorators import admin_required
+from core.decorators import admin_required, role_badge
 from .forms import UserForm, UserPasswordForm
 
 
@@ -18,7 +18,9 @@ def _editable_user(request, pk):
 
 @admin_required
 def user_list(request):
-    users = User.objects.all().order_by('-date_joined')
+    users = User.objects.prefetch_related('groups').order_by('-date_joined')
+    for u in users:
+        u.role = role_badge(u)
     return render(request, 'users/user_list.html', {'users': users})
 
 @admin_required

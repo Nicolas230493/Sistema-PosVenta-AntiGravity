@@ -3,7 +3,7 @@ import re
 from django.conf import settings
 from django.utils.functional import SimpleLazyObject
 
-from .decorators import ADMIN_GROUPS, CASHIER_GROUPS, MANAGER_GROUPS, es_administrador
+from .decorators import es_administrador, role_badge
 from .models import ConfiguracionSistema
 
 DEFAULT_ACCENT = '#0ea5e9'
@@ -30,20 +30,6 @@ def accent_tokens(hex_color):
     }
 
 
-def _role(user):
-    """Rol principal que se muestra en la barra superior (mismo criterio que core.decorators)."""
-    if user.is_superuser:
-        return {'label': 'Administrador', 'css': 'role-admin'}
-    groups = set(user.groups.values_list('name', flat=True))
-    if groups & set(ADMIN_GROUPS):
-        return {'label': 'Administrador', 'css': 'role-admin'}
-    if groups & set(MANAGER_GROUPS) or user.is_staff:
-        return {'label': 'Encargado', 'css': 'role-manager'}
-    if groups & set(CASHIER_GROUPS):
-        return {'label': 'Cajero', 'css': 'role-cashier'}
-    return {'label': 'Usuario', 'css': 'role-cashier'}
-
-
 def _active_session():
     from finance.models import CashSession
     return CashSession.get_active()
@@ -59,7 +45,7 @@ def global_config_processor(request):
         'es_admin': bool(authenticated and es_administrador(user)),
         'ui_accent': accent_tokens(config.color_primario),
         # Perezosos: solo consultan si la plantilla los usa (barra superior de usuarios logueados)
-        'ui_role': SimpleLazyObject(lambda: _role(user)) if authenticated else None,
+        'ui_role': SimpleLazyObject(lambda: role_badge(user)) if authenticated else None,
         'ui_cash_session': SimpleLazyObject(_active_session) if authenticated else None,
         'trial_expiration_enabled': settings.ENABLE_TRIAL_EXPIRATION,
     }

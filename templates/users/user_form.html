@@ -13,8 +13,25 @@
             {% csrf_token %}
             {% for field in form %}
                 <div class="mb-3">
-                    <label class="form-label">{{ field.label }}</label>
-                    {% render_field field class="form-control" %}
+                    {% if field.widget_type == 'checkbox' %}
+                    <div class="form-check">
+                        {% render_field field class="form-check-input" %}
+                        <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    </div>
+                    {% elif field.widget_type == 'checkboxselectmultiple' %}
+                    <span class="form-label d-block">{{ field.label }}</span>
+                    <div class="well" style="max-height: 16rem; overflow-y: auto">
+                        {% for option in field %}
+                        <div class="form-check small">
+                            {{ option.tag }}
+                            <label class="form-check-label" for="{{ option.id_for_label }}">{{ option.choice_label }}</label>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {% if field.widget_type == 'select' %}{% render_field field class="form-select" %}{% else %}{% render_field field class="form-control" %}{% endif %}
+                    {% endif %}
                     {% for error in field.errors %}
                     <div class="field-error">{{ error }}</div>
                     {% endfor %}

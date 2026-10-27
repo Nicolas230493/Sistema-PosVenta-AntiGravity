@@ -19,6 +19,7 @@
                 <tr>
                     <th>Username</th>
                     <th>Nombre</th>
+                    <th>Rol</th>
                     <th>Email</th>
                     <th>Fecha Alta</th>
                     <th>Días Prueba</th>
@@ -35,6 +36,7 @@
                         </div>
                     </td>
                     <td>{{ u.first_name }} {{ u.last_name }}</td>
+                    <td><span class="role-badge {{ u.role.css }}">{{ u.role.label }}</span>{% if not u.is_active %} <span class="chip ms-1">Inactivo</span>{% endif %}</td>
                     <td>{{ u.email }}</td>
                     <td class="num">{{ u.date_joined|date:"d/m/Y" }}</td>
                     <td class="num">

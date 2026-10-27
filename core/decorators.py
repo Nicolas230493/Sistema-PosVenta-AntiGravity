@@ -8,6 +8,57 @@ ADMIN_GROUPS = ('Administrador', 'Administradores')
 MANAGER_GROUPS = ADMIN_GROUPS + ('Encargado', 'Encargados')
 CASHIER_GROUPS = ('Cajero', 'Cajeros')
 
+# SPEC-SEC-23: roles que se asignan desde Gestión de Usuarios (nombre canónico del grupo)
+ROLE_ADMIN = 'Administradores'
+ROLE_MANAGER = 'Encargados'
+ROLE_CASHIER = 'Cajeros'
+ROLE_GROUPS = (ROLE_ADMIN, ROLE_MANAGER, ROLE_CASHIER)
+_ROLE_ALIASES = {ROLE_ADMIN: ADMIN_GROUPS, ROLE_MANAGER: ('Encargado', 'Encargados'), ROLE_CASHIER: CASHIER_GROUPS}
+
+
+def ensure_role_group(name):
+    """Crea el grupo del rol si falta; todos los roles operativos pueden vender en el POS."""
+    from django.contrib.auth.models import Group, Permission
+
+    group, _ = Group.objects.get_or_create(name=name)
+    add_sale = Permission.objects.filter(content_type__app_label='sales', codename='add_sale').first()
+    if add_sale:
+        group.permissions.add(add_sale)
+    return group
+
+
+def user_role(user):
+    """Rol asignado (nombre canónico) según sus grupos, con la misma precedencia que los permisos."""
+    names = {g.name for g in user.groups.all()}
+    for role in ROLE_GROUPS:
+        if names & set(_ROLE_ALIASES[role]):
+            return role
+    return ''
+
+
+def set_user_role(user, role):
+    """Reemplaza los grupos de rol del usuario (singular o plural) por `role`; '' lo deja sin rol."""
+    from django.contrib.auth.models import Group
+
+    all_names = [name for aliases in _ROLE_ALIASES.values() for name in aliases]
+    user.groups.remove(*Group.objects.filter(name__in=all_names))
+    if role:
+        user.groups.add(ensure_role_group(role))
+
+
+def role_badge(user):
+    """Etiqueta y estilo del rol para la interfaz (barra superior y listado de usuarios)."""
+    if user.is_superuser:
+        return {'label': 'Administrador', 'css': 'role-admin'}
+    role = user_role(user)
+    if role == ROLE_ADMIN:
+        return {'label': 'Administrador', 'css': 'role-admin'}
+    if role == ROLE_MANAGER or user.is_staff:
+        return {'label': 'Encargado', 'css': 'role-manager'}
+    if role == ROLE_CASHIER:
+        return {'label': 'Cajero', 'css': 'role-cashier'}
+    return {'label': 'Usuario', 'css': 'role-cashier'}
+
 
 def es_administrador(user):
     return user.is_superuser or user.groups.filter(name__in=ADMIN_GROUPS).exists()

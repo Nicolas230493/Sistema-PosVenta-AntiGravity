@@ -70,7 +70,8 @@ class UserManagementAccessTests(TestCase):
         form = self.client.get(reverse('users:user_create')).context['form']
         self.assertNotIn('is_superuser', form.fields)
         self.client.post(reverse('users:user_create'), {
-            'username': 'nuevo', 'password': 'clave12345', 'is_active': 'on', 'is_superuser': 'on', 'is_staff': 'on'})
+            'username': 'nuevo', 'password': 'clave12345', 'is_active': 'on', 'role': 'Cajeros',
+            'is_superuser': 'on', 'is_staff': 'on'})
         nuevo = User.objects.get(username='nuevo')
         self.assertFalse(nuevo.is_superuser or nuevo.is_staff)
 
@@ -85,3 +86,61 @@ class UserManagementAccessTests(TestCase):
         form = self.client.get(reverse('users:user_create')).context['form']
 
         self.assertIn('is_superuser', form.fields)
+
+
+class UserRoleSelectorTests(TestCase):
+    """El rol se asigna desde el formulario y es el grupo que leen los permisos."""
+
+    def setUp(self):
+        self.root = User.objects.create_superuser(username='root', password='pass12345')
+        self.client.force_login(self.root)
+
+    def _create(self, role, username='nuevo'):
+        return self.client.post(reverse('users:user_create'), {
+            'username': username, 'password': 'clave12345', 'is_active': 'on', 'role': role})
+
+    def test_create_assigns_group_with_sale_permission(self):
+        self._create('Cajeros')
+
+        user = User.objects.get(username='nuevo')
+        self.assertEqual(list(user.groups.values_list('name', flat=True)), ['Cajeros'])
+        self.assertTrue(user.has_perm('sales.add_sale'))
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(reverse('users:user_list')).status_code, 302)
+
+    def test_edit_replaces_role_including_singular_groups(self):
+        user = _user('pepe', 'Cajero')
+        form = self.client.get(reverse('users:user_edit', args=[user.pk])).context['form']
+        self.assertEqual(form.fields['role'].initial, 'Cajeros')
+
+        self.client.post(reverse('users:user_edit', args=[user.pk]), {
+            'username': 'pepe', 'is_active': 'on', 'role': 'Administradores'})
+
+        self.assertEqual(list(user.groups.values_list('name', flat=True)), ['Administradores'])
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(reverse('users:user_list')).status_code, 200)
+
+    def test_role_is_required_and_validated(self):
+        self._create('')
+        self._create('Superjefes', username='otro')
+
+        self.assertFalse(User.objects.filter(username__in=['nuevo', 'otro']).exists())
+
+    def test_admin_cannot_demote_self(self):
+        admin = _user('dueno', 'Administradores')
+        self.client.force_login(admin)
+
+        response = self.client.post(reverse('users:user_edit', args=[admin.pk]), {
+            'username': 'dueno', 'is_active': 'on', 'role': 'Cajeros'})
+
+        self.assertContains(response, 'No podés quitarte el rol de Administrador')
+        self.assertEqual(list(admin.groups.values_list('name', flat=True)), ['Administradores'])
+
+    def test_list_shows_role_badges(self):
+        _user('caja1', 'Cajeros')
+        _user('jefe', 'Encargados')
+
+        response = self.client.get(reverse('users:user_list'))
+
+        self.assertContains(response, '<span class="role-badge role-cashier">Cajero</span>', html=True)
+        self.assertContains(response, '<span class="role-badge role-manager">Encargado</span>', html=True)
