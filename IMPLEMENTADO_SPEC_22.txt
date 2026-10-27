@@ -1,0 +1,71 @@
+IMPLEMENTACIÓN SPEC-FIN-22 — Doble Caja: Caja Chica (turnos) y Caja Grande / Tesorería
+Fecha: 27/10/2026
+Rama: prueba/spec-22 (sale de ui-propuesta-c; main sin tocar)
+Tests nuevos: finance/tests_treasury.py (28). Suite completa: 222 OK.
+Migraciones: finance 0008_spec22_treasury, suppliers 0003_spec22_treasury
+(la 0003 pasa los pagos 'CASH' existentes a 'CAJA_CHICA').
+
+======================================================================
+Modelo
+======================================================================
+- TreasuryAccount: registro único (pk=1) con cash_balance y digital_balance
+  (Decimal 12,2). Solo cambia por finance/treasury.py.
+- TreasuryMovement: libro mayor (sentido, canal, categoría, monto, turno
+  relacionado, retiro de caja relacionado, saldos resultantes, usuario).
+  UniqueConstraint (related_session, category) para SHIFT_CLOSE_CASH y
+  SHIFT_CLOSE_DIGITAL: un turno rinde una sola vez por canal.
+- CashExpense.KIND_TREASURY_TRANSFER y CashSession.next_shift_float.
+- SupplierAccountMovement: origen CAJA_CHICA / CAJA_GRANDE_EFECTIVO /
+  CAJA_GRANDE_DIGITAL ('BANK' queda solo como histórico) y vínculo
+  treasury_movement.
+- Admin de Django: Caja Grande en solo lectura (los saldos no se editan a mano).
+
+======================================================================
+Flujos (finance/treasury.py)
+======================================================================
+- Retiro a Caja Fuerte (botón en Caja / Arqueo): CashExpense
+  TREASURY_TRANSFER + SHIFT_RELIEF en la misma transacción.
+- Cierre ciego: nuevo campo "Cambio / Fondo que queda en el cajón"
+  (por defecto el monto inicial). Rinde max(0, declarado - fondo) en
+  efectivo y los cobros digitales del turno calculados por el sistema.
+  El fondo no puede superar lo contado. El monto inicial del siguiente
+  turno se sugiere con el fondo que dejó el anterior.
+- Pago a proveedor: un solo origen. Caja Chica exige turno abierto;
+  Caja Grande es solo para Administrador. La deuda baja una sola vez.
+- Movimientos manuales (Administrador): aporte de capital, otros ingresos,
+  sueldos, compras de insumos, gastos fijos, gastos de administración,
+  retiro del dueño y fondeo a Caja Chica.
+- Fondeo a Caja Chica (FLOAT_TO_POS): solo efectivo y con turno abierto;
+  suma al efectivo esperado de ese turno.
+- Ningún egreso puede dejar el canal de Caja Grande en negativo: hay que
+  registrar antes el ingreso o aporte. Para arrancar, cargar el saldo
+  actual de caja fuerte y banco como "Aporte de Capital".
+
+======================================================================
+Ganancia Neta (finance/services.py net_profit)
+======================================================================
+Ventas Netas - CMV - Gastos de Caja Chica - Gastos y Sueldos de Caja Grande
+(PAYROLL, PURCHASE_EXPENSE, FIXED_EXPENSE, ADMIN_EXPENSE) - Mermas.
+Neutros: retiros a Caja Grande, rendiciones, fondeos, aportes, otros
+ingresos, pagos a proveedores y retiros del dueño.
+
+======================================================================
+Interfaz
+======================================================================
+- /finance/treasury/ (menú "Caja Grande", solo Administrador/superusuario;
+  el resto es redirigido al Dashboard): 4 KPI, 4 acciones rápidas de 56 px,
+  libro mayor filtrable por fecha, canal y categoría con enlace al turno o
+  al proveedor, y exportación CSV.
+- Cierre de caja: fondo para el próximo turno y resumen "queda en el cajón"
+  / "al sobre de Caja Grande". El arqueo ciego se mantiene.
+- Reporte de cierre: lo que quedó en el cajón y lo rendido.
+- Órdenes de compra y cuenta del proveedor: Caja Grande solo para el Administrador.
+- Ganancia Neta: renglón nuevo de gastos de Caja Grande.
+
+======================================================================
+Pendiente / a decidir
+======================================================================
+- El retiro a Caja Fuerte no se limita al efectivo esperado: validarlo
+  le revelaría el esperado al cajero en arqueo ciego. Si se retira de más,
+  aparece como faltante al cerrar.
+- Los pagos 'BANK' anteriores no tienen asiento en Caja Grande (son previos).

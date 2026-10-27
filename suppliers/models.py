@@ -27,12 +27,18 @@ class SupplierAccountMovement(models.Model):
         (DEBIT, 'Deuda (Mercadería recibida)'),
         (CREDIT, 'Pago'),
     ]
-    SOURCE_CASH = 'CASH'
-    SOURCE_BANK = 'BANK'
+    # SPEC-FIN-22 §22.3: origen único de los fondos de cada pago
+    SOURCE_CASH = 'CAJA_CHICA'
+    SOURCE_TREASURY_CASH = 'CAJA_GRANDE_EFECTIVO'
+    SOURCE_TREASURY_DIGITAL = 'CAJA_GRANDE_DIGITAL'
+    SOURCE_BANK = 'BANK'  # histórico, anterior a la Caja Grande
     SOURCES = [
-        (SOURCE_CASH, 'Caja'),
-        (SOURCE_BANK, 'Banco / Transferencia'),
+        (SOURCE_CASH, 'Caja Chica (mostrador)'),
+        (SOURCE_TREASURY_CASH, 'Caja Grande - Efectivo'),
+        (SOURCE_TREASURY_DIGITAL, 'Caja Grande - Digital / Banco'),
+        (SOURCE_BANK, 'Banco (histórico)'),
     ]
+    TREASURY_SOURCES = (SOURCE_TREASURY_CASH, SOURCE_TREASURY_DIGITAL)
 
     supplier = models.ForeignKey(Supplier, on_delete=models.CASCADE, related_name='account_movements', verbose_name="Proveedor")
     movement_type = models.CharField(max_length=10, choices=TYPES, verbose_name="Tipo")
@@ -41,8 +47,9 @@ class SupplierAccountMovement(models.Model):
     due_date = models.DateField(null=True, blank=True, verbose_name="Vencimiento de Factura")
     reference = models.CharField(max_length=100, blank=True, default='', verbose_name="Referencia")
     purchase_order = models.ForeignKey('products.PurchaseOrder', on_delete=models.SET_NULL, null=True, blank=True, related_name='account_movements', verbose_name="Orden de Compra")
-    payment_source = models.CharField(max_length=10, choices=SOURCES, blank=True, default='', verbose_name="Origen del Pago")
+    payment_source = models.CharField(max_length=25, choices=SOURCES, blank=True, default='', verbose_name="Origen del Pago")
     cash_expense = models.OneToOneField('finance.CashExpense', on_delete=models.SET_NULL, null=True, blank=True, related_name='supplier_movement', verbose_name="Egreso de Caja")
+    treasury_movement = models.OneToOneField('finance.TreasuryMovement', on_delete=models.SET_NULL, null=True, blank=True, related_name='supplier_movement', verbose_name="Egreso de Caja Grande")
     balance_after = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Saldo Resultante")
     notes = models.CharField(max_length=255, blank=True, default='', verbose_name="Notas")
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Registrado por")

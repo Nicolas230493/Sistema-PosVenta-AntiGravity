@@ -41,6 +41,13 @@
                 <div class="kv"><span>Egresos</span><span>-${{ session.total_expenses }}</span></div>
                 {% if not blind %}<div class="kv"><span>Esperado</span><span>${{ session.expected_cash|default:session.expected_final_amount }}</span></div>{% endif %}
                 <div class="kv"><span>Declarado</span><span>{% if session.declared_cash is not None %}${{ session.declared_cash }}{% else %}—{% endif %}</span></div>
+                {% if not session.is_open and session.next_shift_float is not None %}
+                <!-- SPEC-FIN-22 §22.2: rendición automática a la Caja Grande -->
+                <div class="kv"><span>Quedó en el cajón</span><span>${{ session.next_shift_float }}</span></div>
+                {% for t in treasury_transfers %}
+                <div class="kv"><span>{{ t.get_category_display }}</span><span class="text-ok">${{ t.amount }}</span></div>
+                {% endfor %}
+                {% endif %}
             </div>
         </div>
     </div>

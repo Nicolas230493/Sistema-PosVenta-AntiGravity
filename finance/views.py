@@ -2,12 +2,12 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.utils.http import url_has_allowed_host_and_scheme
-from core.decorators import manager_required
+from core.decorators import admin_required, manager_required
 from django.contrib import messages
 from django.utils import timezone
 from django.db import models
 from decimal import Decimal, InvalidOperation
-from .models import CashSession, CashExpense, PaymentMethod
+from .models import CashSession, CashExpense, PaymentMethod, TreasuryAccount, TreasuryMovement
 from sales.models import Sale, SaleDetail
 from products.models import Purchase
 
@@ -18,6 +18,7 @@ from .services import (
     refresh_session_totals, session_customer_payments, session_forced_adjustments,
     session_stock_summary,
 )
+from .treasury import TreasuryError, register_manual_movement, shift_relief
 from .utils import generate_cash_report_pdf
 from datetime import datetime, time, timedelta
 import urllib.parse
@@ -70,6 +71,8 @@ def cash_session_report(request, pk):
         'adjustments': adjustments,
         'adjustments_total': adjustments_total,
         'stock_summary': session_stock_summary(session),
+        'treasury_transfers': session.treasury_movements.filter(category__in=(
+            TreasuryMovement.SHIFT_CLOSE_CASH, TreasuryMovement.SHIFT_CLOSE_DIGITAL)),
     })
 
 CASH_DENOMINATIONS = (20000, 10000, 2000, 1000, 500, 200, 100)
@@ -80,6 +83,7 @@ def cash_dashboard(request):
     # SPEC-POS-03: sesión activa global, sin filtrar por fecha ni por usuario
     active_session = CashSession.get_active()
     recent_sessions = CashSession.objects.filter(is_open=False).select_related('user').order_by('-end_date')[:5]
+    last_closed = recent_sessions[0] if recent_sessions else None
 
     # Datos de Rentabilidad (Utilidad Bruta) del día actual para todos los usuarios (Vista Gerencial)
     today = timezone.localdate()
@@ -120,6 +124,8 @@ def cash_dashboard(request):
         'session': active_session,
         'session_from_previous_day': bool(active_session) and timezone.localtime(active_session.start_date).date() < today,
         'recent_sessions': recent_sessions,
+        # SPEC-FIN-22: el fondo que dejó el turno anterior es el monto inicial sugerido
+        'suggested_float': last_closed.next_shift_float if last_closed else None,
         'other_payments': other_payments,
         'stock_summary': stock_summary,
         'forced_adjustments': adjustments,
@@ -185,6 +191,21 @@ def add_expense(request):
 
     return redirect('finance:cash_dashboard')
 
+@manager_required
+def treasury_relief(request):
+    """SPEC-FIN-22 §22.2.1: retiro parcial del cajón hacia la Caja Grande (no es gasto)."""
+    if request.method == 'POST':
+        try:
+            amount = Decimal(request.POST.get('amount') or '0.00')
+            shift_relief(amount=amount, user=request.user, description=(request.POST.get('description') or '').strip())
+            messages.success(request, f"Retiro de ${amount} a Caja Grande registrado.")
+        except InvalidOperation:
+            messages.error(request, "Monto inválido.")
+        except TreasuryError as e:
+            messages.error(request, f"Error al registrar el retiro: {e}")
+    return redirect('finance:cash_dashboard')
+
+
 def _parse_amount(value, label):
     try:
         return Decimal(str(value).strip())
@@ -208,11 +229,13 @@ def close_cash(request):
             declared_digital = request.POST.get('declared_digital')
             if declared_cash in (None, '') or declared_digital in (None, ''):
                 raise CashError("Debe informar el efectivo contado y el total de comprobantes digitales (0 si no hubo).")
+            next_float = request.POST.get('next_shift_float')
             session = close_session(
                 user=request.user,
                 declared_cash=_parse_amount(declared_cash, 'Efectivo contado'),
                 declared_digital=_parse_amount(declared_digital, 'Comprobantes digitales'),
                 notes=request.POST.get('notes', ''),
+                next_shift_float=None if next_float in (None, '') else _parse_amount(next_float, 'Fondo para el próximo turno'),
             )
         except CashError as e:
             messages.error(request, f"Error al cerrar caja: {e}")
@@ -355,3 +378,115 @@ def whatsapp_report(request, pk):
         mensaje += f" | Ajustes forzosos: {len(adjustments)} (${adjustments_total})"
     link = f"https://wa.me/?text={urllib.parse.quote(mensaje)}"
     return redirect(link)
+
+
+def _treasury_filters(request):
+    """Filtros del libro mayor: fechas (inclusive), canal y categoría."""
+    filters = {'from': None, 'to': None, 'channel': '', 'category': ''}
+    movements = TreasuryMovement.objects.select_related('related_session', 'user', 'supplier_movement__supplier')
+    tz = timezone.get_current_timezone()
+    try:
+        filters['from'] = datetime.strptime(request.GET.get('from', ''), '%Y-%m-%d').date()
+        movements = movements.filter(date__gte=datetime.combine(filters['from'], time.min, tzinfo=tz))
+    except ValueError:
+        pass
+    try:
+        filters['to'] = datetime.strptime(request.GET.get('to', ''), '%Y-%m-%d').date()
+        movements = movements.filter(date__lt=datetime.combine(filters['to'] + timedelta(days=1), time.min, tzinfo=tz))
+    except ValueError:
+        pass
+    channel = request.GET.get('channel', '')
+    if channel in dict(TreasuryMovement.CHANNELS):
+        filters['channel'] = channel
+        movements = movements.filter(channel=channel)
+    category = request.GET.get('category', '')
+    if category in dict(TreasuryMovement.CATEGORIES):
+        filters['category'] = category
+        movements = movements.filter(category=category)
+    return movements, filters
+
+
+TREASURY_LEDGER_LIMIT = 300
+
+
+@admin_required
+def treasury_dashboard(request):
+    """SPEC-FIN-22 §22.5: panel de Caja Grande / Tesorería (solo Administrador)."""
+    from suppliers.models import Supplier
+
+    account = TreasuryAccount.get()
+    active_session = CashSession.get_active()
+    if active_session:
+        with transaction.atomic():
+            refresh_session_totals(active_session)
+    movements, filters = _treasury_filters(request)
+    total = movements.count()
+    manual = [
+        (value, label) for value, label in TreasuryMovement.CATEGORIES
+        if value not in TreasuryMovement.AUTOMATIC_CATEGORIES
+    ]
+    return render(request, 'finance/treasury.html', {
+        'account': account,
+        'active_session': active_session,
+        'movements': movements[:TREASURY_LEDGER_LIMIT],
+        'movements_total': total,
+        'ledger_limit': TREASURY_LEDGER_LIMIT,
+        'filters': filters,
+        'channels': TreasuryMovement.CHANNELS,
+        'categories': TreasuryMovement.CATEGORIES,
+        'payroll_categories': [c for c in manual if c[0] == TreasuryMovement.PAYROLL],
+        'expense_categories': [c for c in manual if c[0] in (
+            TreasuryMovement.PURCHASE_EXPENSE, TreasuryMovement.FIXED_EXPENSE, TreasuryMovement.ADMIN_EXPENSE)],
+        'partner_categories': [c for c in manual if c[0] in (
+            TreasuryMovement.CAPITAL_IN, TreasuryMovement.OTHER_IN, TreasuryMovement.OWNER_DRAW, TreasuryMovement.FLOAT_TO_POS)],
+        'suppliers': Supplier.objects.order_by('name'),
+    })
+
+
+@admin_required
+def treasury_movement_create(request):
+    if request.method == 'POST':
+        try:
+            try:
+                amount = Decimal(request.POST.get('amount') or '')
+            except InvalidOperation:
+                raise TreasuryError("Monto inválido.")
+            movement = register_manual_movement(
+                category=request.POST.get('category'),
+                channel=request.POST.get('channel'),
+                amount=amount,
+                user=request.user,
+                description=(request.POST.get('description') or '').strip(),
+            )
+            messages.success(request, f"{movement.get_category_display()} de ${movement.amount} registrado en Caja Grande.")
+        except TreasuryError as e:
+            messages.error(request, str(e))
+    return redirect('finance:treasury_dashboard')
+
+
+@admin_required
+def treasury_supplier_payment(request):
+    """Pago a proveedor desde la Caja Grande (§22.3): baja la deuda una única vez."""
+    from suppliers.models import Supplier, SupplierAccountMovement
+    from suppliers.services import SupplierError, register_supplier_payment
+
+    if request.method == 'POST':
+        supplier = Supplier.objects.filter(pk=request.POST.get('supplier') or None).first()
+        try:
+            if not supplier:
+                raise SupplierError("Seleccioná un proveedor.")
+            try:
+                amount = Decimal(request.POST.get('amount') or '')
+            except InvalidOperation:
+                raise SupplierError("Monto inválido.")
+            source = request.POST.get('source')
+            if source not in SupplierAccountMovement.TREASURY_SOURCES:
+                raise SupplierError("Elegí si el pago sale del efectivo o del saldo digital de Caja Grande.")
+            register_supplier_payment(
+                supplier=supplier, amount=amount, source=source, user=request.user,
+                notes=(request.POST.get('notes') or '')[:255],
+            )
+            messages.success(request, f"Pago de ${amount} a {supplier.name} registrado desde Caja Grande.")
+        except SupplierError as e:
+            messages.error(request, str(e))
+    return redirect('finance:treasury_dashboard')

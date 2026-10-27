@@ -32,6 +32,8 @@ class CashSession(models.Model):
     expected_cash = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Efectivo Esperado")
     expected_digital = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Digital Esperado")
     difference = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Diferencia (Sobrante/Faltante)")
+    # SPEC-FIN-22 §22.2: cambio que queda en el cajón; el resto del efectivo declarado se rinde a Caja Grande
+    next_shift_float = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)], verbose_name="Fondo para el Próximo Turno")
 
     @classmethod
     def get_active(cls):
@@ -56,16 +58,120 @@ class CashSession(models.Model):
 class CashExpense(models.Model):
     KIND_EXPENSE = 'EXPENSE'
     KIND_SUPPLIER_PAYMENT = 'SUPPLIER_PAYMENT'
+    KIND_TREASURY_TRANSFER = 'TREASURY_TRANSFER'
     KINDS = [
         (KIND_EXPENSE, 'Gasto de Caja'),
         (KIND_SUPPLIER_PAYMENT, 'Pago a Proveedor'),
+        (KIND_TREASURY_TRANSFER, 'Retiro a Caja Grande'),
     ]
     session = models.ForeignKey(CashSession, related_name='expenses', on_delete=models.CASCADE)
     amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)], verbose_name="Monto")
     description = models.CharField(max_length=255, verbose_name="Concepto")
-    # Los pagos a proveedores salen de la caja pero no son gasto: el costo ya está en el CMV
+    # Los pagos a proveedores salen de la caja pero no son gasto: el costo ya está en el CMV.
+    # Los retiros a Caja Grande (SPEC-FIN-22) tampoco: el dinero solo cambia de caja.
     kind = models.CharField(max_length=20, choices=KINDS, default=KIND_EXPENSE, verbose_name="Tipo")
     date = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"Egreso: {self.description} (${self.amount})"
+
+
+class TreasuryAccount(models.Model):
+    """
+    SPEC-FIN-22 §22.1: Caja Grande / Tesorería. Registro único con los saldos acumulados;
+    solo cambia a través de finance.treasury (cada cambio deja un TreasuryMovement).
+    """
+    cash_balance = models.DecimalField(max_digits=12, decimal_places=2, default=0, verbose_name="Efectivo en Caja Fuerte")
+    digital_balance = models.DecimalField(max_digits=12, decimal_places=2, default=0, verbose_name="Saldo Digital / Bancos")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="Última actualización")
+
+    @classmethod
+    def get(cls):
+        account, _ = cls.objects.get_or_create(pk=1)
+        return account
+
+    @property
+    def total_balance(self):
+        return self.cash_balance + self.digital_balance
+
+    def __str__(self):
+        return "Caja Grande"
+
+    class Meta:
+        verbose_name = "Caja Grande (Tesorería)"
+        verbose_name_plural = "Caja Grande (Tesorería)"
+
+
+class TreasuryMovement(models.Model):
+    """SPEC-FIN-22: libro mayor continuo de la Caja Grande."""
+    IN = 'IN'
+    OUT = 'OUT'
+    DIRECTIONS = [(IN, 'Ingreso'), (OUT, 'Egreso')]
+
+    CASH = 'CASH'
+    DIGITAL = 'DIGITAL'
+    CHANNELS = [(CASH, 'Efectivo'), (DIGITAL, 'Digital / Banco')]
+
+    SHIFT_CLOSE_CASH = 'SHIFT_CLOSE_CASH'
+    SHIFT_CLOSE_DIGITAL = 'SHIFT_CLOSE_DIGITAL'
+    SHIFT_RELIEF = 'SHIFT_RELIEF'
+    CAPITAL_IN = 'CAPITAL_IN'
+    OTHER_IN = 'OTHER_IN'
+    SUPPLIER_PAYMENT = 'SUPPLIER_PAYMENT'
+    PAYROLL = 'PAYROLL'
+    PURCHASE_EXPENSE = 'PURCHASE_EXPENSE'
+    FIXED_EXPENSE = 'FIXED_EXPENSE'
+    ADMIN_EXPENSE = 'ADMIN_EXPENSE'
+    OWNER_DRAW = 'OWNER_DRAW'
+    FLOAT_TO_POS = 'FLOAT_TO_POS'
+    CATEGORIES = [
+        (SHIFT_CLOSE_CASH, 'Rendición de Turno (Efectivo)'),
+        (SHIFT_CLOSE_DIGITAL, 'Rendición de Turno (Digital)'),
+        (SHIFT_RELIEF, 'Alivio de Caja'),
+        (CAPITAL_IN, 'Aporte de Capital'),
+        (OTHER_IN, 'Otros Ingresos'),
+        (SUPPLIER_PAYMENT, 'Pago a Proveedor'),
+        (PAYROLL, 'Sueldos y Adelantos'),
+        (PURCHASE_EXPENSE, 'Compras de Mercadería / Insumos'),
+        (FIXED_EXPENSE, 'Servicios / Alquiler / Impuestos'),
+        (ADMIN_EXPENSE, 'Gastos Varios de Administración'),
+        (OWNER_DRAW, 'Retiro Personal del Dueño'),
+        (FLOAT_TO_POS, 'Fondeo a Caja Chica'),
+    ]
+    IN_CATEGORIES = (SHIFT_CLOSE_CASH, SHIFT_CLOSE_DIGITAL, SHIFT_RELIEF, CAPITAL_IN, OTHER_IN)
+    # §22.4: únicos egresos que restan en la Ganancia Neta
+    OPERATING_EXPENSE_CATEGORIES = (PAYROLL, PURCHASE_EXPENSE, FIXED_EXPENSE, ADMIN_EXPENSE)
+    # Asientos automáticos: no se cargan a mano desde el panel
+    AUTOMATIC_CATEGORIES = (SHIFT_CLOSE_CASH, SHIFT_CLOSE_DIGITAL, SHIFT_RELIEF, SUPPLIER_PAYMENT)
+
+    direction = models.CharField(max_length=3, choices=DIRECTIONS, verbose_name="Sentido")
+    channel = models.CharField(max_length=10, choices=CHANNELS, verbose_name="Canal")
+    category = models.CharField(max_length=25, choices=CATEGORIES, verbose_name="Categoría")
+    amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(0)], verbose_name="Monto")
+    description = models.CharField(max_length=255, blank=True, default='', verbose_name="Concepto")
+    date = models.DateTimeField(auto_now_add=True, verbose_name="Fecha")
+    related_session = models.ForeignKey(CashSession, on_delete=models.PROTECT, null=True, blank=True, related_name='treasury_movements', verbose_name="Turno de Caja Chica")
+    cash_expense = models.OneToOneField(CashExpense, on_delete=models.PROTECT, null=True, blank=True, related_name='treasury_movement', verbose_name="Retiro de Caja Chica")
+    cash_balance_after = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Efectivo Resultante")
+    digital_balance_after = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Digital Resultante")
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Registrado por")
+
+    @property
+    def signed_amount(self):
+        return self.amount if self.direction == self.IN else -self.amount
+
+    def __str__(self):
+        return f"{self.get_category_display()} {self.get_direction_display()} ${self.amount}"
+
+    class Meta:
+        verbose_name = "Movimiento de Caja Grande"
+        verbose_name_plural = "Movimientos de Caja Grande"
+        ordering = ['-date', '-id']
+        constraints = [
+            # §22.2: un turno cerrado rinde a Caja Grande una sola vez por canal
+            models.UniqueConstraint(
+                fields=['related_session', 'category'],
+                condition=models.Q(category__in=['SHIFT_CLOSE_CASH', 'SHIFT_CLOSE_DIGITAL']),
+                name='unique_shift_close_transfer',
+            ),
+        ]

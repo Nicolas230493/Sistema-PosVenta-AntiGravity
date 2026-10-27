@@ -80,7 +80,7 @@ class PurchaseOrderReceptionTests(TestCase):
         self._receive()
 
         self.client.post(reverse('products:update_purchase_order_status', args=[self.order.id]),
-                         {'status': 'PAID', 'source': 'CASH'})
+                         {'status': 'PAID', 'source': 'CAJA_CHICA'})
 
         self.order.refresh_from_db()
         self.supplier.refresh_from_db()
@@ -92,19 +92,41 @@ class PurchaseOrderReceptionTests(TestCase):
         credit = SupplierAccountMovement.objects.get(movement_type='CREDIT')
         self.assertEqual(credit.cash_expense, expense)
 
-    def test_pay_from_bank_does_not_touch_cash(self):
+    def test_pay_from_treasury_does_not_touch_cash(self):
+        # SPEC-FIN-22 §22.3: desde Caja Grande (solo Administrador) no se toca el turno
+        from django.db import transaction
+        from finance.models import TreasuryAccount, TreasuryMovement
+        from finance.treasury import record_movement
+        self.user.is_superuser = True
+        self.user.save()
+        CashSession.objects.create(user=self.user, initial_amount=Decimal('100000'))
+        with transaction.atomic():
+            record_movement(category=TreasuryMovement.CAPITAL_IN, channel=TreasuryMovement.DIGITAL,
+                            amount=Decimal('5000'), user=self.user)
+        self._receive()
+
+        self.client.post(reverse('suppliers:supplier_payment', args=[self.supplier.id]),
+                         {'amount': '2000', 'source': 'CAJA_GRANDE_DIGITAL'})
+
+        self.supplier.refresh_from_db()
+        self.assertEqual(self.supplier.balance, Decimal('70000.00'))
+        self.assertFalse(CashExpense.objects.exists())
+        self.assertEqual(TreasuryAccount.get().digital_balance, Decimal('3000.00'))
+        credit = SupplierAccountMovement.objects.get(movement_type='CREDIT')
+        self.assertEqual(credit.treasury_movement.category, TreasuryMovement.SUPPLIER_PAYMENT)
+
+    def test_bank_source_without_treasury_is_rejected(self):
         self._receive()
 
         self.client.post(reverse('suppliers:supplier_payment', args=[self.supplier.id]),
                          {'amount': '2000', 'source': 'BANK'})
 
         self.supplier.refresh_from_db()
-        self.assertEqual(self.supplier.balance, Decimal('70000.00'))
-        self.assertFalse(CashExpense.objects.exists())
+        self.assertEqual(self.supplier.balance, Decimal('72000.00'))
 
     def test_cash_payment_requires_open_session(self):
         with self.assertRaises(SupplierError):
-            register_supplier_payment(supplier=self.supplier, amount=Decimal('10'), source='CASH', user=self.user)
+            register_supplier_payment(supplier=self.supplier, amount=Decimal('10'), source='CAJA_CHICA', user=self.user)
         self.assertFalse(SupplierAccountMovement.objects.exists())
 
     def test_supplier_account_page(self):

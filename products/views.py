@@ -515,7 +515,7 @@ def update_purchase_order_status(request, pk):
                 )
                 order.status = 'PAID'
                 order.save(update_fields=['status'])
-            origin = "impactada en caja" if source == SupplierAccountMovement.SOURCE_CASH else "pagada por banco"
+            origin = "pagada desde Caja Chica" if source == SupplierAccountMovement.SOURCE_CASH else "pagada desde Caja Grande"
             messages.success(request, f"Orden #{order.id} {origin}.")
         elif new_status in ('PENDING', 'ORDERED', 'CANCELLED'):
             if order.status in ('RECEIVED', 'PAID'):

@@ -9,6 +9,7 @@ from products.models import InventoryMovement, StockLoss
 from sales.models import Sale, SaleDetail, SalePayment, SaleReturn, SaleReturnDetail
 
 from .models import CashExpense, CashSession, PaymentMethod
+from .treasury import TreasuryError, operating_expenses, session_float_in, transfer_session_close
 
 ZERO = Decimal('0.00')
 CASH_METHOD_NAME = 'Efectivo'
@@ -70,6 +71,9 @@ def compute_expected(session):
     sales_cash += _sum(unitemized.filter(payment_method=cash_method), 'total_amount')
     customer_payments_cash = _sum(customer_payments.filter(payment_method=cash_method), 'amount')
     expenses_total = _sum(session.expenses.all(), 'amount')
+    transfers = _sum(session.expenses.filter(kind=CashExpense.KIND_TREASURY_TRANSFER), 'amount')
+    # SPEC-FIN-22: el fondeo desde Caja Grande entra al cajón
+    float_in = session_float_in(session)
     digital = _sum(payments.filter(payment_method__is_digital=True), 'amount')
     digital += _sum(unitemized.filter(payment_method__is_digital=True), 'total_amount')
     digital += _sum(customer_payments.filter(payment_method__is_digital=True), 'amount')
@@ -79,7 +83,9 @@ def compute_expected(session):
     return {
         'cash_in': _money(total_cash_in),
         'expenses': _money(expenses_total),
-        'expected_cash': _money(session.initial_amount + total_cash_in - expenses_total),
+        'treasury_transfers': _money(transfers),
+        'float_in': _money(float_in),
+        'expected_cash': _money(session.initial_amount + float_in + total_cash_in - expenses_total),
         'expected_digital': _money(digital),
     }
 
@@ -161,15 +167,23 @@ def session_forced_adjustments(session):
     return rows, total_amount
 
 
-def close_session(*, user, declared_cash, declared_digital, notes=''):
+def close_session(*, user, declared_cash, declared_digital, notes='', next_shift_float=None):
     """
     SPEC-FIN-06 §6.1: cierre ciego. El esperado se calcula aquí, en el POST de cierre;
     la diferencia queda registrada de forma irreversible.
+    SPEC-FIN-22 §22.2: en la misma transacción se rinde a Caja Grande el efectivo declarado
+    menos el fondo que queda en el cajón (`next_shift_float`, por defecto el monto inicial)
+    y los cobros digitales del turno.
     """
     if declared_cash is None or declared_digital is None:
         raise CashError("Debe informar el efectivo contado y el total de comprobantes digitales.")
     if declared_cash < 0 or declared_digital < 0:
         raise CashError("Los montos declarados no pueden ser negativos.")
+    if next_shift_float is not None:
+        if next_shift_float < 0:
+            raise CashError("El fondo para el próximo turno no puede ser negativo.")
+        if next_shift_float > declared_cash:
+            raise CashError("El fondo para el próximo turno no puede superar el efectivo contado.")
 
     from core.models import ActivityLog
 
@@ -187,8 +201,15 @@ def close_session(*, user, declared_cash, declared_digital, notes=''):
         session.difference = declared_cash - session.expected_cash
         session.real_final_amount = declared_cash
         session.notes = notes
+        session.next_shift_float = (
+            next_shift_float if next_shift_float is not None else min(session.initial_amount, declared_cash)
+        )
         session.is_open = False
         session.save()
+        try:
+            transfers = transfer_session_close(session, user)
+        except TreasuryError as e:
+            raise CashError(str(e))
 
         ActivityLog.objects.create(
             user=user,
@@ -196,7 +217,9 @@ def close_session(*, user, declared_cash, declared_digital, notes=''):
             module="Caja",
             details=(
                 f"Efectivo declarado ${declared_cash} / esperado ${session.expected_cash} | "
-                f"Digital declarado ${declared_digital} / esperado ${session.expected_digital}"
+                f"Digital declarado ${declared_digital} / esperado ${session.expected_digital} | "
+                f"Fondo próximo turno ${session.next_shift_float} | "
+                f"Rendido a Caja Grande: {', '.join(f'{m.get_channel_display()} ${m.amount}' for m in transfers) or 'nada'}"
             ),
         )
     return session
@@ -216,10 +239,14 @@ def net_profit(start, end):
     """
     SPEC-FIN-06 §6.2:
     Ganancia Neta = Ventas Netas - CMV - Gastos de Caja - Mermas
+    SPEC-FIN-22 §22.4: además resta los gastos operativos y sueldos de Caja Grande.
 
     - Ventas Netas: ventas completadas (sin anuladas ni apartados pendientes) menos devoluciones.
     - CMV: cantidad vendida x costo congelado en SaleDetail.unit_cost, neto de devoluciones.
-    - Gastos de Caja: egresos de caja (los pagos a proveedores no son gasto: ya están en el CMV).
+    - Gastos de Caja: egresos de caja (los pagos a proveedores no son gasto: ya están en el CMV;
+      los retiros a Caja Grande son transferencias internas).
+    - Gastos de Caja Grande: sueldos, compras de insumos, gastos fijos y de administración.
+      No restan los pagos a proveedores, retiros del dueño, rendiciones ni fondeos.
     - Mermas: StockLoss valuadas al costo registrado en la baja.
     `start` y `end` son datetimes aware (intervalo [start, end)).
     """
@@ -257,8 +284,9 @@ def net_profit(start, end):
     cmv_net = (cmv - returned_cost).quantize(q)
     expenses = expenses.quantize(q)
     losses = losses.quantize(q)
+    treasury_expenses = _money(operating_expenses(start, end))
     gross_profit = net_sales - cmv_net
-    profit = gross_profit - expenses - losses
+    profit = gross_profit - expenses - treasury_expenses - losses
     return {
         'gross_sales': gross_sales,
         'returns': returns_total,
@@ -266,6 +294,7 @@ def net_profit(start, end):
         'cmv': cmv_net,
         'gross_profit': gross_profit,
         'expenses': expenses,
+        'treasury_expenses': treasury_expenses,
         'losses': losses,
         'net_profit': profit,
         'net_margin': (profit / net_sales * 100).quantize(q) if net_sales > 0 else ZERO,

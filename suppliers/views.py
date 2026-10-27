@@ -8,7 +8,7 @@ from .forms import SupplierForm, SupplierRemitoEntryForm
 from decimal import Decimal, InvalidOperation
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from core.decorators import manager_required
+from core.decorators import es_administrador, manager_required
 from .models import SupplierAccountMovement
 from .services import SupplierError, receive_stock, register_supplier_payment
 
@@ -100,7 +100,12 @@ def supplier_account(request, pk):
         'supplier': supplier,
         'movements': movements,
         'pending_debits': pending_debits[:10] if supplier.balance > 0 else [],
-        'sources': SupplierAccountMovement.SOURCES,
+        # SPEC-FIN-22 §22.3: la Caja Grande solo se ofrece al Administrador
+        'sources': [
+            (value, label) for value, label in SupplierAccountMovement.SOURCES
+            if value == SupplierAccountMovement.SOURCE_CASH
+            or (value in SupplierAccountMovement.TREASURY_SOURCES and es_administrador(request.user))
+        ],
         'today': timezone.localdate(),
     })
 

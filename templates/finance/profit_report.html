@@ -36,7 +36,8 @@
         <div class="kv"><span>(-) CMV (costo histórico congelado)</span><span class="text-danger-soft">-${{ report.cmv|floatformat:2 }}</span></div>
         <div class="kv statement-subtotal"><span>Utilidad Bruta</span><span>${{ report.gross_profit|floatformat:2 }}</span></div>
 
-        <div class="kv"><span>(-) Gastos de Caja</span><span class="text-danger-soft">-${{ report.expenses|floatformat:2 }}</span></div>
+        <div class="kv"><span>(-) Gastos de Caja Chica</span><span class="text-danger-soft">-${{ report.expenses|floatformat:2 }}</span></div>
+        <div class="kv"><span>(-) Gastos y Sueldos de Caja Grande</span><span class="text-danger-soft">-${{ report.treasury_expenses|floatformat:2 }}</span></div>
         <div class="kv"><span>(-) Mermas (StockLoss al costo)</span><span class="text-danger-soft">-${{ report.losses|floatformat:2 }}</span></div>
 
         <div class="kpi is-hero mt-3 {% if report.net_profit >= 0 %}is-ok{% else %}is-danger{% endif %}">
@@ -48,7 +49,7 @@
                 </span>
             </div>
         </div>
-        <p class="small text-muted mt-3 mb-0">No incluye ventas anuladas ni pedidos con seña pendientes. Los pagos a proveedores no se cuentan como gasto porque su costo ya está en el CMV.</p>
+        <p class="small text-muted mt-3 mb-0">No incluye ventas anuladas ni pedidos con seña pendientes. Los pagos a proveedores no se cuentan como gasto porque su costo ya está en el CMV. Los retiros del dueño, aportes y traspasos entre Caja Chica y Caja Grande no cambian la ganancia.</p>
     </div>
 </div>
 {% endblock %}

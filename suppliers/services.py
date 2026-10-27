@@ -5,8 +5,10 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction
 from django.utils import timezone
 
-from finance.models import CashExpense, CashSession
+from core.decorators import es_administrador
+from finance.models import CashExpense, CashSession, TreasuryMovement
 from finance.services import refresh_session_totals
+from finance.treasury import TreasuryError, record_movement
 from products.models import InventoryMovement, PriceLog, Product
 from products.signals import mark_system_price_update
 
@@ -134,16 +136,21 @@ def receive_purchase_order(*, order, user, due_date=None):
 
 def register_supplier_payment(*, supplier, amount, source, user, purchase_order=None, notes=''):
     """
-    Pago a proveedor (CREDIT). Desde caja genera un egreso en el turno abierto;
-    desde banco no impacta el efectivo del turno.
+    Pago a proveedor (CREDIT). SPEC-FIN-22 §22.3, origen único de los fondos:
+    - Caja Chica: egreso en el turno abierto; no toca la Caja Grande.
+    - Caja Grande (efectivo o digital): solo Administrador; egreso de Tesorería, no toca el turno.
+    En ambos casos la deuda baja una sola vez.
     """
     if amount is None or amount <= 0:
         raise SupplierError("El monto del pago debe ser mayor a cero.")
-    if source not in (SupplierAccountMovement.SOURCE_CASH, SupplierAccountMovement.SOURCE_BANK):
+    if source not in (SupplierAccountMovement.SOURCE_CASH,) + SupplierAccountMovement.TREASURY_SOURCES:
         raise SupplierError("Origen de pago inválido.")
+    if source in SupplierAccountMovement.TREASURY_SOURCES and not es_administrador(user):
+        raise SupplierError("Solo el Administrador puede pagar desde la Caja Grande.")
 
     with transaction.atomic():
         expense = None
+        treasury_movement = None
         label = f"Pago OC #{purchase_order.id} - {supplier.name}" if purchase_order else f"Pago a proveedor - {supplier.name}"
         if source == SupplierAccountMovement.SOURCE_CASH:
             session = CashSession.objects.select_for_update().filter(is_open=True).order_by('-id').first()
@@ -156,12 +163,22 @@ def register_supplier_payment(*, supplier, amount, source, user, purchase_order=
                 kind=CashExpense.KIND_SUPPLIER_PAYMENT,
             )
             refresh_session_totals(session)
+        else:
+            channel = TreasuryMovement.CASH if source == SupplierAccountMovement.SOURCE_TREASURY_CASH else TreasuryMovement.DIGITAL
+            try:
+                treasury_movement = record_movement(
+                    category=TreasuryMovement.SUPPLIER_PAYMENT, channel=channel, amount=amount,
+                    user=user, description=label,
+                )
+            except TreasuryError as e:
+                raise SupplierError(str(e))
 
         movement = _register_movement(
             supplier, SupplierAccountMovement.CREDIT, amount, user,
             purchase_order=purchase_order,
             payment_source=source,
             cash_expense=expense,
+            treasury_movement=treasury_movement,
             reference=label,
             notes=notes or '',
         )

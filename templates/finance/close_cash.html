@@ -54,6 +54,13 @@
                         </div>
                         <div class="small text-muted mt-2">El total se carga solo en el campo de efectivo (podés corregirlo a mano).</div>
                     </details>
+                    <!-- SPEC-FIN-22 §22.2: lo que queda en el cajón; el resto va al sobre de la Caja Grande -->
+                    <label class="form-label fw-bold small text-uppercase text-muted mt-3" for="next-shift-float">Cambio / Fondo que queda en el cajón para el próximo turno ($)</label>
+                    <div class="input-group mb-1">
+                        <span class="input-group-text money-prefix">$</span>
+                        <input type="number" name="next_shift_float" id="next-shift-float" class="form-control money-input" min="0" step="0.01" inputmode="decimal" value="{{ session.initial_amount|unlocalize }}">
+                    </div>
+                    <div class="small text-muted">El resto del efectivo contado se rinde a la Caja Grande al cerrar.</div>
                     <div class="d-flex justify-content-end mt-3 js-only" hidden>
                         <button type="button" class="btn btn-primary px-4" data-next>Siguiente <i class="bi bi-arrow-right ms-1"></i></button>
                     </div>
@@ -79,6 +86,8 @@
                         <div class="review-row"><span>Efectivo declarado</span><strong class="num" id="review-cash">$0,00</strong></div>
                         <div class="review-row"><span>Comprobantes digitales</span><strong class="num" id="review-digital">$0,00</strong></div>
                         <div class="review-row"><span class="fw-semibold">Total declarado</span><strong class="num" id="review-total">$0,00</strong></div>
+                        <div class="review-row"><span>Queda en el cajón</span><strong class="num" id="review-float">$0,00</strong></div>
+                        <div class="review-row"><span>Efectivo al sobre de Caja Grande</span><strong class="num" id="review-envelope">$0,00</strong></div>
                     </div>
 
                     {% if not blind %}
@@ -88,7 +97,9 @@
                         <div class="small fw-bold text-uppercase text-muted mb-2">Según el sistema</div>
                         <div class="d-flex justify-content-between small"><span>Monto inicial</span><span class="num fw-semibold">${{ session.initial_amount }}</span></div>
                         <div class="d-flex justify-content-between small"><span>Ingresos en efectivo (+)</span><span class="num fw-semibold">${{ expected.cash_in }}</span></div>
+                        {% if expected.float_in %}<div class="d-flex justify-content-between small"><span>Fondeo desde Caja Grande (+)</span><span class="num fw-semibold">${{ expected.float_in }}</span></div>{% endif %}
                         <div class="d-flex justify-content-between small"><span>Egresos (-)</span><span class="num fw-semibold">${{ expected.expenses }}</span></div>
+                        {% if expected.treasury_transfers %}<div class="d-flex justify-content-between small text-muted"><span>&nbsp;&nbsp;de los cuales, retiros a Caja Grande</span><span class="num">${{ expected.treasury_transfers }}</span></div>{% endif %}
                         <hr class="my-2">
                         <div class="d-flex justify-content-between"><span>Efectivo esperado</span><span class="num fw-bold text-primary">${{ expected.expected_cash }}</span></div>
                         <div class="d-flex justify-content-between"><span>Digital esperado</span><span class="num fw-bold text-primary">${{ expected.expected_digital }}</span></div>
@@ -134,6 +145,8 @@
     document.getElementById('close-steps').hidden = false;
     form.querySelectorAll('.js-only').forEach((el) => { el.hidden = false; });
 
+    const nextFloat = document.getElementById('next-shift-float');
+
     function validStep(index) {
         const input = index === 0 ? cash : index === 1 ? digital : null;
         if (!input) return true;
@@ -143,6 +156,13 @@
             return false;
         }
         input.classList.remove('is-invalid');
+        // El fondo que queda no puede superar lo contado (el servidor también lo valida)
+        if (index === 0 && nextFloat.value !== '' && (Number(nextFloat.value) < 0 || Number(nextFloat.value) > Number(cash.value))) {
+            nextFloat.classList.add('is-invalid');
+            nextFloat.focus();
+            return false;
+        }
+        nextFloat.classList.remove('is-invalid');
         return true;
     }
 
@@ -167,6 +187,9 @@
         document.getElementById('review-cash').textContent = fmt(c);
         document.getElementById('review-digital').textContent = fmt(d);
         document.getElementById('review-total').textContent = fmt(c + d);
+        const f = nextFloat.value === '' ? 0 : (Number(nextFloat.value) || 0);
+        document.getElementById('review-float').textContent = fmt(Math.min(f, c));
+        document.getElementById('review-envelope').textContent = fmt(Math.max(0, c - f));
         const box = document.getElementById('expected-box');
         if (box) {
             const diff = (c + d) - (Number(box.dataset.expectedCash) + Number(box.dataset.expectedDigital));
@@ -201,7 +224,7 @@
         cash.classList.remove('is-invalid');
     }
     denomInputs.concat(coins).forEach((i) => i.addEventListener('input', sumDenoms));
-    [cash, digital].forEach((i) => i.addEventListener('input', renderReview));
+    [cash, digital, nextFloat].forEach((i) => i.addEventListener('input', renderReview));
 })();
 </script>
 {% endblock %}

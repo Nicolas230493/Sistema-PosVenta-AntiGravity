@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load l10n %}
 
 {% block page_title %}Control de Caja y Rentabilidad{% endblock %}
 
@@ -150,9 +151,15 @@
             <div class="panel h-100">
                 <div class="panel-head">
                     <h3 class="section-title"><i class="bi bi-wallet2"></i>Egresos y Gastos de Turno</h3>
-                    <button class="btn btn-sm btn-danger rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#expenseModal">
-                        <i class="bi bi-plus-lg me-1"></i>Nuevo Gasto
-                    </button>
+                    <div class="d-flex flex-wrap gap-2">
+                        <!-- SPEC-FIN-22 §22.2: alivio del cajón hacia la Caja Grande (no es gasto) -->
+                        <button class="btn btn-sm btn-outline-primary rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#reliefModal">
+                            <i class="bi bi-safe2 me-1"></i>Retiro a Caja Fuerte
+                        </button>
+                        <button class="btn btn-sm btn-danger rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#expenseModal">
+                            <i class="bi bi-plus-lg me-1"></i>Nuevo Gasto
+                        </button>
+                    </div>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0">
@@ -167,7 +174,10 @@
                             {% for expense in session.expenses.all %}
                                 <tr>
                                     <td class="ps-3 small text-muted num">{{ expense.date|date:"H:i" }}</td>
-                                    <td class="fw-medium">{{ expense.description }}</td>
+                                    <td class="fw-medium">
+                                        {{ expense.description }}
+                                        {% if expense.kind != 'EXPENSE' %}<span class="chip {% if expense.kind == 'TREASURY_TRANSFER' %}is-accent{% endif %} ms-1">{{ expense.get_kind_display }}</span>{% endif %}
+                                    </td>
                                     <td class="text-end pe-3 fw-bold text-danger-soft num">-${{ expense.amount }}</td>
                                 </tr>
                             {% empty %}
@@ -266,11 +276,42 @@
                 <p class="text-muted small mb-3">Indica el monto de efectivo inicial (cambio para el turno).</p>
                 <div class="input-group mb-3">
                     <span class="input-group-text">$</span>
-                    <input type="number" name="amount" class="form-control form-control-lg text-center fw-bold num" placeholder="0.00" required step="0.01">
+                    <input type="number" name="amount" class="form-control form-control-lg text-center fw-bold num" placeholder="0.00" required min="0" step="0.01"{% if suggested_float is not None %} value="{{ suggested_float|unlocalize }}"{% endif %}>
                 </div>
+                {% if suggested_float is not None %}<div class="small text-muted">Sugerido: el fondo que dejó el turno anterior en el cajón.</div>{% endif %}
             </div>
             <div class="modal-footer">
                 <button type="submit" class="btn btn-primary w-100">Iniciar turno</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Retiro a Caja Grande (SPEC-FIN-22 §22.2) -->
+<div class="modal fade" id="reliefModal" tabindex="-1" aria-labelledby="reliefModal-title">
+    <div class="modal-dialog modal-dialog-centered">
+        <form action="{% url 'finance:treasury_relief' %}" method="post" class="modal-content">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="reliefModal-title">Retiro a Caja Fuerte</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted">El efectivo sale del cajón y entra a la Caja Grande. No es un gasto: no cambia la ganancia.</p>
+                <div class="mb-3">
+                    <label class="form-label" for="relief-amount">Monto retirado</label>
+                    <div class="input-group">
+                        <span class="input-group-text">$</span>
+                        <input type="number" name="amount" id="relief-amount" class="form-control fw-bold num" required min="0.01" step="0.01" inputmode="decimal">
+                    </div>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label" for="relief-description">Nota</label>
+                    <input type="text" name="description" id="relief-description" class="form-control" maxlength="200" placeholder="Opcional: sobre N°, quién lo retiró">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary w-100">Confirmar retiro</button>
             </div>
         </form>
     </div>

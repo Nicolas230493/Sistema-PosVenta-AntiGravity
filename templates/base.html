@@ -112,6 +112,7 @@
             <div class="app-nav-title">Control y Reportes</div>
             <a class="nav-link {% if un == 'bi_dashboard' %}active{% endif %}" href="{% url 'products:bi_dashboard' %}"><i class="bi bi-graph-up"></i> Informes / BI</a>
             <a class="nav-link {% if un == 'fiscal_reports' %}active{% endif %}" href="{% url 'finance:fiscal_reports' %}"><i class="bi bi-file-earmark-bar-graph"></i> Reportes Fiscales</a>
+            <a class="nav-link {% if un == 'treasury_dashboard' %}active{% endif %}" href="{% url 'finance:treasury_dashboard' %}"><i class="bi bi-safe2"></i> Caja Grande</a>
             <a class="nav-link {% if un == 'profit_report' %}active{% endif %}" href="{% url 'finance:profit_report' %}"><i class="bi bi-calculator"></i> Ganancia Neta</a>
             <a class="nav-link {% if un == 'admin_tools' %}active{% endif %}" href="{% url 'products:admin_tools' %}"><i class="bi bi-shield-lock"></i> Herramientas</a>
             {% endif %}

@@ -1,0 +1,48 @@
+<!-- SPEC-FIN-22: alta manual de un movimiento de Caja Grande (modal_id, title, icon, cats, help) -->
+<div class="modal fade" id="{{ modal_id }}" tabindex="-1" aria-labelledby="{{ modal_id }}-title">
+    <div class="modal-dialog modal-dialog-centered">
+        <form action="{% url 'finance:treasury_movement_create' %}" method="post" class="modal-content">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="{{ modal_id }}-title"><i class="bi {{ icon }} me-2"></i>{{ title }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                {% if cats|length == 1 %}
+                    {% for value, label in cats %}<input type="hidden" name="category" value="{{ value }}">{% endfor %}
+                {% else %}
+                <div class="mb-3">
+                    <label class="form-label" for="{{ modal_id }}-category">Tipo de movimiento</label>
+                    <select name="category" id="{{ modal_id }}-category" class="form-select" required>
+                        {% for value, label in cats %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                <div class="mb-3">
+                    <span class="form-label d-block">Canal</span>
+                    <div class="btn-group w-100" role="group" aria-label="Canal">
+                        <input type="radio" class="btn-check" name="channel" value="CASH" id="{{ modal_id }}-cash" checked>
+                        <label class="btn btn-outline-primary py-2" for="{{ modal_id }}-cash"><i class="bi bi-cash me-1"></i>Efectivo</label>
+                        <input type="radio" class="btn-check" name="channel" value="DIGITAL" id="{{ modal_id }}-digital">
+                        <label class="btn btn-outline-primary py-2" for="{{ modal_id }}-digital"><i class="bi bi-bank me-1"></i>Digital / Banco</label>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="{{ modal_id }}-amount">Monto</label>
+                    <div class="input-group">
+                        <span class="input-group-text">$</span>
+                        <input type="number" name="amount" id="{{ modal_id }}-amount" class="form-control form-control-lg fw-bold num" required min="0.01" step="0.01" inputmode="decimal">
+                    </div>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label" for="{{ modal_id }}-description">Concepto</label>
+                    <input type="text" name="description" id="{{ modal_id }}-description" class="form-control" maxlength="255" placeholder="{{ placeholder }}">
+                </div>
+                {% if help %}<div class="form-text mt-2">{{ help }}</div>{% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-xl w-100 fw-bold">Registrar</button>
+            </div>
+        </form>
+    </div>
+</div>
