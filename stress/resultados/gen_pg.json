@@ -1,0 +1,144 @@
+{
+  "engine": "django.db.backends.postgresql",
+  "seconds": 2149.0,
+  "days": 180,
+  "counts": {
+    "usuarios": 10,
+    "proveedores": 15,
+    "categorias": 12,
+    "productos": 500,
+    "productos_activos": 450,
+    "productos_pesables_plu": 137,
+    "productos_fraccionables": 154,
+    "productos_con_vencimiento": 232,
+    "productos_bajo_minimo": 270,
+    "clientes": 201,
+    "precios_por_lista": 420,
+    "ordenes_compra": 300,
+    "ordenes_compra_por_estado": {
+      "RECEIVED": 83,
+      "PAID": 217
+    },
+    "ventas": 9994,
+    "ventas_por_estado": {
+      "COMPLETED": 9926,
+      "RESERVED": 1,
+      "CANCELLED": 67
+    },
+    "turnos_caja": 180,
+    "turnos_abiertos": 0,
+    "movimientos_inventario": {
+      "AUTO_ADJUST_IN": 8785,
+      "OUT": 33759,
+      "PURCHASE_IN": 2117,
+      "SALE_CANCEL_IN": 200
+    },
+    "ventas_con_auto_ajuste": 5454,
+    "ventas_con_auto_ajuste_pct": 54.6,
+    "movimientos_tesoreria": {
+      "SUPPLIER_PAYMENT": 247,
+      "SHIFT_CLOSE_DIGITAL": 180,
+      "SHIFT_CLOSE_CASH": 180,
+      "SHIFT_RELIEF": 151,
+      "FIXED_EXPENSE": 18,
+      "ADMIN_EXPENSE": 6,
+      "PAYROLL": 12,
+      "OWNER_DRAW": 6,
+      "CAPITAL_IN": 2
+    }
+  },
+  "mezcla_ventas": {
+    "efectivo": 5492,
+    "mixta": 1792,
+    "digital": 2209,
+    "cuenta_corriente_parcial": 102,
+    "reserva": 255,
+    "cuenta_corriente": 150
+  },
+  "rafagas_offline": {
+    "cantidad": 36,
+    "min": 29,
+    "max": 77,
+    "resultados": {
+      "created": 1784,
+      "duplicate": 72
+    }
+  },
+  "operaciones_ok": {
+    "recepcion_oc": 300,
+    "apertura_caja": 178,
+    "venta_pos": 8210,
+    "gasto_caja": 71,
+    "sync_rafaga": 36,
+    "pago_oc_caja_chica": 48,
+    "cierre_form": 174,
+    "cierre_caja": 180,
+    "tesoreria_movimiento": 44,
+    "pago_oc_caja_grande": 169,
+    "cobro_cuenta_corriente": 254,
+    "alivio_caja": 151,
+    "anulacion_venta": 67,
+    "pago_proveedor_parcial": 78,
+    "entrega_apartado": 225,
+    "desactivar_producto": 50
+  },
+  "operaciones_error": {
+    "venta_pos": 6,
+    "cierre_form": 6,
+    "cobro_cuenta_corriente": 7,
+    "apertura_caja": 2,
+    "entrega_apartado": 4
+  },
+  "errores_ejemplo": {
+    "venta_pos": [
+      "Límite de crédito excedido. Saldo actual: $0.00, Límite: $150000.00",
+      "Límite de crédito excedido. Saldo actual: $33176.03, Límite: $80000.00",
+      "Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Límite de crédito excedido. Saldo actual: $11966.39, Límite: $80000.00",
+      "Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00"
+    ],
+    "cierre_form": [
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $150000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $33176.03, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $11966.39, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00"
+    ],
+    "cobro_cuenta_corriente": [
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $33176.03, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00"
+    ],
+    "apertura_caja": [
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $124603.74, Límite: $150000.00"
+    ],
+    "entrega_apartado": [
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $124603.74, Límite: $150000.00"
+    ]
+  },
+  "tiempo_medio_ms_generador": {
+    "recepcion_oc": 133.9,
+    "apertura_caja": 32.5,
+    "venta_pos": 180.8,
+    "gasto_caja": 72.5,
+    "sync_rafaga": 7025.7,
+    "pago_oc_caja_chica": 101.7,
+    "cierre_form": 97.6,
+    "cierre_caja": 94.2,
+    "tesoreria_movimiento": 75.9,
+    "pago_oc_caja_grande": 68.8,
+    "cobro_cuenta_corriente": 39.9,
+    "alivio_caja": 78.7,
+    "anulacion_venta": 80.4,
+    "pago_proveedor_parcial": 66.2,
+    "entrega_apartado": 54.3,
+    "desactivar_producto": 54.0
+  },
+  "db_size_mb": 32.3
+}

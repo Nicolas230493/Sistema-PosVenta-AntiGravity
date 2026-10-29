@@ -1,0 +1,185 @@
+======================================================================
+PENDIENTES Y BUGS DETECTADOS - 28/10/2026
+(después de SPEC-STRESS-24: prueba de estrés y benchmark en 3 servidores)
+======================================================================
+
+Informe completo: INFORME_SPEC_24_ESTRES.md (secciones 6, 8 y 11).
+Datos crudos: stress/resultados/*.json
+
+
+======================================================================
+0. ESTADO AL CERRAR LA SESIÓN
+======================================================================
+- Rama: spec-24-stress (sale de main ec483de). TODO SIN COMMIT:
+    stress/                      (generador, benchmark, tablas, resultados)
+    INFORME_SPEC_24_ESTRES.md
+    PENDIENTES_Y_BUGS_28-10.txt  (este archivo)
+- No se modificó ningún archivo del sistema. db.sqlite3 intacta
+  (md5 verificado antes y después).
+- Quedaron corriendo / creados (apagar cuando no se usen):
+    · Servidor de prueba en http://127.0.0.1:8000 (runserver sobre una
+      COPIA del dataset, no sobre db.sqlite3). Se corta al cerrar la sesión.
+    · Contenedor Docker "impulso-stress-pg" (PostgreSQL 16, puerto 55432):
+        docker rm -f impulso-stress-pg
+    · Bases temporales en el scratchpad de la sesión (/tmp/claude-1000/...):
+      se pierden al reiniciar la PC. Se regeneran con stress/generate_dataset.py.
+- Usuarios del dataset de prueba (contraseña de todos: Stress-2026!):
+    stress_admin1-2, stress_manager1-2, stress_cashier1-6
+    superadmin (solo en la copia que sirve el servidor de :8000)
+
+
+======================================================================
+1. CERRAR SPEC-24
+======================================================================
+- [ ] Commit de stress/ + INFORME_SPEC_24_ESTRES.md + este archivo.
+- [ ] Pasar a main (fast-forward con git branch -f, sin merge) y push,
+      solo si se aprueba. Son herramientas de prueba; no cambian el sistema.
+- [ ] Apagar el servidor :8000 y borrar el contenedor impulso-stress-pg.
+
+
+======================================================================
+2. BUGS FUNCIONALES DETECTADOS (todos reproducidos; NINGUNO corregido)
+======================================================================
+Método: se cruzaron los saldos contra sus libros sobre 6 meses simulados
+(10.000 ventas, 180 turnos, 300 OC) y se reprodujo cada caso con
+requests reales.
+
+Lo que SÍ está consistente: Caja Grande = su libro; saldo de cada cliente
+= su cuenta corriente; saldo de cada proveedor = sus movimientos; pagos de
+cada venta completada = su total; sin stock negativo; aperturas = fondo
+anterior; rendiciones = declarado - fondo.
+
+[BUG 1] ALTA - Canje de puntos de "Consumidor Final" sin elegir cliente
+  Dónde: sales/signals.py:19-22 (suma puntos a cualquier cliente, incluido
+         el de DNI 00000000) y sales/services.py:376-380 (permite canjear
+         contra el cliente por defecto).
+  Efecto: en 6 meses Consumidor Final juntó 210.179 puntos = $210.179 de
+          descuento que puede usar cualquier cajero.
+  Repro: venta sin cliente de un producto de $6.009,84 con
+         points_redeemed=6008 -> se cobró $1,84.
+  Corrección propuesta: no sumar puntos al cliente por defecto y rechazar
+         el canje si el cliente es Consumidor Final. Poner en 0 los puntos
+         ya acumulados (migración de datos).
+
+[BUG 2] MEDIA - Pago doble a proveedores
+  Dónde: products/views.py:507 (OC -> PAID) y
+         suppliers/services.py:register_supplier_payment.
+  Efecto: pagar una OC como PAID descuenta su total aunque la deuda ya se
+          haya cubierto con "pagos a cuenta" desde Caja Grande. 4
+          proveedores quedaron con saldo negativo (hasta -$473.954).
+  Corrección propuesta: no permitir pagar más que el saldo adeudado
+         (o pagar solo el saldo pendiente de la OC) y avisar.
+
+[BUG 3] MEDIA - Cobro a cliente mayor que su deuda
+  Dónde: customers/views.py:90 (customer_payment).
+  Efecto: deuda de $1.156,07 + pago de $51.156,07 -> saldo -$50.000
+          (el campo tiene MinValueValidator(0), pero la vista no valida).
+  Corrección propuesta: rechazar un monto mayor al saldo, o decidir que
+         exista "saldo a favor" del cliente.
+
+[BUG 4] MEDIA - Anular un apartado cuya seña se cobró en otro turno
+  Dónde: sales/services.py:cancel_sale y
+         finance/services.py:session_sale_payments (excluye las anuladas).
+  Efecto: no se registra la devolución de la seña en la caja actual, y el
+          detalle del turno YA CERRADO cambia hacia atrás. 16 de 180 turnos
+          cerrados no cuadran al recalcularlos (ej.: turno #15, esperado
+          $663.115,65 -> recalculado $653.222,58; seña de la venta #792).
+  >>> DECISIÓN PENDIENTE DEL DUEÑO: si el cliente no retira el pedido,
+      ¿la seña se DEVUELVE (egreso de la caja actual) o se RETIENE
+      (ingreso del comercio)? Sin esa respuesta no se puede corregir.
+
+[BUG 5] BAJA - Anular una venta no descuenta los puntos ganados
+  Dónde: sales/services.py:267 (solo revierte los puntos CANJEADOS) y
+         sales/signals.py:19 (los apartados suman puntos al crearse,
+         aunque nunca se paguen).
+  Efecto: 17 ventas anuladas dejaron 469 puntos regalados.
+          Repro: 496 -> 502 al vender -> sigue en 502 tras anular.
+
+[BUG 6] BAJA - Mensajes del POS que se acumulan
+  Dónde: sales/views.py:78-87 (pos_view llama a messages.* también en las
+         respuestas AJAX, pero el POS no recarga la página).
+  Efecto: al abrir otra pantalla aparecen todos juntos: "Venta #9999
+          registrada", "Venta #10000 registrada", "El carrito está vacío"...
+  Corrección propuesta: no agregar mensajes cuando la venta llega por AJAX.
+
+[BUG 7] MÍNIMA - Subtotal de renglón sin redondear
+  Dónde: sales/models.py:90 (SaleDetail.save recalcula
+         quantity * price y pisa el subtotal ya redondeado).
+  Efecto: en 49 ventas la suma de los renglones difiere del total por
+          centavos (ej.: 2,155 kg x $12.991 = 27.995,605).
+
+
+======================================================================
+3. PROBLEMAS DE RENDIMIENTO (informe, secciones 6 y 8; ninguno corregido)
+======================================================================
+Por orden de impacto:
+[R1] /pos/history/ sin paginación (sales/views.py:331): 9.998 ventas = 25 MB
+     de HTML; 17 s aun sin límites; falla con timeout en los 3 servidores
+     y tumba el worker. -> Paginar de a 50 + filtro por fechas.
+[R2] Lote de sincronización offline de 50 (static/js/pos-offline.js:19):
+     no entra en 30 s en Render Free (~75 s) y queda al límite en SQLite
+     (22-29 s). -> Bajar SYNC_BATCH_SIZE a 10.
+[R3] ~75 consultas SQL por venta sincronizada. Hasta 32 son de
+     _apply_server_promotions (sales/services.py:37-57). Además, la señal
+     pre_save de Product hace un SELECT extra por renglón.
+     -> Precargar las promociones una vez por venta.
+[R4] Filtros __date/__month en SQLite: el Dashboard tarda 14-17 s con 0,1 de
+     CPU (core/views.py:151 y 232; finance/views.py:313).
+     -> Usar rangos de fechas + índices en Sale.fecha_hora e
+        InventoryMovement.date.
+[R5] /products/ dibuja los 450 productos dos veces y sin paginar (4-5 s).
+[R6] /pos/ vuelca todos los productos, clientes y precios en el HTML (2-3 s).
+[R7] Login de 10-12 s con CPU de plan gratuito (PBKDF2). No bajar las
+     iteraciones; usar sesiones largas.
+
+Hosting (veredicto del informe):
+- Render Free + Neon: solo para 1 caja y con R1-R3 corregidos.
+- Koyeb/Fly con SQLite: NO (384 "database is locked"; disco efímero borra
+  la base en cada redeploy).
+- PythonAnywhere / Oracle Micro (1 GB, SQLite, 1 worker): el mejor;
+  grabó el 100 % de las ventas con 5 cajeros. Viable para 1-2 cajas con
+  correcciones.
+- La RAM nunca fue el problema (pico de 247 MB de 512). El límite es la CPU.
+
+
+======================================================================
+4. PENDIENTES ANTERIORES (de IMPLEMENTADO_Y_PENDIENTE_24-10.txt, sección 8)
+======================================================================
+Producción
+- [ ] Probar con los equipos reales: lector USB, etiqueta REAL de la
+      balanza (prefijo, dígitos del PLU, peso o importe), cámara del
+      celular por https, permisos de precios con un Encargado.
+- [ ] Verificar que el despliegue en Render corra las migraciones.
+- [ ] Decidir si el precio inicial de un producto nuevo lo pone cualquier
+      rol o solo el dueño.
+Pruebas manuales
+- [ ] Modo offline (DevTools > Offline, vender, volver), instalar la PWA,
+      imprimir tickets de 58 y 80 mm.
+- [ ] Cobro con varios medios de pago en el POS, con clics reales.
+Decisiones de negocio
+- [ ] "Ventas Netas" en la Ganancia Neta: ¿con o sin IVA?
+- [ ] Ajustes forzosos de stock: ¿al costo o al precio de venta?
+- [ ] Configurar el correo para enviar reportes (hoy no hay).
+Mejoras y limpieza
+- [ ] Códigos internos y etiquetas para productos sin código.
+- [ ] Vincular los cobros a clientes con la sesión de caja (si algún día
+      hay varias cajas).
+- [ ] Borrar archivos sueltos de la raíz (test_barcode.py, etc.).
+SPEC-22 (doble caja)
+- [ ] Revisar las decisiones tomadas por Claude (IMPLEMENTADO_SPEC_22.txt),
+      sobre todo que el retiro a Caja Grande no esté limitado al efectivo
+      esperado.
+
+
+======================================================================
+5. ORDEN SUGERIDO PARA RETOMAR
+======================================================================
+1. Commit de SPEC-24 en spec-24-stress (y pasar a main si se aprueba).
+2. Responder la decisión del BUG 4 (seña: ¿se devuelve o se retiene?).
+3. Rama nueva "fix-bugs-28-10": corregir los bugs 1-7 con un test cada uno
+   (empezar por el BUG 1: pérdida directa de dinero).
+4. Rama siguiente: rendimiento R1-R4.
+5. Volver a correr el benchmark para comparar:
+     STRESS_MASTER_SQLITE=<base> .venv/bin/python stress/benchmark.py \
+       server --profile pythonanywhere --scratch <dir> --out <json>
+   (los pasos completos para reproducir están en la sección 10 del informe).

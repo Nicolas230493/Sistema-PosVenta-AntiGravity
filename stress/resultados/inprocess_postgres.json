@@ -1,0 +1,275 @@
+{
+  "mode": "inprocess",
+  "engine": "postgresql",
+  "endpoints": {
+    "GET /pos/": {
+      "n": 6,
+      "p50": 268.2,
+      "p95": 325.1,
+      "p99": 339.8,
+      "max": 343.5,
+      "mean": 279.2,
+      "queries": 26,
+      "queries_min": 26,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 124.5
+    },
+    "GET /pos/api/catalog/": {
+      "n": 6,
+      "p50": 27.9,
+      "p95": 89.6,
+      "p99": 104.8,
+      "max": 108.6,
+      "mean": 41.6,
+      "queries": 5,
+      "queries_min": 5,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 118.9
+    },
+    "GET /products/api/barcode/ (balanza)": {
+      "n": 8,
+      "p50": 16.5,
+      "p95": 18.1,
+      "p99": 18.2,
+      "max": 18.2,
+      "mean": 15.7,
+      "queries": 7,
+      "queries_min": 7,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 118.9
+    },
+    "POST /pos/ (venta 4 ítems)": {
+      "n": 8,
+      "p50": 135.7,
+      "p95": 158.8,
+      "p99": 163.3,
+      "max": 164.4,
+      "mean": 140.4,
+      "queries": 78,
+      "queries_min": 75,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 118.9
+    },
+    "POST /api/sales/sync/ x1": {
+      "n": 6,
+      "p50": 120.5,
+      "p95": 132.1,
+      "p99": 132.1,
+      "max": 132.1,
+      "mean": 123.5,
+      "queries": 75,
+      "queries_min": 72,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 118.9
+    },
+    "POST /api/sales/sync/ x50": {
+      "n": 3,
+      "p50": 5549.9,
+      "p95": 6006.4,
+      "p99": 6047.0,
+      "max": 6057.2,
+      "mean": 5705.9,
+      "queries": 3389,
+      "queries_min": 3368,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 119.1
+    },
+    "POST /api/sales/sync/ x100": {
+      "n": 2,
+      "p50": 11341.2,
+      "p95": 11441.3,
+      "p99": 11450.2,
+      "max": 11452.4,
+      "mean": 11341.2,
+      "queries": 6819,
+      "queries_min": 6808,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 119.8
+    },
+    "GET /finance/close/ (arqueo ciego)": {
+      "n": 5,
+      "p50": 388.5,
+      "p95": 431.7,
+      "p99": 439.8,
+      "max": 441.8,
+      "mean": 395.4,
+      "queries": 16,
+      "queries_min": 16,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 123.0
+    },
+    "GET /finance/ (caja chica)": {
+      "n": 4,
+      "p50": 323.7,
+      "p95": 330.2,
+      "p99": 330.8,
+      "max": 331.0,
+      "mean": 324.4,
+      "queries": 37,
+      "queries_min": 37,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 123.0
+    },
+    "GET /finance/treasury/": {
+      "n": 5,
+      "p50": 374.6,
+      "p95": 478.7,
+      "p99": 479.1,
+      "max": 479.2,
+      "mean": 408.2,
+      "queries": 30,
+      "queries_min": 30,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 123.7
+    },
+    "GET / (dashboard)": {
+      "n": 4,
+      "p50": 316.2,
+      "p95": 364.6,
+      "p99": 371.3,
+      "max": 373.0,
+      "mean": 329.3,
+      "queries": 29,
+      "queries_min": 29,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 123.8
+    },
+    "GET /products/bi/?period=month": {
+      "n": 4,
+      "p50": 209.6,
+      "p95": 229.7,
+      "p99": 232.6,
+      "max": 233.3,
+      "mean": 215.1,
+      "queries": 25,
+      "queries_min": 25,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 124.0
+    },
+    "GET /products/bi/?period=all": {
+      "n": 3,
+      "p50": 289.2,
+      "p95": 303.2,
+      "p99": 304.4,
+      "max": 304.7,
+      "mean": 292.4,
+      "queries": 25,
+      "queries_min": 25,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 124.0
+    },
+    "GET /finance/profit/": {
+      "n": 3,
+      "p50": 82.8,
+      "p95": 83.0,
+      "p99": 83.0,
+      "max": 83.1,
+      "mean": 80.6,
+      "queries": 18,
+      "queries_min": 18,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 124.0
+    },
+    "GET /finance/fiscal-reports/ (mes actual)": {
+      "n": 4,
+      "p50": 793.4,
+      "p95": 866.7,
+      "p99": 874.3,
+      "max": 876.2,
+      "mean": 806.5,
+      "queries": 13,
+      "queries_min": 13,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 133.5
+    },
+    "GET /finance/fiscal-reports/ (export xlsx)": {
+      "n": 2,
+      "p50": 780.3,
+      "p95": 895.5,
+      "p99": 905.8,
+      "max": 908.4,
+      "mean": 780.3,
+      "queries": 7,
+      "queries_min": 7,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 136.3
+    },
+    "GET /products/ (listado)": {
+      "n": 4,
+      "p50": 462.1,
+      "p95": 549.7,
+      "p99": 561.6,
+      "max": 564.6,
+      "mean": 485.5,
+      "queries": 13,
+      "queries_min": 13,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 138.7
+    },
+    "GET /pos/history/": {
+      "n": 4,
+      "p50": 15082.4,
+      "p95": 15233.5,
+      "p99": 15233.5,
+      "max": 15233.5,
+      "mean": 15016.4,
+      "queries": 13,
+      "queries_min": 13,
+      "status": [
+        200
+      ],
+      "rss_mb_after": 280.6
+    },
+    "POST /finance/close/ (cierre ciego)": {
+      "n": 1,
+      "p50": 65.5,
+      "p95": 65.5,
+      "p99": 65.5,
+      "max": 65.5,
+      "mean": 65.5,
+      "queries": 28,
+      "status": [
+        302
+      ]
+    }
+  },
+  "rss_mb": {
+    "inicio": 57.1,
+    "fin": 279.8,
+    "pico": 331.6
+  }
+}

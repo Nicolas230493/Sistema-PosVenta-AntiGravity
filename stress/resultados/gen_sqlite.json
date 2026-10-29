@@ -1,0 +1,123 @@
+{
+  "engine": "django.db.backends.sqlite3",
+  "seconds": 1979.9,
+  "days": 180,
+  "counts": {
+    "usuarios": 10,
+    "proveedores": 15,
+    "categorias": 12,
+    "productos": 500,
+    "productos_activos": 450,
+    "productos_pesables_plu": 137,
+    "productos_fraccionables": 154,
+    "productos_con_vencimiento": 232,
+    "productos_bajo_minimo": 286,
+    "clientes": 201,
+    "precios_por_lista": 420,
+    "ordenes_compra": 300,
+    "ordenes_compra_por_estado": {
+      "RECEIVED": 97,
+      "PAID": 203
+    },
+    "ventas": 9998,
+    "ventas_por_estado": {
+      "COMPLETED": 9929,
+      "RESERVED": 2,
+      "CANCELLED": 67
+    },
+    "turnos_caja": 180,
+    "turnos_abiertos": 0,
+    "movimientos_inventario": {
+      "OUT": 34423,
+      "AUTO_ADJUST_IN": 9874,
+      "SALE_CANCEL_IN": 199,
+      "PURCHASE_IN": 2131
+    },
+    "ventas_con_auto_ajuste": 5710,
+    "ventas_con_auto_ajuste_pct": 57.1,
+    "movimientos_tesoreria": {
+      "SUPPLIER_PAYMENT": 241,
+      "SHIFT_CLOSE_DIGITAL": 180,
+      "SHIFT_CLOSE_CASH": 180,
+      "SHIFT_RELIEF": 152,
+      "FIXED_EXPENSE": 18,
+      "ADMIN_EXPENSE": 6,
+      "PAYROLL": 12,
+      "OWNER_DRAW": 6,
+      "CAPITAL_IN": 2
+    }
+  },
+  "mezcla_ventas": {
+    "efectivo": 5455,
+    "mixta": 1838,
+    "digital": 2211,
+    "cuenta_corriente_parcial": 99,
+    "reserva": 243,
+    "cuenta_corriente": 154
+  },
+  "rafagas_offline": {
+    "cantidad": 36,
+    "min": 29,
+    "max": 77,
+    "resultados": {
+      "created": 1784,
+      "duplicate": 72
+    }
+  },
+  "operaciones_ok": {
+    "recepcion_oc": 300,
+    "apertura_caja": 180,
+    "venta_pos": 8214,
+    "gasto_caja": 68,
+    "sync_rafaga": 36,
+    "pago_oc_caja_chica": 40,
+    "cierre_form": 178,
+    "cierre_caja": 180,
+    "tesoreria_movimiento": 44,
+    "pago_oc_caja_grande": 163,
+    "cobro_cuenta_corriente": 255,
+    "alivio_caja": 152,
+    "anulacion_venta": 67,
+    "pago_proveedor_parcial": 78,
+    "entrega_apartado": 221,
+    "desactivar_producto": 50
+  },
+  "operaciones_error": {
+    "venta_pos": 2,
+    "cierre_form": 2,
+    "cobro_cuenta_corriente": 2
+  },
+  "errores_ejemplo": {
+    "venta_pos": [
+      "Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "El total de la venta no puede ser negativo."
+    ],
+    "cierre_form": [
+      "Error al procesar venta: Límite de crédito excedido. Saldo actual: $0.00, Límite: $80000.00",
+      "Error al procesar venta: El total de la venta no puede ser negativo."
+    ],
+    "cobro_cuenta_corriente": [
+      "Error al procesar venta: El total de la venta no puede ser negativo.",
+      "Error al procesar venta: El total de la venta no puede ser negativo."
+    ]
+  },
+  "tiempo_medio_ms_generador": {
+    "recepcion_oc": 138.5,
+    "apertura_caja": 53.4,
+    "venta_pos": 163.8,
+    "gasto_caja": 78.2,
+    "sync_rafaga": 5673.7,
+    "pago_oc_caja_chica": 110.8,
+    "cierre_form": 92.5,
+    "cierre_caja": 95.7,
+    "tesoreria_movimiento": 89.4,
+    "pago_oc_caja_grande": 98.1,
+    "cobro_cuenta_corriente": 56.4,
+    "alivio_caja": 85.8,
+    "anulacion_venta": 80.8,
+    "pago_proveedor_parcial": 100.1,
+    "entrega_apartado": 65.7,
+    "desactivar_producto": 199.5
+  },
+  "db_size_mb": 13.2
+}

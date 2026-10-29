@@ -1,0 +1,526 @@
+{
+  "mode": "server",
+  "profile": "koyeb",
+  "label": "Koyeb Nano / Fly.io (SQLite en disco efímero)",
+  "limits": {
+    "label": "Koyeb Nano / Fly.io (SQLite en disco efímero)",
+    "memory": "512M",
+    "cpu": "10%",
+    "workers": 2,
+    "db": "sqlite",
+    "rtt_ms": 0
+  },
+  "cold_start_ms": 27935,
+  "endpoints": {
+    "GET /pos/": {
+      "n": 6,
+      "p50": 2798.6,
+      "p95": 3556.5,
+      "p99": 3653.1,
+      "max": 3677.2,
+      "mean": 2978.8,
+      "ok": 6,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 297.8,
+      "over_30s": 0
+    },
+    "GET /pos/api/catalog/": {
+      "n": 6,
+      "p50": 402.0,
+      "p95": 694.5,
+      "p99": 772.3,
+      "max": 791.7,
+      "mean": 466.4,
+      "ok": 6,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 46.7,
+      "over_30s": 0
+    },
+    "GET /products/api/barcode/ (balanza)": {
+      "n": 8,
+      "p50": 194.0,
+      "p95": 263.7,
+      "p99": 291.0,
+      "max": 297.8,
+      "mean": 174.0,
+      "ok": 8,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 16.6,
+      "over_30s": 0
+    },
+    "POST /pos/ (venta 4 ítems)": {
+      "n": 8,
+      "p50": 753.1,
+      "p95": 934.9,
+      "p99": 987.7,
+      "max": 1001.0,
+      "mean": 775.9,
+      "ok": 8,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 77.2,
+      "over_30s": 0
+    },
+    "POST /api/sales/sync/ x1": {
+      "n": 6,
+      "p50": 658.2,
+      "p95": 841.2,
+      "p99": 878.9,
+      "max": 888.3,
+      "mean": 684.7,
+      "ok": 6,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 68.0,
+      "over_30s": 0
+    },
+    "POST /api/sales/sync/ x50": {
+      "n": 3,
+      "p50": 28709.3,
+      "p95": 28868.7,
+      "p99": 28882.8,
+      "max": 28886.4,
+      "mean": 27921.4,
+      "ok": 3,
+      "status": [
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 2776.3,
+      "over_30s": 0
+    },
+    "POST /api/sales/sync/ x100": {
+      "n": 2,
+      "p50": 30030.8,
+      "p95": 30031.0,
+      "p99": 30031.0,
+      "max": 30031.0,
+      "mean": 30030.8,
+      "ok": 0,
+      "status": [
+        "timeout",
+        "timeout"
+      ],
+      "cpu_ms_mean": 2960.0,
+      "over_30s": 2
+    },
+    "GET /finance/close/ (arqueo ciego)": {
+      "n": 5,
+      "p50": 3101.7,
+      "p95": 14427.2,
+      "p99": 14993.4,
+      "max": 15134.9,
+      "mean": 7167.3,
+      "ok": 5,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 717.6,
+      "over_30s": 0
+    },
+    "GET /finance/ (caja chica)": {
+      "n": 4,
+      "p50": 6347.8,
+      "p95": 6501.6,
+      "p99": 6502.2,
+      "max": 6502.3,
+      "mean": 6324.8,
+      "ok": 4,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 632.3,
+      "over_30s": 0
+    },
+    "GET /finance/treasury/": {
+      "n": 5,
+      "p50": 3592.6,
+      "p95": 3679.5,
+      "p99": 3694.7,
+      "max": 3698.5,
+      "mean": 3577.3,
+      "ok": 5,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 356.0,
+      "over_30s": 0
+    },
+    "GET / (dashboard)": {
+      "n": 4,
+      "p50": 16996.7,
+      "p95": 17083.7,
+      "p99": 17095.2,
+      "max": 17098.1,
+      "mean": 16974.6,
+      "ok": 4,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 1697.9,
+      "over_30s": 0
+    },
+    "GET /products/bi/?period=month": {
+      "n": 4,
+      "p50": 1749.6,
+      "p95": 1797.9,
+      "p99": 1798.6,
+      "max": 1798.7,
+      "mean": 1749.2,
+      "ok": 4,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 174.2,
+      "over_30s": 0
+    },
+    "GET /products/bi/?period=all": {
+      "n": 3,
+      "p50": 3703.1,
+      "p95": 3786.1,
+      "p99": 3793.5,
+      "max": 3795.3,
+      "mean": 3732.7,
+      "ok": 3,
+      "status": [
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 373.5,
+      "over_30s": 0
+    },
+    "GET /finance/profit/": {
+      "n": 3,
+      "p50": 697.3,
+      "p95": 786.9,
+      "p99": 794.9,
+      "max": 796.8,
+      "mean": 699.7,
+      "ok": 3,
+      "status": [
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 69.9,
+      "over_30s": 0
+    },
+    "GET /finance/fiscal-reports/ (mes actual)": {
+      "n": 4,
+      "p50": 10555.1,
+      "p95": 10983.5,
+      "p99": 10994.1,
+      "max": 10996.7,
+      "mean": 10476.2,
+      "ok": 4,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 1048.5,
+      "over_30s": 0
+    },
+    "GET /finance/fiscal-reports/ (export xlsx)": {
+      "n": 2,
+      "p50": 10447.6,
+      "p95": 10668.6,
+      "p99": 10688.2,
+      "max": 10693.1,
+      "mean": 10447.6,
+      "ok": 2,
+      "status": [
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 1044.7,
+      "over_30s": 0
+    },
+    "GET /products/ (listado)": {
+      "n": 4,
+      "p50": 5250.9,
+      "p95": 6067.4,
+      "p99": 6176.0,
+      "max": 6203.2,
+      "mean": 5475.8,
+      "ok": 4,
+      "status": [
+        "200",
+        "200",
+        "200",
+        "200"
+      ],
+      "cpu_ms_mean": 547.8,
+      "over_30s": 0
+    },
+    "GET /pos/history/": {
+      "n": 4,
+      "p50": 30031.3,
+      "p95": 30031.5,
+      "p99": 30031.5,
+      "max": 30031.5,
+      "mean": 30031.0,
+      "ok": 0,
+      "status": [
+        "timeout",
+        "timeout",
+        "timeout",
+        "timeout"
+      ],
+      "cpu_ms_mean": 2995.4,
+      "over_30s": 4
+    },
+    "POST /finance/close/ (cierre ciego)": {
+      "n": 1,
+      "p50": 12963.0,
+      "p95": 12963.0,
+      "p99": 12963.0,
+      "max": 12963.0,
+      "mean": 12963.0,
+      "ok": 1,
+      "status": [
+        "302"
+      ],
+      "over_30s": 0
+    }
+  },
+  "concurrency": {
+    "2": {
+      "cashiers": 2,
+      "wall_seconds": 69.8,
+      "cpu_seconds": 6.9,
+      "throttled_seconds": 114.3,
+      "sales_sent": 110,
+      "sales_created": 5,
+      "duplicates_detected": 0,
+      "sale_errors_in_batch": 0,
+      "errors": {
+        "timeout": 4,
+        "500": 3
+      },
+      "success_rate": 4.5,
+      "db_sales_delta": 29,
+      "db_matches_responses": false,
+      "persisted_rate": 26.6,
+      "shared_uuid_rows": 1,
+      "negative_stock_products": 0,
+      "latency": {
+        "n": 12,
+        "p50": 3425.0,
+        "p95": 30036.4,
+        "p99": 30037.4,
+        "max": 30037.7,
+        "mean": 11624.3
+      },
+      "memory": {
+        "mem_avg": 135.9,
+        "mem_peak": 163.1,
+        "rss_avg": 198.0,
+        "rss_peak": 231.7
+      }
+    },
+    "3": {
+      "cashiers": 3,
+      "wall_seconds": 80.4,
+      "cpu_seconds": 8.0,
+      "throttled_seconds": 129.7,
+      "sales_sent": 165,
+      "sales_created": 8,
+      "duplicates_detected": 0,
+      "sale_errors_in_batch": 0,
+      "errors": {
+        "timeout": 5,
+        "500": 5
+      },
+      "success_rate": 4.8,
+      "db_sales_delta": 38,
+      "db_matches_responses": false,
+      "persisted_rate": 23.2,
+      "shared_uuid_rows": 1,
+      "negative_stock_products": 0,
+      "latency": {
+        "n": 18,
+        "p50": 4939.6,
+        "p95": 30032.0,
+        "p99": 30032.8,
+        "max": 30033.0,
+        "mean": 13112.4
+      },
+      "memory": {
+        "mem_avg": 134.4,
+        "mem_peak": 161.9,
+        "rss_avg": 195.7,
+        "rss_peak": 230.3
+      }
+    },
+    "4": {
+      "cashiers": 4,
+      "wall_seconds": 118.9,
+      "cpu_seconds": 11.9,
+      "throttled_seconds": 202.4,
+      "sales_sent": 220,
+      "sales_created": 6,
+      "duplicates_detected": 0,
+      "sale_errors_in_batch": 0,
+      "errors": {
+        "timeout": 12,
+        "500": 6
+      },
+      "success_rate": 2.7,
+      "db_sales_delta": 42,
+      "db_matches_responses": false,
+      "persisted_rate": 19.2,
+      "shared_uuid_rows": 1,
+      "negative_stock_products": 0,
+      "latency": {
+        "n": 24,
+        "p50": 26110.1,
+        "p95": 30034.5,
+        "p99": 30037.3,
+        "max": 30038.1,
+        "mean": 19672.2
+      },
+      "memory": {
+        "mem_avg": 127.7,
+        "mem_peak": 161.6,
+        "rss_avg": 187.4,
+        "rss_peak": 229.6
+      }
+    },
+    "5": {
+      "cashiers": 5,
+      "wall_seconds": 142.2,
+      "cpu_seconds": 14.2,
+      "throttled_seconds": 242.6,
+      "sales_sent": 275,
+      "sales_created": 12,
+      "duplicates_detected": 0,
+      "sale_errors_in_batch": 0,
+      "errors": {
+        "timeout": 18
+      },
+      "success_rate": 4.4,
+      "db_sales_delta": 58,
+      "db_matches_responses": false,
+      "persisted_rate": 21.2,
+      "shared_uuid_rows": 1,
+      "negative_stock_products": 0,
+      "latency": {
+        "n": 30,
+        "p50": 30030.5,
+        "p95": 30037.6,
+        "p99": 30043.9,
+        "max": 30045.7,
+        "mean": 23036.8
+      },
+      "memory": {
+        "mem_avg": 130.8,
+        "mem_peak": 163.2,
+        "rss_avg": 190.4,
+        "rss_peak": 230.9
+      }
+    }
+  },
+  "login_ms": {
+    "n": 3,
+    "p50": 11604.7,
+    "p95": 12694.7,
+    "p99": 12791.5,
+    "max": 12815.8,
+    "mean": 11978.4
+  },
+  "open_status": 302,
+  "sequential_window": {
+    "seconds": 560.3,
+    "cpu_seconds": 55.9,
+    "mem_avg": 162.9,
+    "mem_peak": 247.1,
+    "rss_avg": 227.9,
+    "rss_peak": 316.8
+  },
+  "memory": {
+    "idle_after_boot": {
+      "mem_avg": 152.6,
+      "mem_peak": 153.3,
+      "rss_avg": 221.8,
+      "rss_peak": 222.8
+    },
+    "overall": {
+      "mem_avg": 147.8,
+      "mem_peak": 247.1,
+      "rss_avg": 210.9,
+      "rss_peak": 316.8
+    },
+    "cgroup_peak_mb": 247.3,
+    "limit": "512M",
+    "oom_kill": 0
+  },
+  "cpu": {
+    "total_seconds": 111.3,
+    "throttled_seconds": 1375.5
+  },
+  "server_log": {
+    "database_is_locked": 384,
+    "worker_timeout": 20,
+    "worker_killed": 40,
+    "booting_worker": 22,
+    "tracebacks": 402
+  }
+}
