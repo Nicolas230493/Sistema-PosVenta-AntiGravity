@@ -15,12 +15,8 @@ def handle_sale_effects(sender, instance, created, **kwargs):
             module="Ventas"
         )
 
-        # 2. Fidelización: 1 punto por cada $1000
-        if instance.customer:
-            points_earned = int(instance.total_amount / Decimal('1000'))
-            if points_earned > 0:
-                instance.customer.points += points_earned
-                instance.customer.save()
+        # 2. Fidelización: los puntos se acreditan en sales.services al completar la venta
+        #    (SPEC-FIX-25: ni Consumidor Final ni los apartados sin cobrar suman puntos).
 
         # 3. Cuenta Corriente: se debita en sales.services._register_payments según
         #    los SalePayment (SPEC-POS-08), que aún no existen en este punto.

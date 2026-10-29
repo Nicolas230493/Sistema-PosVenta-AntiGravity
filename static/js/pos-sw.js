@@ -11,7 +11,7 @@
  * El resto de las páginas del sistema no usan la caché del POS.
  */
 const DEV_MODE = false;  // la vista sales.views.service_worker lo pone en true con DEBUG=True
-const CACHE_NAME = 'impulso-pos-v6';  // v6: SPEC-UX-FULL-21 (sistema de diseño en todas las pantallas)
+const CACHE_NAME = 'impulso-pos-v7';  // v7: SPEC-FIX-25 (lotes de sincronización de 10 ventas)
 const POS_PATH = '/pos/';
 const CATALOG_PATH = `${POS_PATH}api/catalog/`;
 const PAGE_NETWORK_TIMEOUT_MS = 4000;

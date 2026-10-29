@@ -3,6 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.utils import timezone
 from datetime import timedelta
+from core.dates import day_range, day_start
 from django.db.models import F, Sum, Count, Q
 from django.http import JsonResponse
 from django.urls import reverse
@@ -129,6 +130,7 @@ def global_search(request):
 @login_required
 def dashboard_view(request):
     today = timezone.localdate()
+    today_start, today_end = day_range(today)
     next_week = today + timedelta(days=7)
     
     # 1. Alertas Críticas
@@ -148,7 +150,7 @@ def dashboard_view(request):
 
     # 2. Resumen del Día para WhatsApp
     # Solo ventas concretadas: sin anuladas ni pedidos con seña pendientes
-    sales_today = Sale.objects.filter(fecha_hora__date=today, status=Sale.STATUS_COMPLETED)
+    sales_today = Sale.objects.filter(fecha_hora__gte=today_start, fecha_hora__lt=today_end, status=Sale.STATUS_COMPLETED)
     total_revenue = sales_today.aggregate(total=Sum('total_amount'))['total'] or 0
     sales_count = sales_today.count()
 
@@ -178,7 +180,7 @@ def dashboard_view(request):
     
     # Mermas del día
     # Kilos y unidades no se suman entre sí: se informa la cantidad de bajas y su valor al costo
-    mermas_hoy = StockLoss.objects.filter(date__date=today)
+    mermas_hoy = StockLoss.objects.filter(date__gte=today_start, date__lt=today_end)
     mermas_count = mermas_hoy.count()
     mermas_valor = sum((m.quantity * (m.unit_cost or m.product.cost_price) for m in mermas_hoy.select_related('product')), 0)
     
@@ -223,13 +225,13 @@ def dashboard_view(request):
 
     # 4. Contexto para el template
     last_month = today - timedelta(days=30)
-    bajas_recientes = StockLoss.objects.filter(date__date__gte=last_month).select_related('product').order_by('-date')
+    bajas_recientes = StockLoss.objects.filter(date__gte=day_start(last_month)).select_related('product').order_by('-date')
 
     # SPEC-UI-12 §12.2: kilos/unidades vendidos hoy sobre stock cero (desposte no cargado).
     # Es una auditoría para el dueño / encargado: los Cajeros no la ven.
     ve_ajustes_forzosos = es_encargado_o_admin(request.user)
     ajustes_forzosos_hoy = list(
-        InventoryMovement.objects.filter(movement_type='AUTO_ADJUST_IN', date__date=today)
+        InventoryMovement.objects.filter(movement_type='AUTO_ADJUST_IN', date__gte=today_start, date__lt=today_end)
         .values('product__name', 'product__unit')
         .annotate(total=Sum('quantity'))
         .order_by('-total')

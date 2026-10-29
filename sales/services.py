@@ -2,15 +2,16 @@
 import json
 import uuid
 from datetime import timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.db import IntegrityError, transaction
+from django.db.models import F
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from core.models import ActivityLog
 from customers.models import CurrentAccount, Customer
-from finance.models import CashSession, PaymentMethod
+from finance.models import CashExpense, CashSession, PaymentMethod
 from products.models import InventoryMovement, Product, ProductPrice
 
 from .models import Promotion, Sale, SaleDetail, SalePayment
@@ -19,6 +20,9 @@ QTY_PLACES = Decimal('0.001')
 MONEY = Decimal('0.01')
 DEFAULT_CUSTOMER_DNI = '00000000'
 CURRENT_ACCOUNT_METHOD = 'Cuenta Corriente'
+CASH_METHOD = 'Efectivo'
+# Fidelización: 1 punto por cada $1000
+PESOS_PER_POINT = Decimal('1000')
 # Ventana aceptada para la fecha local informada por un cliente offline
 MAX_OFFLINE_AGE = timedelta(days=7)
 
@@ -34,14 +38,33 @@ def _decimal(value, default='0'):
         raise SaleError(f"Valor numérico inválido: {value}")
 
 
+def load_active_promotions(today):
+    """
+    SPEC-FIX-25 R3: promociones vigentes con sus productos y categorías precargados
+    (3 consultas por venta en lugar de 2 por promoción y por renglón).
+    """
+    promos = list(Promotion.objects.filter(active=True, start_date__lte=today, end_date__gte=today))
+    ids = [p.id for p in promos]
+    product_ids, category_ids = {}, {}
+    for promo_id, product_id in Promotion.products.through.objects.filter(promotion_id__in=ids).values_list('promotion_id', 'product_id'):
+        product_ids.setdefault(promo_id, set()).add(product_id)
+    for promo_id, category_id in Promotion.categories.through.objects.filter(promotion_id__in=ids).values_list('promotion_id', 'category_id'):
+        category_ids.setdefault(promo_id, set()).add(category_id)
+    for promo in promos:
+        promo.target_product_ids = product_ids.get(promo.id, set())
+        promo.target_category_ids = category_ids.get(promo.id, set())
+    return promos
+
+
 def _apply_server_promotions(product, qty, unit_price, active_promos, today):
+    """`active_promos` viene de load_active_promotions()."""
     price = unit_price
     django_day = today.weekday()
 
     for promo in active_promos:
-        is_target = promo.products.filter(id=product.id).exists()
-        if not is_target and product.category_id:
-            is_target = promo.categories.filter(id=product.category_id).exists()
+        is_target = product.id in promo.target_product_ids or (
+            product.category_id is not None and product.category_id in promo.target_category_ids
+        )
         if not is_target:
             continue
 
@@ -103,7 +126,8 @@ def apply_stock_for_sale(product, qty, sale, user):
         )
         product.stock = Decimal('0.000')
 
-    product.save()
+    # Solo el stock: evita el SELECT del control de precios (products.signals) por renglón
+    product.save(update_fields=['stock'])
     InventoryMovement.objects.create(
         product=product,
         quantity=qty,
@@ -160,6 +184,27 @@ def _validate_payments_total(payments, total, status):
     if status == Sale.STATUS_RESERVED and paid > total:
         raise SaleError(f"La seña (${paid}) no puede superar el total del pedido (${total}).")
     return paid
+
+
+def is_default_customer(customer):
+    return customer is not None and customer.dni_cuit == DEFAULT_CUSTOMER_DNI
+
+
+def points_earned(sale):
+    """SPEC-FIX-25 BUG-01/05: puntos que genera una venta completada (Consumidor Final no suma)."""
+    if not sale.customer_id or is_default_customer(sale.customer):
+        return 0
+    return max(int(sale.total_amount / PESOS_PER_POINT), 0)
+
+
+def _add_points(customer_id, points):
+    """Suma (o resta) puntos con un UPDATE atómico, sin bajar de cero."""
+    if points > 0:
+        Customer.objects.filter(pk=customer_id).update(points=F('points') + points)
+    elif points < 0:
+        customer = Customer.objects.select_for_update().get(pk=customer_id)
+        customer.points = max(customer.points + points, 0)
+        customer.save(update_fields=['points'])
 
 
 def _check_current_account(customer, amount):
@@ -222,6 +267,8 @@ def complete_reservation(*, sale, user, payments):
         _register_payments(sale, parsed, session, user)
         sale.status = Sale.STATUS_COMPLETED
         sale.save(update_fields=['status', 'is_cancelled'])
+        # SPEC-FIX-25 BUG-05: los puntos se acreditan recién al completar el pedido
+        _add_points(sale.customer_id, points_earned(sale))
         ActivityLog.objects.create(
             user=user,
             action=f"Pedido #{sale.id} entregado y cobrado",
@@ -231,24 +278,55 @@ def complete_reservation(*, sale, user, payments):
     return sale
 
 
-def cancel_sale(*, sale, user, reason):
+def cancel_sale(*, sale, user, reason, refund_deposit=True):
     """
     SPEC-AUD-STOCK-06 §6.2.7: Anular una venta revierte exactamente las cantidades
     al Product.stock y crea movimientos SALE_CANCEL_IN dentro de la misma transacción atómica.
+    SPEC-FIX-25 BUG-04: un turno cerrado es inmutable. Con `refund_deposit` el efectivo cobrado
+    en turnos anteriores se devuelve como egreso del turno abierto actual (lo cobrado en el
+    turno actual deja de contarse en él). Sin `refund_deposit` el comercio retiene lo cobrado
+    y no se toca ninguna caja.
     """
     if not reason or not str(reason).strip():
         raise SaleError("Debe indicar el motivo de la anulación.")
     with transaction.atomic():
-        sale = Sale.objects.select_for_update().get(pk=sale.pk)
+        sale = Sale.objects.select_for_update().select_related('customer').get(pk=sale.pk)
         if sale.is_cancelled:
             raise SaleError("Esta venta ya fue anulada previamente.")
+        was_completed = sale.status == Sale.STATUS_COMPLETED
+
+        session = CashSession.objects.select_for_update().filter(is_open=True).order_by('-id').first()
+        earlier_cash = Decimal('0.00')
+        earlier_digital = Decimal('0.00')
+        if refund_deposit:
+            earlier = sale.payments.select_related('payment_method').filter(cash_session__isnull=False)
+            if session:
+                earlier = earlier.exclude(cash_session=session)
+            for payment in earlier:
+                if payment.payment_method.name == CASH_METHOD:
+                    earlier_cash += payment.amount
+                elif payment.payment_method.is_digital:
+                    earlier_digital += payment.amount
+            if earlier_cash > 0 and not session:
+                raise SaleError("No hay una caja abierta: abra la caja para devolver el efectivo cobrado.")
 
         sale.status = Sale.STATUS_CANCELLED
         sale.is_cancelled = True
+        sale.refund_on_cancel = bool(refund_deposit)
         sale.cancel_reason = str(reason).strip()
         sale.cancelled_at = timezone.now()
         sale.cancelled_by = user
         sale.save()
+
+        if earlier_cash > 0:
+            from finance.services import refresh_session_totals
+            CashExpense.objects.create(
+                session=session,
+                amount=earlier_cash,
+                description=f"Devolución por anulación Venta #{sale.id}",
+                kind=CashExpense.KIND_REFUND,
+            )
+            refresh_session_totals(session)
 
         # Revertir saldo de cuenta corriente por lo fiado en esta venta
         cc_amount = sale_current_account_amount(sale)
@@ -264,17 +342,17 @@ def cancel_sale(*, sale, user, reason):
                 balance_after=customer.balance,
             )
 
-        # Revertir puntos canjeados
-        if sale.points_redeemed > 0 and sale.customer:
-            sale.customer.points += sale.points_redeemed
-            sale.customer.save()
+        # Revertir puntos: se devuelven los canjeados y se quitan los ganados (solo si estaba completada)
+        if sale.customer_id:
+            points = sale.points_redeemed - (points_earned(sale) if was_completed else 0)
+            _add_points(sale.customer_id, points)
 
         # Revertir stock de cada producto
         for detail in sale.details.select_related('product').all():
             if detail.product:
                 product = Product.objects.select_for_update().get(pk=detail.product_id)
                 product.stock += detail.quantity
-                product.save()
+                product.save(update_fields=['stock'])
 
                 InventoryMovement.objects.create(
                     product=product,
@@ -285,11 +363,17 @@ def cancel_sale(*, sale, user, reason):
                     user=user,
                 )
 
+        if not refund_deposit:
+            money = f"Cobrado retenido por el comercio: ${sale.amount_paid}"
+        else:
+            money = f"Efectivo devuelto de turnos anteriores: ${earlier_cash}"
+            if earlier_digital > 0:
+                money += f" | A devolver por medio digital: ${earlier_digital}"
         ActivityLog.objects.create(
             user=user,
             action=f"Anulación Venta #{sale.id}",
             module="Ventas",
-            details=f"Motivo: {sale.cancel_reason} | Monto: ${sale.total_amount}"
+            details=f"Motivo: {sale.cancel_reason} | Monto: ${sale.total_amount} | {money}"
         )
     return sale
 
@@ -374,13 +458,13 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
 
     points_discount = Decimal(points_redeemed)
     if points_redeemed > 0:
-        if not customer:
-            raise SaleError("Debe seleccionar un cliente para canjear puntos.")
+        if not customer or is_default_customer(customer):
+            raise SaleError("Debe seleccionar un cliente para canjear puntos (Consumidor Final no acumula ni canjea).")
         if customer.points < points_redeemed:
             raise SaleError(f"El cliente no tiene suficientes puntos ({customer.points}).")
 
     today = timezone.localdate()
-    active_promos = Promotion.objects.filter(active=True, start_date__lte=today, end_date__gte=today)
+    active_promos = load_active_promotions(today)
 
     try:
         with transaction.atomic():
@@ -409,7 +493,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 qty = _item_quantity(item, product)
                 original_price = _price_for_product(product, price_list_id)
                 price = _apply_server_promotions(product, qty, original_price, active_promos, today)
-                subtotal = (price * qty).quantize(Decimal('0.01'))
+                subtotal = (price * qty).quantize(MONEY, rounding=ROUND_HALF_UP)
                 promo_savings = ((original_price - price) * qty).quantize(Decimal('0.01'))
                 tax_rate = product.tax_rate
                 tax_item = (subtotal - (subtotal / (1 + (tax_rate / 100)))).quantize(Decimal('0.01'))
@@ -455,9 +539,10 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 Sale.objects.filter(pk=sale.pk).update(fecha_hora=created_at)
                 sale.fecha_hora = created_at
 
+            if status == Sale.STATUS_COMPLETED:
+                _add_points(customer.id if customer else None, points_earned(sale))
             if points_redeemed > 0:
-                customer.points -= points_redeemed
-                customer.save()
+                _add_points(customer.id, -points_redeemed)
                 ActivityLog.objects.create(
                     user=user,
                     action=f"Canje de {points_redeemed} puntos - Venta #{sale.id}",

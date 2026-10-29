@@ -16,7 +16,7 @@ class PaymentMethod(models.Model):
 
 class CashSession(models.Model):
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, verbose_name="Cajero")
-    start_date = models.DateTimeField(auto_now_add=True, verbose_name="Apertura")
+    start_date = models.DateTimeField(auto_now_add=True, db_index=True, verbose_name="Apertura")
     end_date = models.DateTimeField(null=True, blank=True, verbose_name="Cierre")
     initial_amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)], verbose_name="Monto Inicial")
     total_sales_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, validators=[MinValueValidator(0)], verbose_name="Ventas Efectivo")
@@ -59,10 +59,12 @@ class CashExpense(models.Model):
     KIND_EXPENSE = 'EXPENSE'
     KIND_SUPPLIER_PAYMENT = 'SUPPLIER_PAYMENT'
     KIND_TREASURY_TRANSFER = 'TREASURY_TRANSFER'
+    KIND_REFUND = 'SALE_REFUND'
     KINDS = [
         (KIND_EXPENSE, 'Gasto de Caja'),
         (KIND_SUPPLIER_PAYMENT, 'Pago a Proveedor'),
         (KIND_TREASURY_TRANSFER, 'Retiro a Caja Grande'),
+        (KIND_REFUND, 'Devolución por Anulación'),
     ]
     session = models.ForeignKey(CashSession, related_name='expenses', on_delete=models.CASCADE)
     amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)], verbose_name="Monto")

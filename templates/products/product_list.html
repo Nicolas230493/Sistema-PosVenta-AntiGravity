@@ -217,6 +217,7 @@
     </table>
 </div>
 </form>
+{% include 'includes/pagination.html' %}
 {% if show_inactive %}
 {# Formularios de reactivación fuera del form de etiquetas (no se anidan formularios) #}
 {% for product in products %}

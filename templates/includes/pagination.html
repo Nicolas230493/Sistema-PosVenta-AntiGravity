@@ -1,0 +1,17 @@
+{# SPEC-FIX-25 R1/R5: paginador común. Requiere page_obj y query_string (filtros sin ?page=). #}
+{% if page_obj.has_other_pages %}
+<nav class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3" aria-label="Paginación">
+    <span class="text-muted small num">{{ page_obj.start_index }}–{{ page_obj.end_index }} de {{ page_obj.paginator.count }}</span>
+    <ul class="pagination mb-0">
+        {% if page_obj.has_previous %}
+        <li class="page-item"><a class="page-link" href="?{{ query_string }}{% if query_string %}&{% endif %}page=1">« Primera</a></li>
+        <li class="page-item"><a class="page-link" href="?{{ query_string }}{% if query_string %}&{% endif %}page={{ page_obj.previous_page_number }}">‹ Anterior</a></li>
+        {% endif %}
+        <li class="page-item active" aria-current="page"><span class="page-link num">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span></li>
+        {% if page_obj.has_next %}
+        <li class="page-item"><a class="page-link" href="?{{ query_string }}{% if query_string %}&{% endif %}page={{ page_obj.next_page_number }}">Siguiente ›</a></li>
+        <li class="page-item"><a class="page-link" href="?{{ query_string }}{% if query_string %}&{% endif %}page={{ page_obj.paginator.num_pages }}">Última »</a></li>
+        {% endif %}
+    </ul>
+</nav>
+{% endif %}

@@ -36,6 +36,20 @@
                 <textarea name="reason" id="reason" class="form-control" rows="3" placeholder="Ej: Error de cobro, devolución completa del cliente, cobro duplicado..." required></textarea>
             </div>
 
+            {% if sale.status == 'RESERVED' and sale.amount_paid > 0 %}
+            <fieldset class="mb-3">
+                <legend class="form-label">¿Qué pasa con la seña cobrada (<span class="num">${{ sale.amount_paid }}</span>)?</legend>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="refund_deposit" id="refund-yes" value="1" checked>
+                    <label class="form-check-label" for="refund-yes">Se le devuelve al cliente (el efectivo sale de la caja abierta de hoy)</label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="refund_deposit" id="refund-no" value="0">
+                    <label class="form-check-label" for="refund-no">La retiene el comercio (no se toca ninguna caja)</label>
+                </div>
+            </fieldset>
+            {% endif %}
+
             <div class="form-actions">
                 <button type="submit" class="btn btn-danger">
                     <i class="bi bi-arrow-counterclockwise me-1"></i>Confirmar anulación y revertir stock

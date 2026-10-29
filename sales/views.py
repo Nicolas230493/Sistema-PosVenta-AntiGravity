@@ -12,7 +12,7 @@ from core.decorators import manager_required
 from .models import Sale, SaleReturn, SaleReturnDetail, Promotion
 from .services import (
     SaleError, create_sale, DEFAULT_CUSTOMER_DNI, cancel_sale, complete_reservation,
-    sale_current_account_amount,
+    sale_current_account_amount, load_active_promotions,
 )
 from django.conf import settings
 from django.middleware.csrf import get_token
@@ -20,6 +20,9 @@ from django.templatetags.static import static
 from django.urls import reverse
 from core.models import ConfiguracionSistema
 from django.utils import timezone
+from django.utils.dateparse import parse_date
+from datetime import timedelta
+from core.dates import day_start, paginate
 
 from .utils import generate_sale_pdf, generate_thermal_ticket, generate_total_sales_report
 import json
@@ -74,6 +77,10 @@ def pos_view(request):
                 client_uuid=request.POST.get('client_uuid'),
             )
             request.session['last_sale_id'] = sale.id
+            # SPEC-FIX-25 BUG-06: el POS por AJAX no recarga la página; un mensaje flash
+            # quedaría en la sesión y aparecería después en otra pantalla.
+            if is_ajax:
+                return JsonResponse({'ok': True, 'sale_id': sale.id, 'created': created})
             if created and sale.status == Sale.STATUS_RESERVED:
                 messages.success(request, f"Pedido #{sale.id} registrado. Seña: ${sale.amount_paid} — Saldo pendiente: ${sale.balance_due}.")
             elif created:
@@ -81,12 +88,10 @@ def pos_view(request):
                 messages.success(request, f"Venta #{sale.id} registrada ({methods or 'sin cobro'}).")
             else:
                 messages.info(request, f"Venta #{sale.id} ya estaba registrada.")
-            if is_ajax:
-                return JsonResponse({'ok': True, 'sale_id': sale.id, 'created': created})
         except SaleError as e:
-            messages.error(request, f"Error al procesar venta: {e}")
             if is_ajax:
                 return JsonResponse({'ok': False, 'error': str(e)}, status=400)
+            messages.error(request, f"Error al procesar venta: {e}")
         return redirect('sales:pos')
 
     if not active_session:
@@ -101,7 +106,7 @@ def pos_view(request):
     has_messages = len(messages.get_messages(request)) > 0
 
     today = timezone.localdate()
-    active_promos = Promotion.objects.filter(active=True, start_date__lte=today, end_date__gte=today)
+    active_promos = load_active_promotions(today)
 
     # Preparar datos de promociones para JS
     promos_data = []
@@ -114,8 +119,8 @@ def pos_view(request):
             'fixed_qty': p.fixed_qty,
             'fixed_price': float(p.fixed_price),
             'day': p.day_of_week,
-            'product_ids': list(p.products.values_list('id', flat=True)),
-            'category_ids': list(p.categories.values_list('id', flat=True))
+            'product_ids': sorted(p.target_product_ids),
+            'category_ids': sorted(p.target_category_ids)
         })
 
     product_prices = {}
@@ -328,8 +333,25 @@ def reservation_complete(request, pk):
 
 @login_required
 def sale_list(request):
+    # SPEC-FIX-25 R1: paginado de a 50 y filtro opcional por fechas (?desde=AAAA-MM-DD&hasta=AAAA-MM-DD)
     sales = Sale.objects.select_related('user', 'customer', 'payment_method', 'cash_session').prefetch_related('payments__payment_method').order_by('-fecha_hora')
-    return render(request, 'sales/sale_list.html', {'sales': sales})
+    try:
+        desde = parse_date(request.GET.get('desde') or '')
+        hasta = parse_date(request.GET.get('hasta') or '')
+    except ValueError:  # formato válido pero fecha inexistente (2026-02-31)
+        desde = hasta = None
+    if desde:
+        sales = sales.filter(fecha_hora__gte=day_start(desde))
+    if hasta:
+        sales = sales.filter(fecha_hora__lt=day_start(hasta + timedelta(days=1)))
+    page_obj, query_string = paginate(request, sales)
+    return render(request, 'sales/sale_list.html', {
+        'sales': page_obj.object_list,
+        'page_obj': page_obj,
+        'query_string': query_string,
+        'desde': desde,
+        'hasta': hasta,
+    })
 
 @login_required
 def whatsapp_ticket(request, pk):
@@ -477,8 +499,10 @@ def sale_cancel(request, pk):
         if not reason or not reason.strip():
             messages.error(request, "Debe ingresar el motivo de la anulación.")
             return redirect('sales:sale_list')
+        # SPEC-FIX-25 BUG-04: por defecto se devuelve lo cobrado; '0' = el comercio retiene la seña
+        refund_deposit = request.POST.get('refund_deposit', '1') != '0'
         try:
-            cancel_sale(sale=sale, user=request.user, reason=reason.strip())
+            cancel_sale(sale=sale, user=request.user, reason=reason.strip(), refund_deposit=refund_deposit)
             messages.success(request, f"Venta #{sale.id} anulada con éxito. Stock reincorporado íntegramente.")
         except SaleError as e:
             messages.error(request, f"Error al anular la venta: {e}")

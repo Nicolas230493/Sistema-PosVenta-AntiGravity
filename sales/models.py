@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.db import models
 from django.contrib.auth.models import User
@@ -23,7 +23,7 @@ class Sale(models.Model):
     turno = models.ForeignKey(TurnoCaja, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Turno de Caja")
     cash_session = models.ForeignKey(CashSession, on_delete=models.SET_NULL, null=True, blank=True, related_name='sales', verbose_name="Sesión de Caja")
     client_uuid = models.UUIDField(null=True, blank=True, unique=True, verbose_name="UUID Cliente (Offline)")
-    fecha_hora = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y Hora")
+    fecha_hora = models.DateTimeField(auto_now_add=True, db_index=True, verbose_name="Fecha y Hora")
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Total")
     tax_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Monto IVA")
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Descuento Manual")
@@ -39,6 +39,8 @@ class Sale(models.Model):
     cancel_reason = models.TextField(blank=True, null=True, verbose_name="Motivo de Anulación")
     cancelled_at = models.DateTimeField(null=True, blank=True, verbose_name="Fecha de Anulación")
     cancelled_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='cancelled_sales', verbose_name="Anulada por")
+    # SPEC-FIX-25 BUG-04: al anular, ¿se devolvió lo cobrado (True) o lo retuvo el comercio (False)?
+    refund_on_cancel = models.BooleanField(default=True, verbose_name="Cobro devuelto al anular")
 
     @property
     def net_amount(self):
@@ -87,7 +89,7 @@ class SaleDetail(models.Model):
     subtotal = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Subtotal")
 
     def save(self, *args, **kwargs):
-        self.subtotal = self.quantity * self.price
+        self.subtotal = (self.quantity * self.price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         super().save(*args, **kwargs)
 
 class SalePayment(models.Model):

@@ -21,6 +21,8 @@ from .services import (
 from .treasury import TreasuryError, register_manual_movement, shift_relief
 from .utils import generate_cash_report_pdf
 from datetime import datetime, time, timedelta
+
+from core.dates import day_range, month_range
 import urllib.parse
 
 def _blind_open_session(user, session):
@@ -87,8 +89,9 @@ def cash_dashboard(request):
 
     # Datos de Rentabilidad (Utilidad Bruta) del día actual para todos los usuarios (Vista Gerencial)
     today = timezone.localdate()
+    today_start, today_end = day_range(today)
     # Solo ventas concretadas (sin anuladas ni pedidos con seña pendientes)
-    sales_today = Sale.objects.filter(fecha_hora__date=today, status=Sale.STATUS_COMPLETED)
+    sales_today = Sale.objects.filter(fecha_hora__gte=today_start, fecha_hora__lt=today_end, status=Sale.STATUS_COMPLETED)
 
     total_revenue = sales_today.aggregate(total=models.Sum('total_amount'))['total'] or Decimal('0.00')
 
@@ -307,15 +310,20 @@ def fiscal_reports(request):
         year = int(request.GET.get('year', today.year))
     except (TypeError, ValueError):
         month, year = today.month, today.year
+    try:
+        month_start, month_end = month_range(year, month)
+    except ValueError:  # mes o año fuera de rango (?month=13)
+        month, year = today.month, today.year
+        month_start, month_end = month_range(year, month)
     
     # IVA Ventas
     # IVA Ventas: solo ventas concretadas; las anuladas y los pedidos con seña pendientes no se declaran
     sales = Sale.objects.filter(
-        fecha_hora__month=month, fecha_hora__year=year, status=Sale.STATUS_COMPLETED
+        fecha_hora__gte=month_start, fecha_hora__lt=month_end, status=Sale.STATUS_COMPLETED
     ).select_related('customer').order_by('fecha_hora')
     
     # IVA Compras
-    purchases = Purchase.objects.filter(date__month=month, date__year=year).select_related('supplier').order_by('date')
+    purchases = Purchase.objects.filter(date__gte=month_start, date__lt=month_end).select_related('supplier').order_by('date')
 
     if 'export' in request.GET:
         import pandas as pd

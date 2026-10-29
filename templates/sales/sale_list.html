@@ -12,6 +12,26 @@
     </a>
 </div>
 
+<!-- SPEC-FIX-25 R1: filtro por fechas -->
+<div class="panel mb-3">
+    <div class="panel-body">
+        <form method="get" class="filter-bar">
+            <div>
+                <label class="form-label" for="desde">Desde</label>
+                <input type="date" name="desde" id="desde" class="form-control" value="{{ desde|date:'Y-m-d' }}">
+            </div>
+            <div>
+                <label class="form-label" for="hasta">Hasta</label>
+                <input type="date" name="hasta" id="hasta" class="form-control" value="{{ hasta|date:'Y-m-d' }}">
+            </div>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+                {% if desde or hasta %}<a href="{% url 'sales:sale_list' %}" class="btn btn-outline-secondary">Limpiar</a>{% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="panel">
     <div class="table-responsive">
         <table class="table table-hover align-middle">
@@ -92,4 +112,5 @@
         </table>
     </div>
 </div>
+{% include 'includes/pagination.html' %}
 {% endblock %}

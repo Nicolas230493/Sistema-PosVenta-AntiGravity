@@ -87,6 +87,9 @@ def customer_payment(request, pk):
                 # Primero el saldo (con bloqueo) y después el pago: la señal que asienta la
                 # cuenta corriente toma el saldo ya actualizado como "saldo posterior".
                 customer = Customer.objects.select_for_update().get(pk=customer.pk)
+                # SPEC-FIX-25 BUG-03: no hay saldo a favor; el cobro no puede superar la deuda
+                if amount > customer.balance:
+                    raise ValueError(f"El monto (${amount}) supera la deuda del cliente (${customer.balance}).")
                 customer.balance -= amount
                 customer.save(update_fields=['balance'])
                 Payment.objects.create(

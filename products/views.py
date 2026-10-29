@@ -9,6 +9,8 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib import messages
 from django.db.models.functions import ExtractHour
 from datetime import datetime, time, timedelta
+
+from core.dates import day_start, paginate
 import os
 import json
 import logging
@@ -26,7 +28,7 @@ from .services import DEFAULT_COVERAGE_DAYS, purchase_suggestions
 from .utils import generate_product_labels, generate_inventory_valuation_pdf
 from sales.models import Sale, SaleDetail, SaleReturn, SaleReturnDetail
 from suppliers.models import Supplier, SupplierAccountMovement
-from suppliers.services import SupplierError, receive_purchase_order, receive_stock, register_supplier_payment
+from suppliers.services import SupplierError, receive_purchase_order, receive_stock, purchase_order_pending, register_supplier_payment
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 from pos_system.settings import BASE_DIR
@@ -109,8 +111,12 @@ def product_list(request):
     elif status_filter == 'success':
         products = products.filter(stock__gt=F('min_stock'))
         
+    # SPEC-FIX-25 R5: paginado de a 50
+    page_obj, query_string = paginate(request, products.order_by('name', 'id'))
     return render(request, 'products/product_list.html', {
-        'products': products, 
+        'products': page_obj.object_list,
+        'page_obj': page_obj,
+        'query_string': query_string,
         'categories': categories,
         'today': timezone.localdate(),
         'show_inactive': show_inactive,
@@ -398,7 +404,7 @@ def export_advanced_excel(request):
     first_day_month = today.replace(day=1)
 
     # Hoja 1: Ventas del Mes
-    sales = Sale.objects.filter(fecha_hora__date__gte=first_day_month, status=Sale.STATUS_COMPLETED).values('id', 'fecha_hora', 'customer__full_name', 'total_amount', 'payment_method__name')
+    sales = Sale.objects.filter(fecha_hora__gte=day_start(first_day_month), status=Sale.STATUS_COMPLETED).values('id', 'fecha_hora', 'customer__full_name', 'total_amount', 'payment_method__name')
     df_sales = pd.DataFrame(list(sales))
     if not df_sales.empty:
         df_sales['fecha_hora'] = df_sales['fecha_hora'].dt.strftime('%d/%m/%Y %H:%M')
@@ -509,14 +515,23 @@ def update_purchase_order_status(request, pk):
                 raise SupplierError("Solo se pueden pagar órdenes recibidas.")
             source = request.POST.get('source') or SupplierAccountMovement.SOURCE_CASH
             with transaction.atomic():
-                register_supplier_payment(
-                    supplier=order.supplier, amount=order.total_amount, source=source,
-                    user=request.user, purchase_order=order,
-                )
+                # SPEC-FIX-25 BUG-02: se paga solo el saldo pendiente real, no el total nominal
+                pending = purchase_order_pending(order)
+                if pending > 0:
+                    register_supplier_payment(
+                        supplier=order.supplier, amount=pending, source=source,
+                        user=request.user, purchase_order=order,
+                    )
                 order.status = 'PAID'
                 order.save(update_fields=['status'])
-            origin = "pagada desde Caja Chica" if source == SupplierAccountMovement.SOURCE_CASH else "pagada desde Caja Grande"
-            messages.success(request, f"Orden #{order.id} {origin}.")
+            if pending <= 0:
+                messages.info(request, f"Orden #{order.id} marcada como pagada: la deuda ya estaba cubierta por pagos a cuenta, no se registró otro pago.")
+            elif pending < order.total_amount:
+                origin = "Caja Chica" if source == SupplierAccountMovement.SOURCE_CASH else "Caja Grande"
+                messages.success(request, f"Orden #{order.id} pagada desde {origin}: se pagó el saldo pendiente de ${pending} (el resto ya estaba pagado a cuenta).")
+            else:
+                origin = "pagada desde Caja Chica" if source == SupplierAccountMovement.SOURCE_CASH else "pagada desde Caja Grande"
+                messages.success(request, f"Orden #{order.id} {origin}.")
         elif new_status in ('PENDING', 'ORDERED', 'CANCELLED'):
             if order.status in ('RECEIVED', 'PAID'):
                 raise SupplierError("Una orden recibida no puede volver atrás ni cancelarse: registre un ajuste de stock.")
@@ -584,7 +599,7 @@ def inventory_history(request):
     if movement_type:
         movements = movements.filter(movement_type=movement_type)
     if day:
-        movements = movements.filter(date__date=day)
+        movements = movements.filter(date__gte=day_start(day), date__lt=day_start(day + timedelta(days=1)))
 
     # Total por producto cuando se audita un tipo puntual (p. ej. kilos vendidos sobre stock cero)
     product_totals = []
@@ -592,8 +607,11 @@ def inventory_history(request):
         product_totals = movements.values('product__name', 'product__unit').annotate(
             total=Sum('quantity'), count=Count('id')
         ).order_by('-total')
+    page_obj, query_string = paginate(request, movements)
     return render(request, 'products/inventory_history.html', {
-        'movements': movements,
+        'movements': page_obj.object_list,
+        'page_obj': page_obj,
+        'query_string': query_string,
         'movement_types': MOVEMENT_TYPES,
         'movement_type': movement_type,
         'day': day,

@@ -127,7 +127,7 @@ class InventoryMovement(models.Model):
     movement_type = models.CharField(max_length=20, choices=MOVEMENT_TYPES, verbose_name="Tipo")
     reference = models.CharField(max_length=100, verbose_name="Referencia", help_text="Ej: Venta #123, Compra Factura X, Ajuste")
     reason = models.CharField(max_length=255, blank=True, default='', verbose_name="Motivo")
-    date = models.DateTimeField(auto_now_add=True)
+    date = models.DateTimeField(auto_now_add=True, db_index=True)
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
 
     def __init__(self, *args, **kwargs):
@@ -164,7 +164,7 @@ class StockLoss(models.Model):
     # Costo congelado al registrar la baja (valuación de mermas en la Ganancia Neta)
     unit_cost = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Costo Unitario")
     reason = models.CharField(max_length=3, choices=LOSS_REASONS, verbose_name="Motivo")
-    date = models.DateTimeField(auto_now_add=True)
+    date = models.DateTimeField(auto_now_add=True, db_index=True)
     notes = models.TextField(blank=True, null=True, verbose_name="Notas adicionales")
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
 

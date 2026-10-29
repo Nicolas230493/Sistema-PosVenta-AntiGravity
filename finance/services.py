@@ -38,13 +38,21 @@ def session_sales(session):
 def session_sale_payments(session):
     """
     Cobros ingresados en el turno (SPEC-POS-08): incluye señas y saldos de apartados
-    cobrados en este turno aunque la venta se haya creado en otro. Excluye ventas anuladas
-    (el dinero se devuelve al anular).
+    cobrados en este turno aunque la venta se haya creado en otro.
+    SPEC-FIX-25 BUG-04: se excluyen solo los cobros de ventas anuladas DURANTE este turno con
+    devolución (el dinero sale del mismo cajón). Si la anulación ocurre después del cierre, el
+    turno no cambia: la devolución es un egreso del turno en que se anula.
     """
     legacy = models.Q(cash_session__isnull=True, sale__in=session_sales(session))
+    cancelled_here = models.Q(sale__cancelled_at__gte=session.start_date)
+    if session.end_date:
+        cancelled_here &= models.Q(sale__cancelled_at__lte=session.end_date)
+    refunded = models.Q(sale__status=Sale.STATUS_CANCELLED, sale__refund_on_cancel=True) & (
+        cancelled_here | models.Q(sale__cancelled_at__isnull=True)
+    )
     return SalePayment.objects.filter(
         models.Q(cash_session=session) | legacy
-    ).exclude(sale__status=Sale.STATUS_CANCELLED)
+    ).exclude(refunded)
 
 
 def session_unitemized_sales(session):

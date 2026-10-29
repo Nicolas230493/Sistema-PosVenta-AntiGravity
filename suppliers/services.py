@@ -149,6 +149,10 @@ def register_supplier_payment(*, supplier, amount, source, user, purchase_order=
         raise SupplierError("Solo el Administrador puede pagar desde la Caja Grande.")
 
     with transaction.atomic():
+        # SPEC-FIX-25 BUG-02: no se paga más de lo adeudado (evita saldos negativos por pago doble)
+        debt = Supplier.objects.select_for_update().get(pk=supplier.pk).balance
+        if amount > debt:
+            raise SupplierError(f"El pago (${amount}) supera la deuda con {supplier.name} (${debt}).")
         expense = None
         treasury_movement = None
         label = f"Pago OC #{purchase_order.id} - {supplier.name}" if purchase_order else f"Pago a proveedor - {supplier.name}"
@@ -183,3 +187,18 @@ def register_supplier_payment(*, supplier, amount, source, user, purchase_order=
             notes=notes or '',
         )
     return movement
+
+
+def purchase_order_pending(order):
+    """
+    SPEC-FIX-25 BUG-02: saldo real a pagar de una OC recibida: su total menos lo ya pagado
+    contra ella, y nunca más que la deuda vigente del proveedor (que ya descuenta los
+    pagos a cuenta). Debe llamarse dentro de transaction.atomic().
+    """
+    from django.db.models import Sum
+
+    paid = SupplierAccountMovement.objects.filter(
+        purchase_order=order, movement_type=SupplierAccountMovement.CREDIT
+    ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+    debt = Supplier.objects.select_for_update().get(pk=order.supplier_id).balance
+    return max(min(order.total_amount - paid, debt), Decimal('0.00')).quantize(MONEY)

@@ -57,6 +57,9 @@ def log_price_change(sender, instance, **kwargs):
     """
     if not instance.pk:
         return
+    update_fields = kwargs.get('update_fields')
+    if update_fields is not None and not {'price', 'cost_price'} & set(update_fields):
+        return
     old = Product.objects.filter(pk=instance.pk).values('price', 'cost_price').first()
     if old is None:
         return

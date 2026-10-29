@@ -16,7 +16,7 @@
     const QUEUE_STORE = 'offline_sales_queue';
     const LEGACY_DB_NAME = 'impulso-pos';  // SPEC-SYNC-05 (v1), se migra y elimina
     const SALE_TIMEOUT_MS = 10000;
-    const SYNC_BATCH_SIZE = 50;
+    const SYNC_BATCH_SIZE = 10;
     const SYNC_INTERVAL_MS = 30000;
 
     const form = document.getElementById('pos-form');
