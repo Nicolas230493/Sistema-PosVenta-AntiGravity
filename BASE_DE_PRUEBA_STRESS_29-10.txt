@@ -1,0 +1,102 @@
+======================================================================
+BASE DE PRUEBA (POSTGRESQL) DE LA PRUEBA DE ESTRÉS - 29/10/2026
+======================================================================
+
+Es el dataset de SPEC-STRESS-24: 6 meses de operación simulada. Sirve para
+hacer pruebas sin tocar db.sqlite3 ni la base de Render.
+Está APAGADA. Se guarda en dos lugares.
+
+
+======================================================================
+1. QUÉ HAY ADENTRO
+======================================================================
+Contenedor Docker:  impulso-stress-pg  (PostgreSQL 16, imagen postgres:16-alpine)
+Datos:              volumen Docker con nombre "impulso-stress-pg-data" (~181 MB)
+Conexión:           127.0.0.1, puerto 55432, usuario "stress", contraseña "stress"
+
+Bases:
+  impulso_master  dataset original: 9.994 ventas, 180 turnos, 500 productos,
+                  10 usuarios. Es la que se usa como punto de partida.
+  impulso_inproc  copia usada en la medición de consultas SQL (inprocess)
+  impulso_run     copia usada en el benchmark con servidor (server)
+
+Usuarios del sistema (contraseña de todos: Stress-2026!):
+  stress_admin1-2, stress_manager1-2, stress_cashier1-6
+
+IMPORTANTE: las bases están en la migración sales 0016, es decir ANTES
+de SPEC-25. Para probar con el código actual hay que migrarlas (paso 4).
+Conviene migrar una copia y dejar impulso_master como está.
+
+
+======================================================================
+2. ENCENDER Y APAGAR
+======================================================================
+Encender:   docker start impulso-stress-pg
+Apagar:     docker stop impulso-stress-pg
+Ver estado: docker ps -a --filter name=impulso-stress-pg
+
+Apagarla o reiniciar la PC NO borra los datos (quedan en el volumen).
+Se pierden SOLO con:
+  docker rm -v impulso-stress-pg            (-v borra los volúmenes)
+  docker volume rm impulso-stress-pg-data
+  docker volume prune -a                    (borra todos los volúmenes sin uso)
+
+Si se borró el contenedor pero el volumen sigue, se recrea con:
+  docker run -d --name impulso-stress-pg -e POSTGRES_USER=stress \
+    -e POSTGRES_PASSWORD=stress -e POSTGRES_DB=impulso_master \
+    -p 127.0.0.1:55432:5432 -v impulso-stress-pg-data:/var/lib/postgresql/data \
+    postgres:16-alpine
+
+
+======================================================================
+3. RESPALDO EN ARCHIVOS (por si se pierde el volumen)
+======================================================================
+Carpeta: ~/impulso-stress-backup/   (fuera del repositorio, no va a GitHub)
+  impulso_master_2026-10-28.dump   (2,2 MB, formato pg_dump -Fc)
+  impulso_inproc_2026-10-28.dump
+  impulso_run_2026-10-28.dump
+Se verificó que los tres se leen completos (42 tablas cada uno).
+
+Restaurar una base, por ejemplo como "impulso_prueba" (con el contenedor encendido):
+  docker exec impulso-stress-pg createdb -U stress impulso_prueba
+  docker exec -i impulso-stress-pg pg_restore -U stress -d impulso_prueba \
+    < ~/impulso-stress-backup/impulso_master_2026-10-28.dump
+
+Nota: también quedó el volumen anónimo original (3187f186...) con los mismos datos.
+Ya no hace falta; se puede borrar con
+  docker volume rm 3187f1867096d8ece6b14c002924906ba02fae1f2bc83a159163b914134709ba
+
+
+======================================================================
+4. USAR EL SISTEMA CONTRA ESTA BASE
+======================================================================
+Siempre con stress/settings_stress.py (nunca apunta a db.sqlite3 ni a Render).
+
+a) Copia de trabajo (para no tocar impulso_master):
+  docker start impulso-stress-pg
+  docker exec impulso-stress-pg createdb -U stress -T impulso_master impulso_prueba
+
+b) Migrar la copia al código actual (SPEC-25):
+  STRESS_DATABASE_URL=postgres://stress:stress@127.0.0.1:55432/impulso_prueba \
+  DJANGO_SETTINGS_MODULE=stress.settings_stress .venv/bin/python manage.py migrate
+
+c) Levantar el sistema sobre la copia:
+  STRESS_DATABASE_URL=postgres://stress:stress@127.0.0.1:55432/impulso_prueba \
+  DJANGO_SETTINGS_MODULE=stress.settings_stress .venv/bin/python manage.py runserver 8000
+  -> http://127.0.0.1:8000  (por ejemplo, con stress_admin1 / Stress-2026!)
+
+d) Descartar la copia cuando termines:
+  docker exec impulso-stress-pg dropdb -U stress impulso_prueba
+  docker stop impulso-stress-pg
+
+
+======================================================================
+5. PENDIENTE CON ESTA BASE
+======================================================================
+- Volver a correr el benchmark de SPEC-24 con el código de SPEC-25 y comparar
+  (pasos completos en INFORME_SPEC_24_ESTRES.md, sección 10). Si se usa el
+  perfil PostgreSQL, partir de una copia migrada como en el paso 4.
+- Verificar sobre estos datos que los 16 turnos que no cuadraban ahora
+  cuadran al recalcularlos (BUG 4).
+- La migración de SPEC-25 pone en 0 los puntos de Consumidor Final (en
+  impulso_master tiene 206.039; se probó migrando una copia el 29/10: OK).
