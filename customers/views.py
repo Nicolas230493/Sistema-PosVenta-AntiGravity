@@ -2,7 +2,9 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib import messages
-from django.db.models import Q
+from datetime import date, timedelta
+from django.db.models import Q, Count, Sum, F
+from django.db.models.functions import TruncDate
 from django.db import transaction
 from decimal import Decimal, InvalidOperation
 from django.http import HttpResponse
@@ -152,6 +154,76 @@ def customer_detail(request, pk):
         'customer': customer,
         'ledger': ledger
     })
+
+def _parse_day(value):
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
+
+@login_required
+def customer_daily(request, pk):
+    """
+    Consumo por día de un cliente: pedidos, unidades e importe de cada día (hora local),
+    y el detalle de productos del día elegido. No cuenta ventas anuladas.
+    """
+    from sales.models import Sale, SaleDetail
+
+    customer = get_object_or_404(Customer, pk=pk)
+    hoy = timezone.localdate()
+    hasta = _parse_day(request.GET.get('hasta')) or hoy
+    desde = _parse_day(request.GET.get('desde')) or (hasta - timedelta(days=29))
+    if desde > hasta:
+        desde, hasta = hasta, desde
+
+    ventas = (Sale.objects.filter(customer=customer, fecha_hora__date__gte=desde, fecha_hora__date__lte=hasta)
+              .exclude(status=Sale.STATUS_CANCELLED))
+    por_dia = {
+        r['dia']: {'dia': r['dia'], 'pedidos': r['pedidos'], 'importe': r['importe'], 'unidades': Decimal('0')}
+        for r in ventas.annotate(dia=TruncDate('fecha_hora')).values('dia')
+                       .annotate(pedidos=Count('id'), importe=Sum('total_amount'))
+    }
+    detalles = SaleDetail.objects.filter(sale__in=ventas)
+    for r in detalles.annotate(dia=TruncDate('sale__fecha_hora')).values('dia').annotate(unidades=Sum('quantity')):
+        if r['dia'] in por_dia:
+            por_dia[r['dia']]['unidades'] = r['unidades']
+    dias = sorted(por_dia.values(), key=lambda d: d['dia'], reverse=True)
+
+    totales = {
+        'pedidos': sum(d['pedidos'] for d in dias),
+        'unidades': sum((d['unidades'] for d in dias), Decimal('0')),
+        'importe': sum((d['importe'] for d in dias), Decimal('0')),
+    }
+    totales['promedio'] = (totales['importe'] / len(dias)).quantize(Decimal('0.01')) if dias else Decimal('0')
+    maximo = max((d['importe'] for d in dias), default=Decimal('0'))
+    for d in dias:
+        d['barra'] = int(d['importe'] * 100 / maximo) if maximo else 0
+
+    dia = _parse_day(request.GET.get('dia'))
+    productos = []
+    if dia:
+        productos = list(
+            SaleDetail.objects.filter(sale__customer=customer, sale__fecha_hora__date=dia)
+            .exclude(sale__status=Sale.STATUS_CANCELLED)
+            .values('product_id', nombre=F('product__name'), unidad=F('product__unit'))
+            .annotate(cantidad=Sum('quantity'), importe=Sum('subtotal'))
+            .order_by('-importe')
+        )
+        for p in productos:
+            p['nombre'] = p['nombre'] or 'Producto eliminado'
+
+    return render(request, 'customers/customer_daily.html', {
+        'customer': customer,
+        'desde': desde,
+        'hasta': hasta,
+        'dias': dias,
+        'totales': totales,
+        'dia': dia,
+        'productos': productos,
+        'total_dia': sum((p['importe'] for p in productos), Decimal('0')),
+    })
+
 
 @login_required
 def whatsapp_reminder(request, pk):

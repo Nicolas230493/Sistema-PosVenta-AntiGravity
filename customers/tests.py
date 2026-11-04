@@ -87,3 +87,70 @@ class CustomerStatementTests(TestCase):
 
         self.customer.refresh_from_db()
         self.assertEqual(self.customer.price_list, self.mayorista)
+
+
+class CustomerDailyConsumptionTests(TestCase):
+    """Consumo por día de un cliente (pedido 03-11: cuánto lleva PedidosYa por día)."""
+
+    def setUp(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from products.models import Product
+        from sales.models import Sale, SaleDetail
+
+        self.client.force_login(User.objects.create_user(username='encargada', password='pass12345'))
+        self.cliente = Customer.objects.create(full_name='PedidosYa', dni_cuit='30715000001')
+        otro = Customer.objects.create(full_name='Otro', dni_cuit='20111111')
+        coca = Product.objects.create(name='Coca-Cola 2,25 L', price=Decimal('3000.00'))
+        pan = Product.objects.create(name='Pan francés', price=Decimal('2000.00'), unit='kg')
+        ar = ZoneInfo('America/Argentina/Buenos_Aires')
+
+        def venta(cliente, cuando, items, status=Sale.STATUS_COMPLETED):
+            sale = Sale.objects.create(customer=cliente, total_amount=Decimal('0'), status=status)
+            Sale.objects.filter(pk=sale.pk).update(fecha_hora=cuando.replace(tzinfo=ar))
+            total = Decimal('0')
+            for prod, qty in items:
+                d = SaleDetail.objects.create(sale=sale, product=prod, quantity=Decimal(qty), price=prod.price)
+                total += d.subtotal
+            Sale.objects.filter(pk=sale.pk).update(total_amount=total)
+
+        # 01-11: dos retiros (uno a las 23:30 hora local: en UTC ya es 02-11, debe contar en el 01-11)
+        venta(self.cliente, datetime(2026, 11, 1, 10, 0), [(coca, '2'), (pan, '1.500')])
+        venta(self.cliente, datetime(2026, 11, 1, 23, 30), [(coca, '1')])
+        # 02-11: un retiro + uno anulado que no cuenta
+        venta(self.cliente, datetime(2026, 11, 2, 12, 0), [(coca, '4')])
+        venta(self.cliente, datetime(2026, 11, 2, 13, 0), [(coca, '10')], status=Sale.STATUS_CANCELLED)
+        # Otro cliente, mismo día: no cuenta
+        venta(otro, datetime(2026, 11, 2, 12, 0), [(coca, '7')])
+        self.url = reverse('customers:customer_daily', args=[self.cliente.pk])
+        self.rango = {'desde': '2026-10-01', 'hasta': '2026-11-30'}
+
+    def test_totales_por_dia_en_hora_local_sin_anuladas(self):
+        response = self.client.get(self.url, self.rango)
+        self.assertEqual(response.status_code, 200)
+        dias = {d['dia'].isoformat(): d for d in response.context['dias']}
+        self.assertEqual(set(dias), {'2026-11-01', '2026-11-02'})
+        self.assertEqual(dias['2026-11-01']['pedidos'], 2)
+        self.assertEqual(dias['2026-11-01']['importe'], Decimal('12000.00'))
+        self.assertEqual(dias['2026-11-01']['unidades'], Decimal('4.500'))
+        self.assertEqual(dias['2026-11-02']['pedidos'], 1)
+        self.assertEqual(dias['2026-11-02']['importe'], Decimal('12000.00'))
+        self.assertEqual(response.context['totales']['importe'], Decimal('24000.00'))
+        self.assertEqual(response.context['totales']['pedidos'], 3)
+
+    def test_detalle_de_productos_de_un_dia(self):
+        response = self.client.get(self.url, {**self.rango, 'dia': '2026-11-01'})
+        self.assertEqual(response.status_code, 200)
+        productos = {p['nombre']: p for p in response.context['productos']}
+        self.assertEqual(productos['Coca-Cola 2,25 L']['cantidad'], Decimal('3.000'))
+        self.assertEqual(productos['Coca-Cola 2,25 L']['importe'], Decimal('9000.00'))
+        self.assertEqual(productos['Pan francés']['cantidad'], Decimal('1.500'))
+        self.assertContains(response, 'Pan francés')
+
+    def test_fechas_invalidas_no_rompen(self):
+        response = self.client.get(self.url, {'desde': 'basura', 'hasta': '2026-13-45', 'dia': 'x'})
+        self.assertEqual(response.status_code, 200)
+
+    def test_ficha_del_cliente_enlaza_al_consumo_por_dia(self):
+        response = self.client.get(reverse('customers:customer_detail', args=[self.cliente.pk]))
+        self.assertContains(response, self.url)

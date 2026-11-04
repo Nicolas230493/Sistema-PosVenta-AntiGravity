@@ -13,4 +13,5 @@ urlpatterns = [
     path('<int:pk>/statement/pdf/', views.export_statement_pdf, name='export_statement_pdf'),
     path('<int:pk>/statement/whatsapp/', views.whatsapp_statement, name='whatsapp_statement'),
     path('<int:pk>/detail/', views.customer_detail, name='customer_detail'),
+    path('<int:pk>/por-dia/', views.customer_daily, name='customer_daily'),
 ]
