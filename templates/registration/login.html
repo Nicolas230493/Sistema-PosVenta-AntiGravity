@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Acceso | {{ config.nombre_empresa|default:"Impulso Smart" }}</title>
+    <title>Acceso | Impulso Smart</title>
     <meta name="theme-color" content="#0f172a">
     <link rel="icon" type="image/svg+xml" href="{% static 'img/pos-icon.svg' %}">
     <script>
@@ -37,7 +37,11 @@
             <div class="login-mark">
                 {% if config.logo %}<img src="{{ config.logo.url }}" alt="">{% else %}<i class="bi bi-shop"></i>{% endif %}
             </div>
-            <h1 class="h3 fw-bold mb-1">{{ config.nombre_empresa|default:"Impulso Smart" }}</h1>
+            {# Marca primero, el negocio debajo (pedido 04-11); si se llama igual no se repite #}
+            <h1 class="h3 fw-bold mb-1">Impulso Smart</h1>
+            {% if config.nombre_empresa and config.nombre_empresa != "Impulso Smart" %}
+            <p class="fw-semibold mb-1">{{ config.nombre_empresa }}</p>
+            {% endif %}
             <p class="text-muted mb-0">Gestión de Ventas e Inventario</p>
         </div>
 

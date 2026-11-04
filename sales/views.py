@@ -256,10 +256,12 @@ def service_worker(request):
 def web_manifest(request):
     """SPEC-PWA-11 §11.1: manifiesto de la PWA en /manifest.json (instalable, abre directo en el POS)."""
     config = ConfiguracionSistema.get_config()
-    name = config.nombre_empresa or 'Impulso Smart POS'
+    # Marca primero y después el negocio (pedido 04-11)
+    negocio = (config.nombre_empresa or '').strip()
+    name = f'Impulso Smart - {negocio}' if negocio and negocio != 'Impulso Smart' else 'Impulso Smart POS'
     manifest = {
         'name': name,
-        'short_name': name[:12],
+        'short_name': 'Impulso Smart',
         'description': 'Punto de venta con operación sin conexión',
         'start_url': reverse('sales:pos'),
         'scope': '/',

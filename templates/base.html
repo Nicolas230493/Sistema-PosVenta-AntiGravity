@@ -51,11 +51,16 @@
     <aside class="app-sidebar" id="sidebarMenu" aria-label="Menú principal">
         <div class="app-brand">
             <div class="app-brand-mark">
-                {% if config.logo %}<img src="{{ config.logo.url }}" alt="">{% else %}{{ config.nombre_empresa|slice:":1" }}{% endif %}
+                {% if config.logo %}<img src="{{ config.logo.url }}" alt="">{% else %}I{% endif %}
             </div>
             <div class="min-w-0">
-                <div class="app-brand-name text-truncate">{{ config.nombre_empresa }}</div>
+                {# Marca primero, el negocio debajo (pedido 04-11); si se llama igual no se repite #}
+                <div class="app-brand-name text-truncate">Impulso Smart</div>
+                {% if config.nombre_empresa and config.nombre_empresa != "Impulso Smart" %}
+                <div class="app-brand-sub text-truncate" title="{{ config.nombre_empresa }}">{{ config.nombre_empresa }}</div>
+                {% else %}
                 <div class="app-brand-sub">Punto de venta</div>
+                {% endif %}
             </div>
         </div>
         <nav class="app-nav">
