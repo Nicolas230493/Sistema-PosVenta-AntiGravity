@@ -1,0 +1,751 @@
+======================================================================
+              IMPULSO SMART POS — MANUAL DE INSTRUCCIONES
+                 Sistema de Punto de Venta y Gestión Comercial
+======================================================================
+Versión del manual: 02/11/2026 (corresponde al código en main, commit 555ba60)
+
+Cómo leer este manual
+  ★  = PUNTO FUERTE del sistema (lo que lo distingue de un POS común)
+  →  = paso a seguir
+  !  = importante / precaución
+
+ÍNDICE
+   1. Qué es Impulso Smart POS
+   2. Lo mejor del sistema (resumen de puntos fuertes)
+   3. Roles y permisos: quién puede hacer qué
+   4. Primer uso: puesta en marcha
+   5. Pantalla general: menú, semáforo y buscador
+   6. El día a día: abrir caja, vender, cerrar caja
+   7. Punto de Venta (POS) en detalle
+   8. Funcionamiento SIN CONEXIÓN (offline)
+   9. Pedidos con seña, anulaciones y devoluciones
+  10. Cierre de caja con arqueo ciego
+  11. Caja Grande / Tesorería (doble caja)
+  12. Productos, inventario y stock
+  13. Código de barras, balanza y cámara
+  14. Compras, proveedores y órdenes de compra
+  15. Clientes, cuenta corriente, puntos y listas de precios
+  16. Promociones y liquidación por vencimiento
+  17. Informes: Dashboard, BI, Ganancia Neta, Fiscales
+  18. Configuración y herramientas del administrador
+  19. Usuarios
+  20. Seguridad y blindaje contable
+  21. Instalación técnica y despliegue
+  22. Preguntas frecuentes y solución de problemas
+  23. Glosario
+
+
+======================================================================
+1. QUÉ ES IMPULSO SMART POS
+======================================================================
+Impulso Smart POS es un sistema web de punto de venta y gestión para
+comercios de mostrador: pollerías, carnicerías, almacenes, despensas,
+fiambrerías y similares. Funciona en el navegador (PC, tablet o celular),
+se instala como aplicación (PWA) y SIGUE VENDIENDO AUNQUE SE CORTE
+INTERNET.
+
+Abarca todo el circuito del negocio en un solo lugar:
+
+  Compra → Stock → Venta → Cobro → Caja → Tesorería → Ganancia real
+
+Módulos:
+  - Punto de Venta (POS) con escáner, balanza y pagos mixtos
+  - Caja Chica (turnos) con arqueo ciego
+  - Caja Grande / Tesorería (caja fuerte y banco)
+  - Inventario con kardex, mermas, vencimientos y costo promedio
+  - Compras, proveedores, órdenes de compra y cuentas corrientes
+  - Clientes, fiado (cuenta corriente), puntos y listas de precios
+  - Promociones automáticas
+  - Informes de negocio (BI), Ganancia Neta y reportes fiscales (IVA)
+  - Usuarios con tres roles y permisos estrictos
+
+
+======================================================================
+2. LO MEJOR DEL SISTEMA (RESUMEN DE PUNTOS FUERTES)
+======================================================================
+★ VENDE SIN INTERNET. Si se corta la conexión, el POS sigue cobrando.
+  Las ventas quedan guardadas en el equipo y se suben solas cuando vuelve
+  la red. Cada venta tiene un identificador único: aunque se reenvíe dos
+  veces, se graba UNA sola vez. Nunca se duplica ni se pierde una venta.
+
+★ ARQUEO CIEGO DE VERDAD. El cajero cuenta el efectivo sin saber cuánto
+  "debería" haber. El monto esperado ni siquiera viaja a su pantalla. Esto
+  elimina el "acomodar" la caja y muestra faltantes y sobrantes reales.
+
+★ DOBLE CAJA PROFESIONAL. Separa la Caja Chica (el cajón del mostrador,
+  por turnos) de la Caja Grande (caja fuerte + banco). Retiros parciales,
+  rendición automática al cierre, fondo de cambio para el próximo turno y
+  libro mayor completo con saldos. Ningún peso queda sin rastro.
+
+★ GANANCIA NETA REAL, NO ESTIMADA.
+      Ventas Netas − Costo de lo vendido − Gastos − Sueldos − Mermas
+  El costo de cada venta se congela en el momento de vender, así un
+  aumento de proveedor posterior no altera la rentabilidad pasada.
+
+★ COSTO PROMEDIO PONDERADO (CPP) AUTOMÁTICO. Cada compra recalcula el
+  costo del producto según lo que ya había en stock y lo que entra.
+  Nadie tiene que hacer cuentas a mano.
+
+★ VENTA POR PESO Y BALANZA. Cantidades con 3 decimales (1,250 kg),
+  lectura de etiquetas de balanza EAN-13 (por peso o por importe) incluso
+  sin conexión.
+
+★ NUNCA FRENA UNA VENTA POR STOCK. Si se vende más de lo que figura (ej.
+  desposte de pollo), la venta se cobra igual y el sistema registra un
+  "Ajuste Forzoso" visible para el encargado. El mostrador no se detiene
+  y el control no se pierde.
+
+★ PRECIOS BLINDADOS. Solo el dueño (Administrador) o el superusuario
+  pueden cambiar precio de venta o costo. Hay una barrera final en la
+  base de datos: ningún otro camino lo permite. Todo cambio queda en el
+  historial con quién, cuándo y por qué.
+
+★ CONTABILIDAD QUE CUADRA. Probado con 6 meses simulados (10.000 ventas,
+  180 turnos, 300 órdenes de compra): cada saldo coincide con su libro;
+  sin stock negativo, sin ventas duplicadas, turnos cerrados inmutables.
+
+★ PAGOS MIXTOS. Una venta se puede cobrar con varios medios a la vez
+  (parte efectivo, parte transferencia, parte fiado) con N° de comprobante.
+
+★ MOSTRADOR RÁPIDO. Un solo buscador (código, SKU, balanza o nombre),
+  foco permanente para el lector, atajos F2 / F9 / Esc, botones de 48 px
+  aptos para pantalla táctil, sin ventanas emergentes que traben el escaneo.
+
+★ TODO SE EXPORTA. PDF, Excel, CSV, ticket térmico 58/80 mm y envío por
+  WhatsApp (tickets, cierres de caja, estados de cuenta, recordatorios).
+
+★ COMPRA INTELIGENTE. Sugiere qué pedir a cada proveedor según lo vendido
+  en los últimos 14 días y arma las órdenes de compra.
+
+★ VENCIMIENTOS BAJO CONTROL. Alerta de productos por vencer y botón de
+  liquidación (-10/20/30/50 %) que crea una promoción temporal sin tocar
+  el precio de lista.
+
+★ DISEÑO MODERNO (Propuesta C). Modo oscuro/claro, color de la marca
+  configurable, números alineados, adaptable a PC, tablet y celular.
+
+★ RESPALDADO POR 261 PRUEBAS AUTOMÁTICAS, incluida una prueba de "día
+  completo en una pollería" de punta a punta.
+
+
+======================================================================
+3. ROLES Y PERMISOS: QUIÉN PUEDE HACER QUÉ
+======================================================================
+El sistema tiene tres roles (grupos) más el superusuario técnico.
+
+  CAJERO (grupo Cajeros)
+    - Abrir caja, vender en el POS, cobrar, cerrar caja (a ciegas).
+    - Ver historial de ventas y pedidos con seña.
+    - NO accede a: Panel de Caja, BI, herramientas, ranking de
+      proveedores, borrar productos/categorías, devoluciones.
+
+  ENCARGADO (grupo Encargados)
+    - Todo lo del cajero + inventario, compras, proveedores, clientes,
+      devoluciones, anulaciones, ajustes de stock, liquidación por
+      vencimiento, reportes de cierre YA cerrados.
+    - Cierra caja a ciegas.
+    - NO accede a: BI (rentabilidad), Ganancia Neta, Herramientas,
+      Caja Grande, Usuarios. No cambia precios ni costos.
+
+  ADMINISTRADOR / DUEÑO (grupo Administradores)
+    - Todo. Ve el esperado de caja y la diferencia antes de cerrar.
+    - Único rol (con el superusuario) que cambia precios y costos.
+    - Caja Grande, Ganancia Neta, BI, Herramientas, Usuarios.
+
+  SUPERUSUARIO
+    - Acceso técnico total, incluido el Admin de Django.
+
+★ Los menús que un rol no puede usar NO aparecen en pantalla (ni ocultos
+  en el código de la página). Si alguien escribe la dirección a mano, el
+  sistema lo bloquea y lo redirige con un aviso.
+
+
+======================================================================
+4. PRIMER USO: PUESTA EN MARCHA
+======================================================================
+→ 1. Ingresar con el usuario administrador (ver sección 21 para crearlo).
+→ 2. Configuración (menú de usuario, arriba a la derecha):
+       - Nombre de la empresa (sale en tickets, PDF y la app instalada)
+       - Logo y color de la marca
+       - Modo oscuro por defecto
+       - Días de alerta de vencimiento (por defecto 7)
+       - Balanza: formato de etiqueta (peso o importe) y dígitos de PLU
+→ 3. Medios de pago: ya vienen cargados Efectivo, Transferencia,
+       Mercado Pago, Débito/Crédito y Cuenta Corriente.
+→ 4. Usuarios: crear cajeros y encargados (sección 19).
+→ 5. Productos: cargarlos a mano o IMPORTAR desde Excel/CSV (sección 12).
+→ 6. Proveedores y clientes.
+→ 7. Caja Grande: registrar un "Aporte de Capital" con el dinero actual
+       de la caja fuerte y del banco (punto de partida de la tesorería).
+→ 8. En cada equipo de mostrador: abrir /pos/ e instalar la aplicación
+       (el navegador ofrece "Instalar"). Así funciona sin conexión.
+
+
+======================================================================
+5. PANTALLA GENERAL: MENÚ, SEMÁFORO Y BUSCADOR
+======================================================================
+Barra lateral (menú): Inicio, Punto de Venta, Caja, Historial de Ventas,
+Pedidos con Seña, Cerrar Caja, Clientes, Productos, Categorías,
+Proveedores, Compras, Recepción por escáner, Usuarios, Informes/BI,
+Reportes Fiscales, Caja Grande, Ganancia Neta, Herramientas.
+(Cada rol ve solo lo suyo.) En PC se puede colapsar; en celular se abre
+como panel.
+
+Barra superior:
+  ★ SEMÁFORO DE CONEXIÓN, presente en todas las pantallas:
+      Verde  "Conectado"
+      Ámbar  "Sin conexión" (el POS sigue operando en local)
+      Píldora "X ventas por sincronizar" + botón "Sincronizar ahora"
+      Rojo   si el servidor rechazó una venta, con el motivo
+  ★ INDICADOR DE TURNO: "Caja #N" abierta; en ámbar si quedó abierta de
+      un día anterior; "Caja cerrada" si no hay turno.
+  - Menú de usuario: nombre, rol, Configuración, claro/oscuro, cerrar
+    sesión.
+  ★ BUSCADOR GLOBAL (Ctrl+K): productos, clientes (nombre o DNI/CUIT) y
+    ventas por número, desde cualquier pantalla.
+
+Los mensajes de éxito desaparecen solos; los errores y advertencias
+quedan hasta que se cierran.
+
+
+======================================================================
+6. EL DÍA A DÍA (RESUMEN)
+======================================================================
+  APERTURA
+  → Caja → "Abrir caja" → monto inicial. El sistema SUGIERE el fondo de
+    cambio que dejó el turno anterior.
+
+  DURANTE EL TURNO
+  → Vender en el POS (sección 7).
+  → Si el cajón junta mucho efectivo: "Retiro a Caja Fuerte" (pasa a
+    Caja Grande, sección 11).
+  → Gastos menores pagados del cajón: Caja → "Registrar gasto".
+  → Cobros de fiado a clientes: Clientes → cliente → "Registrar pago".
+
+  CIERRE
+  → Cerrar Caja → contar efectivo → comprobantes digitales → dejar fondo
+    de cambio → confirmar (sección 10).
+  → Se genera el reporte de cierre (pantalla, PDF y WhatsApp).
+
+
+======================================================================
+7. PUNTO DE VENTA (POS) EN DETALLE
+======================================================================
+Pantalla en dos paneles:
+  Izquierda: buscador + chips de categoría + grilla de productos.
+  Derecha:   carrito, cliente, lista de precios, modo Venta/Seña,
+             descuento/recargo, cobro y total.
+
+AGREGAR PRODUCTOS
+  ★ Un único buscador con foco permanente:
+    - Escribir filtra al instante (ignora tildes).
+    - Enter agrega por código de barras, SKU, etiqueta de balanza o, si
+      queda un solo resultado, por nombre.
+    - Con el lector USB se escanea sin tocar nada: si el foco quedó en un
+      botón, la primera tecla vuelve sola al buscador.
+    - Código desconocido: aviso rojo en pantalla (no traba el escaneo).
+  - Tocar una tarjeta de la grilla también la agrega.
+  - Cámara del celular/tablet como lector (ver sección 13).
+
+CARRITO
+  - Botones + / − y cantidad editable. Acepta coma: 1,250 kg.
+  - Si la cantidad supera el stock cargado, la línea se marca en ámbar
+    "auto-ajuste": la venta sigue (ver Ajustes Forzosos, sección 12).
+  - Precios en formato argentino: $1.499,90.
+
+CLIENTE Y LISTA DE PRECIOS
+  - Por defecto "Consumidor Final".
+  ★ Al elegir un cliente con lista de precios asignada (mayorista,
+    gremio, etc.), el POS cambia solo a esa lista.
+  - Canje de puntos (solo clientes identificados; 1 punto = $1).
+
+COBRO
+  ★ Botones de pago rápido por medio (un toque = cobrado).
+  ★ "Pago mixto": varias filas de medio + monto + N° de comprobante. El
+    sistema avisa si falta o sobra dinero; debe cerrar exacto.
+  - Cuenta Corriente (fiado): respeta el límite de crédito del cliente.
+  - Descuento manual o recargo.
+  - Las promociones vigentes se aplican solas (sección 16).
+
+TICKET
+  ★ Ticket térmico ESC/POS de 58 u 80 mm (el ancho se recuerda en cada
+    equipo), se imprime automáticamente. También ticket PDF y envío por
+    WhatsApp al cliente.
+
+ATAJOS DE TECLADO
+    F2  → ir al buscador
+    F9  → cobrar
+    Esc → limpiar búsqueda
+
+En celular aparece un botón flotante de "carrito".
+! Para vender debe haber una caja abierta; si no, el POS lo indica y
+  ofrece abrirla.
+
+
+======================================================================
+8. FUNCIONAMIENTO SIN CONEXIÓN (OFFLINE)  ★★★
+======================================================================
+Es una de las grandes fortalezas del sistema.
+
+QUÉ PASA SI SE CORTA INTERNET
+  - El POS sigue abierto y operativo (la página y el catálogo quedan
+    guardados en el equipo).
+  - Cada venta se guarda en una cola local del navegador (IndexedDB).
+  - El semáforo pasa a ámbar y muestra cuántas ventas esperan.
+  - Las etiquetas de balanza se siguen leyendo (misma lógica que el
+    servidor).
+
+CUANDO VUELVE LA CONEXIÓN
+  - Sincroniza solo: al reconectar y cada 30 segundos, en lotes de 10
+    (tamaño pensado para servidores gratuitos lentos).
+  - Botón "Sincronizar ahora" para forzarlo.
+  ★ El servidor recalcula todo (precios, promos, stock): el equipo no
+    puede "inventar" un total.
+  ★ Cada venta lleva un identificador único: si se reenvía, NO se duplica.
+  ★ Si una venta del lote falla, las demás se graban igual; la fallida
+    queda en cola para reintentar y se muestra el motivo en rojo.
+  ★ Si la sesión del navegador venció, el sistema renueva el permiso de
+    seguridad y reintenta solo, sin perder la venta.
+  - Una venta hecha offline de un producto que luego se desactivó, se
+    sincroniza igual.
+
+RECOMENDACIONES
+  - Instalar la app (PWA) en cada equipo de mostrador.
+  - Abrir el POS al menos una vez con conexión al iniciar el día, para
+    que el catálogo y los precios estén al día.
+  - No borrar los datos del navegador si hay ventas pendientes.
+
+
+======================================================================
+9. PEDIDOS CON SEÑA, ANULACIONES Y DEVOLUCIONES
+======================================================================
+PEDIDO CON SEÑA
+  → En el POS, cambiar el modo a "Pedido con seña", cobrar la seña (puede
+    ser $0). El stock se descuenta al crear el pedido.
+  → Pedidos con Seña (menú) → "Cobrar saldo y entregar": se cobra el
+    saldo exacto en el turno abierto y el pedido pasa a completado.
+  - Los puntos del cliente se acreditan recién al completar.
+
+ANULAR UNA VENTA (Encargado/Administrador)
+  → Historial de Ventas → Anular → motivo.
+  - Repone el stock, revierte lo fiado y los puntos (ganados y canjeados).
+  ★ Si se anula un pedido cuya seña se cobró en otro turno, se elige si
+    la seña SE DEVUELVE (sale como egreso de la caja abierta hoy) o la
+    RETIENE el comercio. Los turnos ya cerrados NUNCA cambian.
+
+DEVOLUCIÓN PARCIAL (Encargado/Administrador)
+  → Historial de Ventas → Devolver → cantidades por artículo.
+  - Repone stock y reintegra. No se puede devolver más de lo vendido ni
+    devolver dos veces lo mismo.
+
+HISTORIAL DE VENTAS
+  - Paginado de a 50, con filtro por fechas. Muestra estado, medios
+    ("Mixto (...)"), y botones de ticket, PDF y WhatsApp.
+  - Reporte consolidado exportable.
+
+
+======================================================================
+10. CIERRE DE CAJA CON ARQUEO CIEGO  ★★★
+======================================================================
+→ Cerrar Caja (menú o desde el POS). Tres pasos:
+
+  PASO 1 — EFECTIVO
+    "Efectivo Físico en Cajón": total contado. Contador por billetes
+    opcional (cantidad de cada denominación → suma sola).
+  PASO 2 — COMPROBANTES
+    "Total Comprobantes Digitales / Transferencias / Tarjetas".
+  PASO 3 — REVISAR Y CERRAR
+    "Cambio / Fondo que queda en el cajón" (por defecto el monto
+    inicial) y "Observaciones de cierre". Resumen: cuánto queda en el
+    cajón y cuánto va al sobre de Caja Grande.
+  (Enter avanza de paso; no cierra la caja por error.)
+
+★ ARQUEO CIEGO: Cajeros y Encargados NO ven el monto esperado, ni las
+  ventas en efectivo del turno, ni la utilidad del día mientras la caja
+  está abierta. Tampoco pueden sacar el "Reporte X" de la caja abierta.
+  El Administrador sí ve el esperado y la diferencia proyectada.
+
+RESULTADO DEL CIERRE
+  - Se guarda: declarado, esperado (calculado por el sistema en el
+    momento) y DIFERENCIA (faltante o sobrante), destacada.
+  ★ Rendición automática a Caja Grande: efectivo (declarado − fondo) y
+    los cobros digitales del turno. Un turno rinde una sola vez.
+  - El fondo de cambio queda sugerido para el próximo turno.
+  - Panel de AJUSTES FORZOSOS del turno: qué se vendió sin stock, cuántos
+    kilos/unidades, valorizado y qué cajero.
+  - Reporte de cierre en pantalla, PDF y WhatsApp. Queda registro en el
+    log de actividad.
+
+PANEL DE CAJA (Encargado/Administrador)
+  KPIs del turno, historial de turnos exportable a CSV, retiros, gastos.
+
+
+======================================================================
+11. CAJA GRANDE / TESORERÍA (SOLO ADMINISTRADOR)  ★★
+======================================================================
+Es la caja fuerte + cuenta bancaria del negocio, separada del cajón.
+Tiene dos canales: EFECTIVO y DIGITAL, cada uno con su saldo.
+
+ENTRADAS AUTOMÁTICAS
+  - Retiro a Caja Fuerte durante el turno (botón en Caja / Arqueo).
+  - Rendición al cerrar cada turno.
+
+MOVIMIENTOS MANUALES (4 accesos rápidos)
+  Ingresos: Aporte de capital, Otros ingresos.
+  Egresos:  Sueldos, Compras de insumos, Gastos fijos, Gastos de
+            administración, Retiro del dueño, Fondeo a Caja Chica.
+  - Fondeo a Caja Chica: manda efectivo al cajón del turno abierto (suma
+    a su esperado).
+
+PAGO A PROVEEDORES
+  - Desde Caja Chica (requiere turno abierto) o desde Caja Grande
+    efectivo/digital (solo Administrador). La deuda baja una sola vez.
+
+★ LIBRO MAYOR: cada movimiento con fecha, canal, categoría, monto, saldo
+  resultante, usuario y enlace al turno o proveedor. Filtrable por fecha,
+  canal y categoría; exportable a CSV.
+★ Ningún egreso puede dejar un canal en negativo: obliga a registrar
+  primero el ingreso real. Los saldos no se pueden editar a mano.
+
+
+======================================================================
+12. PRODUCTOS, INVENTARIO Y STOCK
+======================================================================
+FICHA DE PRODUCTO
+  Nombre, SKU, código de barras, PLU de balanza, unidad (unidad/kg/...),
+  categoría, proveedor, precio de venta, costo, stock, stock mínimo,
+  vencimiento, peso, IVA (21 % por defecto), descripción.
+  ! Precio y costo de un producto existente: solo el Administrador.
+
+LISTADO
+  Paginado de a 50, filtro por categoría, barras de stock por color:
+    Rojo = agotado · Ámbar = bajo mínimo · Verde = OK
+  "Ver desactivados (N)" con botón Reactivar.
+
+★ DESACTIVAR EN LUGAR DE BORRAR: un producto con historial (ventas,
+  compras, movimientos) no se borra: se desactiva. Desaparece del POS,
+  buscador, escáner y compras, pero sus reportes pasados quedan intactos.
+  Sin historial, se borra normalmente.
+
+IMPORTAR / EXPORTAR
+  ★ Importar desde Excel o CSV. Reconoce encabezados en español o inglés
+    (nombre/producto/articulo, precio/precio_venta, costo, stock,
+    stock_minimo, codigo/sku, codigo_de_barras/ean, proveedor,
+    categoria/rubro, unidad, descripcion). Acepta "$ 4.500,50", punto y
+    coma, acentos y ñ. Una fila con un valor roto se OMITE con aviso, no
+    se importa como 0 ni rompe la carga.
+  - Si importa alguien que no es Administrador, se actualiza todo menos
+    los precios, y se avisa cuántos quedaron sin cambiar.
+  - Exportar inventario: Excel, CSV, PDF y Excel avanzado.
+  - Etiquetas de productos con código de barras en PDF.
+
+KARDEX (por producto)
+  Todos los movimientos (entradas, salidas, compras, ventas, ajustes,
+  anulaciones) + HISTORIAL DE PRECIOS (venta y costo, usuario y motivo).
+
+AJUSTE DE STOCK
+  Motivos: merma, desposte, vencimiento, conteo físico, rotura, otro.
+
+BAJAS / MERMAS
+  Motivos: vencimiento, rotura, consumo interno, otros. Se valúan al
+  costo del momento y restan en la Ganancia Neta.
+
+★ AJUSTES FORZOSOS (AUTO_ADJUST_IN)
+  Si se vende más de lo que hay (ej.: el pollo rindió más alitas de lo
+  cargado), la venta NO se bloquea: se registra un ajuste automático por
+  la diferencia exacta y el stock queda en 0. El Dashboard muestra la
+  tarjeta "Ajustes Forzosos de Desposte (hoy)" y el historial de
+  inventario permite filtrarlos por tipo y fecha.
+
+★ STOCK SEGURO EN CONCURRENCIA: dos cajas vendiendo el mismo producto al
+  mismo tiempo nunca descuentan mal (bloqueo de fila en la base).
+
+
+======================================================================
+13. CÓDIGO DE BARRAS, BALANZA Y CÁMARA
+======================================================================
+LECTOR USB: funciona como teclado en el POS, la entrada de stock y la
+recepción por escáner. No requiere configuración.
+
+★ ETIQUETAS DE BALANZA (EAN-13 con prefijo 20 a 29)
+  - Configuración → "Balanza con etiquetas": formato PESO o IMPORTE y
+    cantidad de dígitos de PLU (4, 5 o 6).
+  - En cada producto cargar su "PLU de balanza".
+  - Al escanear la etiqueta, el POS carga el peso exacto; si el producto
+    ya está en el ticket, suma a esa línea. Funciona offline.
+
+★ CÁMARA COMO LECTOR (celular, tablet o webcam) en POS, entrada de stock
+  y recepción. ! Solo funciona con https o en localhost.
+
+★ RECEPCIÓN POR ESCÁNER: elegir proveedor, escanear la mercadería,
+  ajustar cantidades y costos, confirmar una sola vez. Se registra como
+  compra completa (stock + CPP + movimientos). El borrador se guarda en
+  el equipo. Un código desconocido abre un ALTA RÁPIDA con el código ya
+  cargado.
+
+
+======================================================================
+14. COMPRAS, PROVEEDORES Y ÓRDENES DE COMPRA
+======================================================================
+COMPRA DIRECTA
+  → Compras → Nueva compra: proveedor, factura, productos, cantidad
+    (hasta 3 decimales: 14,5 kg) y costo. Actualiza stock y costo.
+
+★ COSTO PROMEDIO PONDERADO (CPP)
+      Nuevo costo = (stock actual × costo actual + cantidad × costo compra)
+                    ÷ (stock actual + cantidad)
+  Se aplica en compras, recepciones, remitos y órdenes de compra, y queda
+  en el historial de precios como cambio del sistema.
+
+REMITO DE PROVEEDOR: carga rápida de mercadería desde el proveedor.
+
+ÓRDENES DE COMPRA
+  Estados: Pendiente → Recibida → Pagada (o Cancelada antes de recibir).
+  - Al recibir: entra el stock con CPP y se genera la deuda en la cuenta
+    corriente del proveedor (vencimiento por defecto a 30 días).
+  - No se puede recibir dos veces ni cancelar una OC recibida.
+  ★ Al pagar, se paga solo el SALDO PENDIENTE real: si ya hubo pagos a
+    cuenta, no se paga de más.
+
+★ ASISTENTE DE PEDIDOS (compra inteligente)
+  Venta promedio diaria de los últimos 14 días × días de cobertura
+  (por defecto 7) − stock actual = cantidad sugerida, agrupada por
+  proveedor. Un clic genera las órdenes de compra.
+
+CUENTA CORRIENTE DEL PROVEEDOR
+  Débitos (compras) y créditos (pagos) con saldo resultante y
+  vencimientos. Ningún pago puede superar la deuda.
+
+RANKING DE PROVEEDORES (Administrador): margen por proveedor.
+
+
+======================================================================
+15. CLIENTES, CUENTA CORRIENTE, PUNTOS Y LISTAS DE PRECIOS
+======================================================================
+FICHA: nombre, DNI/CUIT, teléfono, email, dirección, límite de crédito,
+lista de precios, saldo y puntos.
+
+CUENTA CORRIENTE (FIADO)
+  - En el POS, cobrar con "Cuenta Corriente" (total o parcial).
+  - Si el cliente tiene límite de crédito, no se puede pasar.
+  - Registrar pago: Clientes → cliente → Pago. No puede superar la deuda.
+  ★ Estado de cuenta (Debe / Haber / Saldo) en PDF o por WhatsApp
+    (últimos 15 movimientos + saldo).
+  ★ Recordatorio de deuda por WhatsApp con un clic.
+  - Teléfonos normalizados automáticamente al formato de WhatsApp
+    (ej.: "011 15 5555-1234" → 5491155551234).
+
+PUNTOS DE FIDELIDAD
+  - 1 punto cada $1.000 de compra; 1 punto = $1 de descuento al canjear.
+  - Se acreditan solo con la venta COMPLETADA; si se anula, se descuentan.
+  ★ Consumidor Final no suma ni canjea puntos (evita descuentos
+    "regalados" por cualquier cajero).
+
+LISTAS DE PRECIOS
+  Precios especiales por lista (mayorista, gremio, etc.). Asignar una
+  lista al cliente hace que el POS la use sola.
+
+
+======================================================================
+16. PROMOCIONES Y LIQUIDACIÓN POR VENCIMIENTO
+======================================================================
+Tipos de promoción (se cargan en el Admin, por producto o categoría, con
+fechas de inicio y fin):
+  - Descuento porcentual (%)
+  - Precio fijo por cantidad (2x1, 3 por $X)
+  - Descuento por día de la semana
+★ Se aplican solas en el servidor al vender (también a ventas offline).
+
+★ LIQUIDACIÓN POR VENCIMIENTO
+  El Dashboard lista los productos vencidos o por vencer (según los días
+  de alerta) con botones -10 / -20 / -30 / -50 %. Crea una promoción
+  "Liquidación por vencimiento" válida hasta la fecha de vencimiento.
+  El precio de lista NO se toca.
+
+
+======================================================================
+17. INFORMES
+======================================================================
+DASHBOARD (Inicio)
+  - Alertas: agotados, por reponer, vencimientos, bajas del mes.
+  - Ventas de hoy y gráfico por hora.
+  - Ajustes forzosos del día (Encargado/Administrador).
+  - Resumen del día por WhatsApp.
+
+INFORMES / BI (Administrador)
+  ★ KPIs, ventas y facturación por hora, Top 10 de productos (marca los
+    desactivados como "Histórico"), proveedores y CAPITAL INMOVILIZADO
+    (plata parada en stock). Tablas exportables a CSV.
+
+★ GANANCIA NETA REAL (Administrador), con rango de fechas:
+      Ventas Netas (sin anuladas, menos devoluciones)
+    − CMV (costo congelado de lo vendido)
+    − Gastos de Caja Chica
+    − Gastos y sueldos de Caja Grande
+    − Mermas
+    = GANANCIA NETA
+  No cuentan como gasto (son movimientos de dinero, no pérdidas): pagos
+  a proveedores, retiros a caja fuerte, rendiciones, fondeos, aportes y
+  retiros del dueño. Así no hay doble conteo.
+
+REPORTES FISCALES
+  IVA Ventas e IVA Compras por mes, exportables a Excel. Excluyen ventas
+  anuladas y señas pendientes.
+
+REPORTE DE CIERRE DE TURNO: ver sección 10.
+
+
+======================================================================
+18. CONFIGURACIÓN Y HERRAMIENTAS DEL ADMINISTRADOR
+======================================================================
+CONFIGURACIÓN: empresa, logo, color de la marca (el texto encima se ajusta
+solo para que sea legible), modo oscuro, días de alerta de vencimiento,
+balanza. Cada equipo puede elegir claro u oscuro por su cuenta.
+
+HERRAMIENTAS
+  - Actualización masiva de precios por categoría y porcentaje (acepta
+    "10,5"); queda en el historial de precios.
+  - Descarga de respaldo de la base de datos (cuando se usa SQLite).
+
+LOG DE ACTIVIDAD: cierres, canjes, anulaciones y acciones sensibles
+quedan registradas con usuario, fecha e IP (visible en el Admin).
+
+
+======================================================================
+19. USUARIOS (SOLO ADMINISTRADOR)
+======================================================================
+→ Usuarios → Nuevo: nombre de usuario, datos, contraseña y ROL (Cajero,
+  Encargado o Administrador). Se puede editar, cambiar contraseña o
+  eliminar.
+★ Protecciones:
+  - Un Administrador no puede quitarse su propio rol.
+  - Un Administrador que no es superusuario no puede crear superusuarios
+    ni dar permisos técnicos, ni modificar cuentas de superusuario.
+
+
+======================================================================
+20. SEGURIDAD Y BLINDAJE CONTABLE  ★
+======================================================================
+  - Permisos por rol aplicados en el servidor (no solo ocultando botones).
+  - Precios y costos protegidos con barrera final en el guardado.
+  - Arqueo ciego real: el esperado no viaja a la pantalla del cajero.
+  - Turnos cerrados inmutables.
+  - Una sola caja abierta a la vez (garantizado por la base de datos).
+  - Ventas idempotentes (identificador único: nunca duplicadas).
+  - Cada venta de un lote offline se graba por separado (un error no
+    arrastra a las demás).
+  - Ningún cobro a cliente ni pago a proveedor puede superar la deuda.
+  - Caja Grande nunca en negativo; saldos no editables a mano.
+  - Redondeo a centavos consistente (ROUND_HALF_UP) en todo el sistema.
+  - Protección contra inyección de HTML/JS en nombres y buscadores.
+  - Protección contra redirecciones a sitios externos.
+  - Contraseñas con el hash estándar de Django (PBKDF2); sesiones de
+    2 semanas para no reingresar en cada turno.
+  - Credenciales en archivo .env, fuera del repositorio.
+
+
+======================================================================
+21. INSTALACIÓN TÉCNICA Y DESPLIEGUE
+======================================================================
+REQUISITOS: Python 3 + Django, reportlab, pandas, openpyxl,
+python-barcode, pillow, whitenoise, gunicorn, dj-database-url, psycopg2
+(ver requirements.txt).
+
+INSTALACIÓN LOCAL
+  python -m venv .venv
+  .venv/bin/pip install -r requirements.txt
+  cp .env.example .env            (completar las variables)
+  .venv/bin/python manage.py migrate
+  .venv/bin/python manage.py setup_groups        (crea los 3 roles)
+  .venv/bin/python manage.py seed_initial_data   (medios de pago, etc.)
+  .venv/bin/python manage.py ensure_superuser    (usa DJANGO_SUPERUSER_*)
+  .venv/bin/python manage.py runserver
+
+VARIABLES DE ENTORNO (.env)
+  SECRET_KEY, DEBUG, ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS,
+  RENDER_EXTERNAL_HOSTNAME, DATABASE_URL (PostgreSQL; sin ella usa
+  SQLite), DJANGO_SUPERUSER_USERNAME / EMAIL / PASSWORD,
+  ENABLE_TRIAL_EXPIRATION (False por defecto), EMAIL_HOST_USER y
+  demás datos SMTP (opcional).
+
+PRODUCCIÓN
+  - build.sh instala, junta los estáticos y aplica migraciones.
+  - gunicorn + whitenoise. PostgreSQL vía DATABASE_URL.
+  - La cámara y la instalación como app requieren https.
+
+★ HOSTING PROBADO (prueba de estrés de la spec 24, 6 meses simulados):
+  - PythonAnywhere / Oracle Micro (SQLite, 1 worker): el mejor; grabó el
+    100 % de las ventas con 5 cajeros a la vez. Viable para 1-2 cajas.
+  - Render Free + PostgreSQL (Neon/Supabase): viable para 1 caja.
+  - Koyeb / Fly con SQLite: NO recomendado (disco efímero).
+  En ningún escenario hubo corrupción de datos, duplicados ni stock
+  negativo. Las mejoras de rendimiento de la spec 25 (historial paginado,
+  lotes de 10, promociones precargadas, índices por fecha) se hicieron a
+  partir de esa prueba.
+
+VERIFICACIÓN
+  .venv/bin/python manage.py check
+  .venv/bin/python manage.py test        (261 pruebas)
+
+
+======================================================================
+22. PREGUNTAS FRECUENTES Y SOLUCIÓN DE PROBLEMAS
+======================================================================
+P: El POS dice que no hay caja abierta.
+R: Abrir caja desde Caja o desde el aviso del propio POS.
+
+P: Se cortó internet, ¿pierdo las ventas?
+R: No. Se guardan en el equipo y se suben solas. Mirar el semáforo:
+   mientras haya "ventas por sincronizar", no borrar datos del navegador.
+
+P: Aparece una alerta roja de sincronización.
+R: Indica el motivo (venta rechazada, sesión vencida, permiso). La venta
+   queda en cola; corregir la causa (p. ej. volver a iniciar sesión) y
+   pulsar "Sincronizar ahora".
+
+P: Un cajero no puede cambiar un precio.
+R: Es intencional: solo el Administrador cambia precios y costos.
+
+P: Vendí más de lo que había en stock.
+R: Correcto, el sistema no frena la venta. Queda un Ajuste Forzoso que el
+   encargado revisa en el Dashboard y en el cierre.
+
+P: Quiero borrar un producto y aparece "desactivar".
+R: Tiene historial; se desactiva para no romper reportes. Se puede
+   reactivar desde "Ver desactivados".
+
+P: La cámara no lee códigos.
+R: Necesita https (o localhost) y permiso de cámara en el navegador.
+
+P: La etiqueta de balanza carga un peso incorrecto.
+R: Revisar en Configuración el formato (peso/importe) y los dígitos de
+   PLU, y que el producto tenga cargado su PLU.
+
+P: No puedo pagar de Caja Grande.
+R: Ningún egreso puede dejar el canal en negativo: registrar antes el
+   ingreso o el "Aporte de Capital".
+
+P: ¿Dónde veo cuánto gané de verdad?
+R: Ganancia Neta (Administrador), eligiendo el rango de fechas.
+
+
+======================================================================
+23. GLOSARIO
+======================================================================
+Arqueo ciego ..... Conteo de caja sin ver el monto esperado.
+Ajuste Forzoso ... Ajuste automático de stock al vender más de lo cargado.
+Caja Chica ....... El cajón del mostrador, por turnos.
+Caja Grande ...... Caja fuerte + banco (tesorería del dueño).
+CMV .............. Costo de la Mercadería Vendida.
+CPP .............. Costo Promedio Ponderado.
+Fondo / Cambio ... Efectivo que queda en el cajón para el próximo turno.
+Kardex ........... Historial de movimientos de un producto.
+OC ............... Orden de Compra.
+PLU .............. Código del producto en la balanza.
+PWA .............. Aplicación web instalable que funciona sin conexión.
+Rendición ........ Paso del dinero del turno a Caja Grande al cerrar.
+Seña ............. Pago parcial anticipado de un pedido.
+
+======================================================================
+                         Fin del manual
+======================================================================
