@@ -65,7 +65,7 @@ from finance.services import compute_expected  # noqa: E402
 from products.models import (Category, InventoryMovement, PriceList, Product, ProductPrice,  # noqa: E402
                              PurchaseOrder, PurchaseOrderDetail)
 from sales.models import Promotion, Sale  # noqa: E402
-from sales.services import _apply_server_promotions, _price_for_product  # noqa: E402
+from sales.services import _apply_server_promotions, _price_for_product, load_active_promotions  # noqa: E402
 from suppliers.models import Supplier  # noqa: E402
 
 from stress import catalog  # noqa: E402
@@ -390,7 +390,7 @@ class Sim:
     def server_total(self, cart, customer, discount, surcharge, points):
         """Total con la misma lógica de precios del servidor (lista del cliente + promociones)."""
         today = dj_tz.localdate()
-        promos = Promotion.objects.filter(active=True, start_date__lte=today, end_date__gte=today)
+        promos = load_active_promotions(today)
         price_list = customer.price_list_id if customer else None
         total = Decimal('0')
         for item in cart:
