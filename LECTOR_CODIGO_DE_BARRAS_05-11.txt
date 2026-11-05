@@ -1,0 +1,147 @@
+LECTOR DE CÓDIGO DE BARRAS - IMPULSO SMART
+Fecha: 05-11-2026
+==========================================================================
+
+PARTE 1: CÓMO FUNCIONA EL LECTOR EN EL SISTEMA
+--------------------------------------------------------------------------
+
+LA IDEA BASE
+Un lector de códigos USB o Bluetooth se comporta como un teclado: escribe
+el número y al final manda Enter. El sistema no necesita drivers ni
+configuración especial. Solo escucha lo que se "tipea" en el campo de
+búsqueda.
+
+
+EN EL PUNTO DE VENTA (POS)
+
+1. El cursor siempre vuelve al buscador.
+   - Si el foco quedó en un botón y el lector empieza a escribir, el
+     sistema lo devuelve solo al buscador.
+   - La tecla F2 también lleva al buscador.
+   - En pantallas táctiles no se fuerza el foco, para que no se abra el
+     teclado virtual a cada rato.
+
+2. Al recibir el Enter, busca en este orden:
+   a) Código de barras exacto del producto.
+   b) SKU exacto.
+   c) Etiqueta de balanza (ver más abajo).
+   d) Si nada coincide, lo toma como búsqueda por nombre:
+      - con un solo resultado, lo agrega;
+      - con varios, pide que toques el correcto;
+      - con ninguno, muestra "Producto no encontrado" y el campo se pone
+        en rojo.
+
+3. Si encuentra el producto, lo agrega al carrito.
+   - Si ya estaba, suma 1 unidad (o 1 kg si se vende por peso).
+   - El campo parpadea en verde y queda vacío para el siguiente código.
+
+4. Funciona sin internet: la búsqueda se hace sobre los productos ya
+   cargados en la pantalla, no consulta al servidor.
+
+
+ETIQUETAS DE BALANZA
+
+Son códigos EAN-13 que empiezan con 2 (prefijos 20 a 29). Estructura:
+
+    2X  PLU  VALOR  DÍGITO VERIFICADOR
+
+- PLU: identifica al producto. Es el campo "PLU" de la ficha del
+  producto. Puede tener 4, 5 o 6 dígitos.
+- VALOR: es el peso en gramos o el importe en pesos, según lo que se
+  elija en la Configuración del sistema:
+    * "La etiqueta de la balanza trae": Peso en gramos / Importe en pesos
+    * Cantidad de dígitos del PLU: 4, 5 o 6
+- Si la etiqueta trae el importe, el sistema calcula los kilos dividiendo
+  el importe por el precio del producto.
+
+
+CÁMARA DEL CELULAR O TABLET
+
+El botón "Cámara" del POS abre la cámara trasera del dispositivo.
+- Lee los formatos EAN-13, EAN-8, Code 128, UPC-A y UPC-E.
+- Hace un pitido o vibra al leer.
+- Ignora el mismo código si se repite en menos de 1,5 segundos.
+- IMPORTANTE: solo funciona con conexión segura (https) o desde la misma
+  computadora donde corre el sistema (localhost). Si se entra por http
+  desde otro dispositivo de la red, el navegador bloquea la cámara.
+
+
+OTRAS PANTALLAS QUE USAN EL LECTOR
+
+- Recepción por escáner: para cargar compras de proveedores (ver Parte 2).
+- Ingreso rápido ("Registrar entrada" en el Kardex): para sumar stock
+  rápido (ver Parte 2).
+
+Aclaración: el ingreso rápido reconoce solo código de barras o SKU, no
+etiquetas de balanza. Las etiquetas de balanza funcionan en el POS y en
+la Recepción por escáner.
+
+
+==========================================================================
+
+PARTE 2: CÓMO CARGAR MERCADERÍA EN EL INVENTARIO CON EL LECTOR
+--------------------------------------------------------------------------
+
+Hay dos formas. Para recibir una compra de un proveedor conviene la
+primera.
+
+
+OPCIÓN 1: RECEPCIÓN POR ESCÁNER (RECOMENDADA)
+
+Dónde está: menú lateral -> "Recepción por escáner".
+
+Pasos:
+
+1. Elegir el proveedor (obligatorio).
+   El número de factura o remito es opcional.
+
+2. Escanear los productos.
+   El cursor ya está en el campo del código: se pasa el lector por cada
+   producto. Si no hay lector, el botón "Cámara" usa el celular o la
+   tablet.
+
+3. Cada lectura suma una fila a la lista.
+   - Si se escanea el mismo producto otra vez, se suma 1 a la cantidad
+     de esa fila (12 latas escaneadas = cantidad 12).
+   - También se puede escribir la cantidad directamente en la fila
+     (por ejemplo 24) y escanear una sola vez.
+   - El costo unitario aparece con el costo actual del producto. Si en
+     la factura vino otro costo, se cambia ahí mismo.
+   - Una etiqueta de balanza carga directamente los kilos que trae.
+
+4. Si el código no está cargado en el sistema:
+   Se abre la ventana "Producto nuevo". Se completa nombre, unidad,
+   categoría, precio de venta y costo. El producto queda creado con ese
+   código de barras y se agrega a la lista.
+
+5. Revisar el total a la derecha y tocar "Confirmar recepción".
+
+Al confirmar se registra igual que una compra cargada a mano:
+- se suma el stock;
+- se recalcula el costo promedio (CPP);
+- quedan los movimientos en el Kardex de inventario;
+- la compra aparece en "Compras y OC".
+
+Si se cierra la página o se corta la luz, la lista queda guardada en ese
+equipo hasta confirmarla o tocar "Vaciar lista".
+
+
+OPCIÓN 2: INGRESO RÁPIDO (SIN PROVEEDOR NI COSTO)
+
+Dónde está: Productos -> Kardex de inventario -> botón "Registrar entrada".
+
+Pasos:
+1. Escanear el código (o escribir el código de barras o el SKU).
+2. Poner la cantidad.
+3. Confirmar. El stock se suma de inmediato, un producto por vez.
+
+Queda un movimiento "Ingreso por Escáner" en el Kardex.
+
+Limitaciones:
+- No registra proveedor ni costo.
+- No recalcula el costo promedio.
+- No lee etiquetas de balanza.
+- Los productos de unidad entera no aceptan cantidades con decimales.
+
+Sirve para un ajuste rápido. Para mercadería comprada conviene la
+Opción 1, así el costo y las ganancias quedan bien calculados.
