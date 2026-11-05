@@ -5,7 +5,6 @@ from django.db.models import Q, F, Sum, Count, ProtectedError
 from django.db import transaction
 from django.utils import timezone
 from django.http import HttpResponse, FileResponse, JsonResponse
-from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib import messages
 from django.db.models.functions import ExtractHour
 from datetime import datetime, time, timedelta
@@ -32,13 +31,14 @@ from suppliers.services import SupplierError, receive_purchase_order, receive_st
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 from pos_system.settings import BASE_DIR
+from core.decorators import admin_required, es_encargado_o_admin, manager_required
 
-@staff_member_required
+@manager_required
 def category_list(request):
     categories = Category.objects.all().annotate(product_count=Count('products'))
     return render(request, 'products/category_list.html', {'categories': categories})
 
-@staff_member_required
+@manager_required
 def category_create(request):
     if request.method == 'POST':
         form = CategoryForm(request.POST)
@@ -50,7 +50,7 @@ def category_create(request):
         form = CategoryForm()
     return render(request, 'products/category_form.html', {'form': form, 'title': 'Nueva Categoría'})
 
-@staff_member_required
+@manager_required
 def category_update(request, pk):
     category = get_object_or_404(Category, pk=pk)
     if request.method == 'POST':
@@ -69,7 +69,7 @@ from finance.services import net_profit
 
 logger = logging.getLogger(__name__)
 
-@staff_member_required
+@manager_required
 def category_delete(request, pk):
     category = get_object_or_404(Category, pk=pk)
     if request.method == 'POST':
@@ -161,7 +161,7 @@ def product_has_history(product):
     )
 
 
-@staff_member_required
+@manager_required
 def product_delete(request, pk):
     """
     Sin historial, el producto se borra. Con historial se DESACTIVA: deja de ofrecerse en el POS,
@@ -196,7 +196,7 @@ def product_delete(request, pk):
     return render(request, 'products/product_confirm_delete.html', {'product': product, 'has_history': has_history})
 
 
-@staff_member_required
+@manager_required
 @require_POST
 def product_reactivate(request, pk):
     product = get_object_or_404(Product, pk=pk, active=False)
@@ -210,7 +210,7 @@ def product_reactivate(request, pk):
     messages.success(request, f"'{product.name}' está activo otra vez.")
     return redirect(f"{reverse('products:product_list')}?inactivos=1")
 
-@staff_member_required
+@admin_required
 def download_backup(request):
     if not request.user.is_superuser:
         messages.error(request, "Solo el administrador del sistema puede descargar backups.")
@@ -224,7 +224,7 @@ def download_backup(request):
     messages.error(request, "No se encontró el archivo de base de datos.")
     return redirect('products:admin_tools')
 
-@staff_member_required
+@admin_required
 def bulk_price_update(request):
     if not es_administrador(request.user):
         messages.error(request, "Solo administradores pueden actualizar precios masivamente.")
@@ -303,7 +303,7 @@ def stock_loss_create(request):
             messages.error(request, str(e))
     return redirect('products:product_list')
 
-@staff_member_required
+@admin_required
 def business_intelligence(request):
     if not es_administrador(request.user):
         messages.error(request, "No tenés permiso para acceder a Inteligencia de Ventas.")
@@ -397,7 +397,7 @@ def business_intelligence(request):
     }
     return render(request, 'products/bi_dashboard.html', context)
 
-@login_required
+@manager_required
 def export_advanced_excel(request):
     """Genera un Excel complejo con múltiples hojas: Ventas Mensuales y Stock Crítico"""
     today = timezone.localdate()
@@ -437,7 +437,7 @@ def _coverage_days(value):
     return min(max(days, 1), 90)
 
 
-@login_required
+@manager_required
 def order_assistant(request):
     """SPEC-INV-09 §9.1: sugerencia de compra por proveedor según la velocidad de venta de 14 días."""
     coverage_days = _coverage_days(request.POST.get('dias') or request.GET.get('dias'))
@@ -484,7 +484,7 @@ def order_assistant(request):
 from .utils import generate_product_labels
 from io import BytesIO
 
-@staff_member_required
+@manager_required
 def export_labels(request):
     product_ids = request.GET.getlist('products')
     if not product_ids:
@@ -498,7 +498,7 @@ def export_labels(request):
     
     return FileResponse(buffer, as_attachment=False, filename="Etiquetas_Productos.pdf")
 
-@staff_member_required
+@manager_required
 @require_POST
 def update_purchase_order_status(request, pk):
     order = get_object_or_404(PurchaseOrder, pk=pk)
@@ -545,12 +545,12 @@ def update_purchase_order_status(request, pk):
 
     return redirect('products:purchase_order_list')
 
-@staff_member_required
+@manager_required
 def purchase_order_list(request):
     orders = PurchaseOrder.objects.select_related('supplier').prefetch_related('details__product')
     return render(request, 'products/purchase_order_list.html', {'orders': orders})
 
-@staff_member_required
+@manager_required
 def supplier_ranking(request):
     # 1. Ranking por Volumen de Compra
     volume_ranking = Purchase.objects.values('supplier__name').annotate(
@@ -639,7 +639,7 @@ def _filter_inventory_queryset(request):
 
     return qs
 
-@login_required
+@manager_required
 def export_inventory_excel(request):
     """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario Excel (completo o filtrado por stock bajo)."""
     qs = _filter_inventory_queryset(request)
@@ -660,7 +660,7 @@ def export_inventory_excel(request):
         df.to_excel(writer, index=False)
     return response
 
-@login_required
+@manager_required
 def export_inventory_csv(request):
     """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario CSV (completo o filtrado por stock bajo)."""
     products = _filter_inventory_queryset(request)
@@ -697,7 +697,7 @@ def export_inventory_csv(request):
 
     return response
 
-@login_required
+@manager_required
 def export_inventory_pdf(request):
     """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario en PDF valorizado."""
     products = list(_filter_inventory_queryset(request))
@@ -746,7 +746,7 @@ def product_kardex(request, pk):
         'price_history': product.price_logs.select_related('user').order_by('-date', '-id')[:50],
     })
 
-@login_required
+@manager_required
 def stock_adjust(request):
     """SPEC-AUD-STOCK-06 §6.2.6: Ajustes manuales auditables con campo reason obligatorio."""
     if request.method == 'POST':
@@ -797,7 +797,7 @@ def stock_adjust(request):
 
 MAX_IMPORT_WARNINGS = 20
 
-@login_required
+@manager_required
 def import_inventory_excel(request):
     """Importa productos desde CSV o Excel sin abortar nunca la petición (SPEC-IMP-04)."""
     uploaded = request.FILES.get('excel_file') or request.FILES.get('file')
@@ -816,58 +816,75 @@ def import_inventory_excel(request):
         messages.success(request, f"Importación completada: {created} productos creados, {updated} actualizados, {len(warnings)} filas omitidas.")
     return redirect('products:product_list')
 
-@login_required
+@manager_required
 def purchase_list(request):
     purchases = Purchase.objects.select_related('supplier', 'user').all()
     return render(request, 'products/purchase_list.html', {'purchases': purchases})
 
-@login_required
+class PurchaseInputError(Exception):
+    """Datos de compra inválidos (mensaje apto para mostrar)."""
+
+
+def register_purchase(*, user, supplier_id, invoice_number, items_data):
+    """
+    Registra una compra: suma stock, recalcula el costo promedio y deja los movimientos.
+    La usan la carga manual (purchase_create) y la Recepción por escáner. Lanza PurchaseInputError.
+    """
+    try:
+        items = json.loads(items_data or '[]')
+        with transaction.atomic():
+            purchase = Purchase.objects.create(supplier_id=supplier_id, invoice_number=invoice_number, user=user)
+            if not items:
+                raise PurchaseInputError("La compra no tiene productos.")
+            total = Decimal('0.00')
+            for item in items:
+                product = Product.objects.select_for_update().get(id=item['product_id'])
+                qty, cost = Decimal(str(item['qty'])), Decimal(str(item['cost']))
+                if qty <= 0 or cost < 0:
+                    raise PurchaseInputError("Las cantidades deben ser mayores a cero y los costos no pueden ser negativos.")
+                if product.is_discrete and (qty % Decimal('1')) != Decimal('0'):
+                    raise PurchaseInputError(f"El producto '{product.name}' se maneja por unidades enteras y no admite decimales.")
+                qty = qty.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
+                cost = cost.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                subtotal = (qty * cost).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                total += subtotal
+                PurchaseDetail.objects.create(purchase=purchase, product=product, quantity=qty, cost_price=cost, subtotal=subtotal)
+                receive_stock(
+                    product=product,
+                    quantity=qty,
+                    unit_cost=cost,
+                    reference=f"Compra #{purchase.id}",
+                    reason=f"Compra Factura {purchase.invoice_number or purchase.id}",
+                    user=user,
+                )
+            purchase.total_amount = total
+            purchase.save()
+            return purchase
+    except SupplierError as e:
+        raise PurchaseInputError(str(e))
+    except (ValueError, ArithmeticError, KeyError, TypeError, Product.DoesNotExist):
+        raise PurchaseInputError("Datos de la compra inválidos (proveedor, producto, cantidad o costo).")
+
+
+@manager_required
 def purchase_create(request):
     suppliers = Supplier.objects.all()
     products = Product.objects.filter(active=True)
     if request.method == 'POST':
-        supplier_id = request.POST.get('supplier_id')
-        invoice_number = request.POST.get('invoice_number')
-        items_data = request.POST.get('items_data')
         try:
-            items = json.loads(items_data)
-            with transaction.atomic():
-                purchase = Purchase.objects.create(supplier_id=supplier_id, invoice_number=invoice_number, user=request.user)
-                total = Decimal('0.00')
-                for item in items:
-                    product = Product.objects.select_for_update().get(id=item['product_id'])
-                    qty, cost = Decimal(str(item['qty'])), Decimal(str(item['cost']))
-                    if qty <= 0 or cost < 0:
-                        raise ValueError("Las cantidades deben ser mayores a cero y los costos no pueden ser negativos.")
-                    if product.is_discrete and (qty % Decimal('1')) != Decimal('0'):
-                        raise ValueError(f"El producto '{product.name}' se maneja por unidades enteras y no admite decimales.")
-                    qty = qty.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
-                    cost = cost.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-                    subtotal = (qty * cost).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-                    total += subtotal
-                    PurchaseDetail.objects.create(purchase=purchase, product=product, quantity=qty, cost_price=cost, subtotal=subtotal)
-                    receive_stock(
-                        product=product,
-                        quantity=qty,
-                        unit_cost=cost,
-                        reference=f"Compra #{purchase.id}",
-                        reason=f"Compra Factura {purchase.invoice_number or purchase.id}",
-                        user=request.user,
-                    )
-                purchase.total_amount = total
-                purchase.save()
-                messages.success(request, "Compra registrada exitosamente.")
-                return redirect('products:purchase_list')
-        except (ValueError, SupplierError) as e:
+            register_purchase(user=request.user, supplier_id=request.POST.get('supplier_id'),
+                              invoice_number=request.POST.get('invoice_number'),
+                              items_data=request.POST.get('items_data'))
+            messages.success(request, "Compra registrada exitosamente.")
+            return redirect('products:purchase_list')
+        except PurchaseInputError as e:
             messages.error(request, f"Error: {e}")
-        except (ArithmeticError, KeyError, TypeError, Product.DoesNotExist):
-            messages.error(request, "Error: datos de la compra inválidos (producto, cantidad o costo).")
         except Exception:
             logger.exception("Error inesperado al registrar una compra")
             messages.error(request, "Error inesperado al registrar la compra. Quedó registrado para revisión.")
     return render(request, 'products/purchase_form.html', {'suppliers': suppliers, 'products': products})
 
-@login_required
+@manager_required
 def stock_entry_scanner(request):
     if request.method == 'POST':
         barcode = request.POST.get('barcode')
@@ -926,7 +943,8 @@ def _product_payload(product):
 def barcode_lookup(request):
     """Resuelve un código escaneado (código de barras, SKU o etiqueta de balanza)."""
     code = (request.GET.get('code') or '').strip()
-    result = resolve_code(code)
+    # Incluye desactivados: un producto recién dado de alta por un cajero (sin precio) se sigue recibiendo
+    result = resolve_code(code, include_inactive=True)
     if result is None:
         return JsonResponse({'found': False, 'code': code})
     quantity = result['quantity']
@@ -965,9 +983,14 @@ def product_quick_create(request):
         return JsonResponse({'error': f'El código {barcode} ya pertenece a "{existing.name}"{detail}.'}, status=400)
 
     category = Category.objects.filter(pk=data.get('category_id')).first() if data.get('category_id') else None
+    # SPEC-27: el Cajero da de alta sin precio; el producto queda desactivado (no se vende) hasta
+    # que el dueño le ponga precio y lo reactive desde Inventario
+    pending_price = not es_encargado_o_admin(request.user)
+    if pending_price:
+        price = Decimal('0')
     product = Product(name=name, barcode=barcode, unit=unit, category=category,
                       price=price.quantize(Decimal('0.01')), cost_price=cost_price.quantize(Decimal('0.01')),
-                      stock=Decimal('0'))
+                      stock=Decimal('0'), active=not pending_price)
     try:
         product.full_clean()
     except ValidationError as e:
@@ -975,18 +998,35 @@ def product_quick_create(request):
     product.save()
     ActivityLog.objects.create(
         user=request.user,
-        action=f"Alta rápida por escáner: {product.name} (código {barcode or 'sin código'})",
+        action=f"Alta rápida por escáner: {product.name} (código {barcode or 'sin código'})"
+               f"{' - pendiente de precio, desactivado' if pending_price else ''}",
         module="Productos",
     )
-    return JsonResponse({'product': _product_payload(product)}, status=201)
+    return JsonResponse({'product': _product_payload(product), 'pending_price': pending_price}, status=201)
 
 
 @login_required
 def stock_reception(request):
     """
     Recepción de mercadería por escáner: se arma la lista leyendo códigos y se confirma
-    una sola vez contra purchase_create (misma lógica de CPP y movimientos que la compra manual).
+    una sola vez (misma lógica de CPP y movimientos que la compra manual, register_purchase).
+    La usan todos los roles; la carga manual de compras es de Encargado o Administrador.
     """
+    if request.method == 'POST':
+        if not Supplier.objects.filter(pk=request.POST.get('supplier_id') or None).exists():
+            return JsonResponse({'error': 'Elegí el proveedor antes de confirmar.'}, status=400)
+        try:
+            purchase = register_purchase(user=request.user, supplier_id=request.POST.get('supplier_id'),
+                                         invoice_number=request.POST.get('invoice_number'),
+                                         items_data=request.POST.get('items_data'))
+        except PurchaseInputError as e:
+            return JsonResponse({'error': str(e)}, status=400)
+        except Exception:
+            logger.exception("Error inesperado al confirmar una recepción")
+            return JsonResponse({'error': 'Error inesperado al registrar la recepción. Quedó registrado para revisión.'}, status=500)
+        messages.success(request, f"Recepción registrada: compra #{purchase.id} por ${purchase.total_amount}.")
+        target = 'products:purchase_list' if es_encargado_o_admin(request.user) else 'products:stock_reception'
+        return JsonResponse({'ok': True, 'redirect': reverse(target)})
     return render(request, 'products/stock_reception.html', {
         'suppliers': Supplier.objects.order_by('name'),
         'categories': Category.objects.order_by('name'),

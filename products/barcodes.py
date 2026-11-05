@@ -49,7 +49,12 @@ def parse_scale_barcode(code, plu_digits=5, mode=ConfiguracionSistema.BALANZA_PE
 
 
 def scale_quantity(product, label):
-    """Cantidad que representa la etiqueta: kg (o unidades) para `product`."""
+    """
+    Cantidad que representa la etiqueta para `product`: kg, litros o metros; en un producto por unidad
+    el valor son unidades (balanzas que cuentan piezas). None si el valor es 0.
+    """
+    if label.value <= 0:
+        return None
     if label.mode == ConfiguracionSistema.BALANZA_IMPORTE:
         if not product.price:
             return None
@@ -59,16 +64,18 @@ def scale_quantity(product, label):
     return Decimal(label.value)
 
 
-def resolve_code(code, config=None):
+def resolve_code(code, config=None, include_inactive=False):
     """
     Busca el producto de un código escaneado.
     Orden: código de barras exacto → SKU → etiqueta de balanza (por PLU).
     Devuelve {'product', 'quantity', 'source'} o None. `quantity` es None salvo en etiquetas de balanza.
+    Sin `include_inactive` solo busca productos activos.
     """
     code = (code or '').strip()
     if not code:
         return None
-    product = Product.objects.filter(Q(barcode=code) | Q(sku=code), active=True).first()
+    products = Product.objects.all() if include_inactive else Product.objects.filter(active=True)
+    product = products.filter(Q(barcode=code) | Q(sku=code)).first()
     if product:
         source = 'barcode' if product.barcode == code else 'sku'
         return {'product': product, 'quantity': None, 'source': source}
@@ -77,7 +84,10 @@ def resolve_code(code, config=None):
     label = parse_scale_barcode(code, config.balanza_digitos_plu, config.balanza_formato)
     if label is None:
         return None
-    product = Product.objects.filter(plu=label.plu, active=True).first()
+    product = products.filter(plu=label.plu).first()
     if product is None:
         return None
-    return {'product': product, 'quantity': scale_quantity(product, label), 'source': 'balanza'}
+    quantity = scale_quantity(product, label)
+    if quantity is None:
+        return None
+    return {'product': product, 'quantity': quantity, 'source': 'balanza'}

@@ -11,6 +11,7 @@
         <p>Stock, precios, vencimientos y etiquetas de cada producto.</p>
     </div>
     <div class="d-flex flex-wrap gap-2">
+        {% if es_encargado %}
         <div class="dropdown">
             <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown">
                 <i class="bi bi-download me-1"></i> Exportar
@@ -35,6 +36,7 @@
         <a href="{% url 'products:stock_adjust' %}" class="btn btn-outline-warning" title="Ajuste manual auditable">
             <i class="bi bi-sliders me-1"></i>Ajustar
         </a>
+        {% endif %}
         <a href="{% url 'products:product_create' %}" class="btn btn-primary">
             <i class="bi bi-plus-lg me-1"></i>Nuevo
         </a>

@@ -39,11 +39,11 @@ class ServerTotalTests(TestCase):
 
     def test_total_con_promociones_vigentes(self):
         cart = [{'id': self.leche.id, 'qty': '2'},    # 2 x 900 = 1800 (-10% por categoría)
-                {'id': self.alfajor.id, 'qty': '3'},  # 2x1 (pack 800 + 1 suelto 800) / 3 = 533,33 c/u -> 1599,99
+                {'id': self.alfajor.id, 'qty': '3'},  # 2x1: pack 800 + 1 suelto 800 = 1600 exacto (SPEC-27)
                 {'id': self.arroz.id, 'qty': '1'}]    # promo vencida: 1500
         total = gd.Sim.server_total(self.sim, cart, None, Decimal('0'), Decimal('0'), 0)
-        # Igual que sales/services.py: redondea el precio unitario promocional antes de multiplicar
-        self.assertEqual(total, Decimal('4899.99'))
+        # Igual que sales/services.price_line: el subtotal del pack es exacto
+        self.assertEqual(total, Decimal('4900.00'))
 
     def test_descuento_recargo_y_puntos(self):
         cart = [{'id': self.arroz.id, 'qty': '2'}]

@@ -140,6 +140,9 @@ if DATABASE_URL.startswith(('postgres://', 'postgresql://')):
 # Password validation
 # https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
 
+# SPEC-27: el usuario se acepta sin distinguir mayúsculas
+AUTHENTICATION_BACKENDS = ['core.backends.CaseInsensitiveModelBackend']
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',

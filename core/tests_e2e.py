@@ -39,7 +39,8 @@ class DiaCompletoEnPolleriaE2ETests(TestCase):
 
     # ---------- helpers ----------
     def _comprar(self, kilos, costo, factura):
-        return self.client.post(reverse('products:purchase_create'), {
+        # SPEC-27: el cajero ya no carga compras a mano; recibe por la Recepción por escáner
+        return self.client.post(reverse('products:stock_reception'), {
             'supplier_id': self.proveedor.id,
             'invoice_number': factura,
             'items_data': json.dumps([{'product_id': self.pollo.id, 'qty': kilos, 'cost': costo}]),

@@ -1,6 +1,5 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
-from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib import messages
 from django.db import transaction
 from .models import Supplier
@@ -40,7 +39,7 @@ def supplier_update(request, pk):
         form = SupplierForm(instance=supplier)
     return render(request, 'suppliers/supplier_form.html', {'form': form, 'title': 'Editar Proveedor'})
 
-@staff_member_required
+@manager_required
 def supplier_delete(request, pk):
     supplier = get_object_or_404(Supplier, pk=pk)
     if request.method == 'POST':

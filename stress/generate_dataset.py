@@ -65,7 +65,7 @@ from finance.services import compute_expected  # noqa: E402
 from products.models import (Category, InventoryMovement, PriceList, Product, ProductPrice,  # noqa: E402
                              PurchaseOrder, PurchaseOrderDetail)
 from sales.models import Promotion, Sale  # noqa: E402
-from sales.services import _apply_server_promotions, _price_for_product, load_active_promotions  # noqa: E402
+from sales.services import _price_for_product, load_active_promotions, price_line  # noqa: E402
 from suppliers.models import Supplier  # noqa: E402
 
 from stress import catalog  # noqa: E402
@@ -396,9 +396,9 @@ class Sim:
         for item in cart:
             p = self.by_id[item['id']]
             qty = Decimal(item['qty']).quantize(Q3)
-            price = _apply_server_promotions(p, qty, _price_for_product(p, price_list), promos, today)
-            total += (price * qty).quantize(Q2)
-        return (total - discount - Decimal(points) + surcharge).quantize(Q2)
+            total += price_line(p, qty, _price_for_product(p, price_list), promos, today)[1]
+        return (total - Decimal(discount).quantize(Q2, rounding=ROUND_HALF_UP) - Decimal(points)
+                + Decimal(surcharge).quantize(Q2, rounding=ROUND_HALF_UP)).quantize(Q2)
 
     def sale_payload(self, forced, allow_reserve=True):
         rng = self.rng

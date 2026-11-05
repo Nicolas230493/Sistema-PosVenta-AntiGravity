@@ -36,7 +36,9 @@
     }
 
     /** Cantidad (kg o unidades) que representa la etiqueta. product: {price, fractional} */
+    /** Producto por unidad en modo peso: el valor son unidades (balanzas que cuentan piezas). null si el valor es 0. */
     function scaleQuantity(label, product) {
+        if (!(label.value > 0)) return null;
         if (label.mode === 'importe') {
             const price = Number(product.price);
             return price > 0 ? Math.round((label.value / price) * 1000) / 1000 : null;

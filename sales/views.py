@@ -12,7 +12,7 @@ from core.decorators import manager_required
 from .models import Sale, SaleReturn, SaleReturnDetail, Promotion
 from .services import (
     SaleError, create_sale, DEFAULT_CUSTOMER_DNI, cancel_sale, complete_reservation,
-    sale_current_account_amount, load_active_promotions,
+    sale_current_account_amount, load_active_promotions, process_return,
 )
 from django.conf import settings
 from django.middleware.csrf import get_token
@@ -115,17 +115,20 @@ def pos_view(request):
             'id': p.id,
             'name': p.name,
             'type': p.promo_type,
-            'discount': float(p.discount_percentage),
+            # Importes como texto: static/js/pos-pricing.js los calcula sin coma flotante
+            'discount': str(p.discount_percentage),
             'fixed_qty': p.fixed_qty,
-            'fixed_price': float(p.fixed_price),
+            'fixed_price': str(p.fixed_price),
             'day': p.day_of_week,
+            'start': p.start_date.isoformat(),
+            'end': p.end_date.isoformat(),
             'product_ids': sorted(p.target_product_ids),
             'category_ids': sorted(p.target_category_ids)
         })
 
     product_prices = {}
     for pp in ProductPrice.objects.filter(price_list__active=True):
-        product_prices.setdefault(pp.product_id, {})[pp.price_list_id] = float(pp.price)
+        product_prices.setdefault(pp.product_id, {})[pp.price_list_id] = str(pp.price)
 
     response = render(request, 'sales/pos.html', {
         'products': products,
@@ -393,102 +396,24 @@ def sale_return(request, pk):
         return redirect('sales:sale_list')
 
     if request.method == 'POST':
+        quantities = {d.id: request.POST.get(f'qty_{d.id}') for d in sale.details.all()}
         try:
-            with transaction.atomic():
-                total_return_amount = 0
-                sale_return = SaleReturn.objects.create(
-                    sale=sale,
-                    reason=request.POST.get('reason'),
-                    total_amount=0,
-                    user=request.user
-                )
-                
-                return_details_text = []
-                # Tope por producto: lo vendido menos lo ya devuelto en devoluciones anteriores
-                # (y en esta misma), para que el mismo artículo no se devuelva dos veces.
-                available = {}
-                for d in sale.details.all():
-                    available[d.product_id] = available.get(d.product_id, Decimal('0')) + d.quantity
-                for row in SaleReturnDetail.objects.filter(sale_return__sale=sale).exclude(sale_return=sale_return) \
-                        .values('product_id').annotate(total=models.Sum('quantity')):
-                    available[row['product_id']] = available.get(row['product_id'], Decimal('0')) - row['total']
-
-                for detail in sale.details.all():
-                    product_name = detail.product.name if detail.product else "Producto eliminado"
-                    try:
-                        qty_to_return = Decimal(request.POST.get(f'qty_{detail.id}') or '0')
-                    except InvalidOperation:
-                        raise ValueError(f"Cantidad inválida para {product_name}")
-                    if qty_to_return < 0:
-                        raise ValueError("La cantidad a devolver no puede ser negativa.")
-                    if qty_to_return > 0:
-                        if detail.product is None:
-                            raise ValueError("No se puede devolver un producto que ya fue eliminado del sistema.")
-                        if qty_to_return > available.get(detail.product_id, Decimal('0')):
-                            remaining = max(available.get(detail.product_id, Decimal('0')), Decimal('0'))
-                            raise ValueError(f"No se puede devolver más de lo vendido ({product_name}): quedan {remaining.normalize()} por devolver")
-                        available[detail.product_id] -= qty_to_return
-                        
-                        item_return_amount = detail.price * qty_to_return
-                        total_return_amount += item_return_amount
-                        
-                        SaleReturnDetail.objects.create(
-                            sale_return=sale_return,
-                            product=detail.product,
-                            quantity=qty_to_return,
-                            price_at_return=detail.price
-                        )
-                        # SPEC-AUD-STOCK-06 §6.2.7: Reversión atómica de stock y movimiento SALE_CANCEL_IN
-                        if detail.product:
-                            prod = Product.objects.select_for_update().get(pk=detail.product_id)
-                            prod.stock += qty_to_return
-                            prod.save()
-                            InventoryMovement.objects.create(
-                                product=prod,
-                                quantity=qty_to_return,
-                                movement_type='SALE_CANCEL_IN',
-                                reference=f"Devolución Venta #{sale.id}",
-                                reason=f"Devolución parcial/total #{sale_return.id}: {sale_return.reason or 'Sin motivo'}",
-                                user=request.user
-                            )
-                        return_details_text.append(f"{detail.product.name} ({qty_to_return})")
-                
-                if total_return_amount == 0:
-                    raise ValueError("Debe seleccionar al menos un producto para devolver")
-                
-                sale_return.total_amount = total_return_amount
-                sale_return.save()
-
-                # Reversión de Cuenta Corriente por la parte fiada de la venta
-                cc_amount = min(total_return_amount, sale_current_account_amount(sale))
-                if sale.customer and cc_amount > 0:
-                    customer = Customer.objects.select_for_update().get(pk=sale.customer_id)
-                    customer.balance -= cc_amount
-                    customer.save(update_fields=['balance'])
-                    CurrentAccount.objects.create(
-                        customer=customer,
-                        amount=cc_amount,
-                        entry_type='CREDIT',
-                        reference=f"Devolución #{sale_return.id}",
-                        balance_after=customer.balance,
-                    )
-                
-                ActivityLog.objects.create(
-                    user=request.user,
-                    action=f"Devolución procesada #{sale_return.id} de Venta #{sale.id}",
-                    module="Ventas",
-                    details=", ".join(return_details_text)
-                )
-                
-                messages.success(request, f"Devolución #{sale_return.id} procesada correctamente. Stock reincorporado.")
-                return redirect('sales:sale_list')
-                
-        except ValueError as e:
+            sale_return = process_return(sale=sale, user=request.user, quantities=quantities,
+                                         reason=(request.POST.get('reason') or '').strip())
+        except SaleError as e:
             messages.error(request, f"Error al procesar devolución: {e}")
         except Exception:
             logger.exception("Error inesperado en la devolución de la venta #%s", sale.pk)
             messages.error(request, "Error inesperado al procesar la devolución. Quedó registrado para revisión.")
-            
+        else:
+            parts = [f"{label} ${amount}" for label, amount in (
+                ('en efectivo', sale_return.refund_cash), ('por medio digital', sale_return.refund_digital),
+                ('por otro medio', sale_return.refund_other),
+                ('descontados de la cuenta corriente', sale_return.refund_current_account)) if amount > 0]
+            messages.success(request, f"Devolución #{sale_return.id} procesada: reintegro de ${sale_return.total_amount}"
+                                      f"{' (' + ', '.join(parts) + ')' if parts else ''}. Stock reincorporado.")
+            return redirect('sales:sale_list')
+
     return render(request, 'sales/sale_return.html', {'sale': sale})
 
 

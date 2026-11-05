@@ -44,6 +44,13 @@ class UserForm(forms.ModelForm):
                 self.fields.pop(name, None)
         self.order_fields(['username', 'first_name', 'last_name', 'email', 'role'])
 
+    def clean_username(self):
+        username = (self.cleaned_data.get('username') or '').strip()
+        clash = User.objects.filter(username__iexact=username).exclude(pk=self.instance.pk)
+        if clash.exists():
+            raise forms.ValidationError("Ya existe un usuario con ese nombre (sin importar mayúsculas).")
+        return username
+
     def clean_role(self):
         role = self.cleaned_data.get('role', '')
         actor = self.actor

@@ -85,6 +85,8 @@ def compute_expected(session):
     digital = _sum(payments.filter(payment_method__is_digital=True), 'amount')
     digital += _sum(unitemized.filter(payment_method__is_digital=True), 'total_amount')
     digital += _sum(customer_payments.filter(payment_method__is_digital=True), 'amount')
+    # SPEC-27: lo reintegrado por medio digital en devoluciones de este turno
+    digital -= _sum(SaleReturn.objects.filter(cash_session=session), 'refund_digital')
 
     total_cash_in = sales_cash + customer_payments_cash
     # SQLite suma los DecimalField como float (ej. 212085.700000000): se redondea a centavos

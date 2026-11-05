@@ -67,10 +67,12 @@ def check_pos_promotions_parity(report):
     text = read(base_dir() / path)
     if not text:
         return
+    # SPEC-27: el precio de cada renglón se calcula en static/js/pos-pricing.js (si el POS lo usa)
+    pricing = read(base_dir() / 'static/js/pos-pricing.js') if 'pos-pricing.js' in text else ''
     server_types = {value for value, _ in Promotion.TYPES}
-    handled = set(re.findall(r"promo\.type\s*===?\s*'([A-Z_]+)'", text))
+    handled = set(re.findall(r"promo\.type\s*===?\s*'([A-Z_]+)'", text + pricing))
     missing = sorted(server_types - handled)
-    uses_categories = 'category_ids' in text.split('const promotions', 1)[-1].split('function updateCart', 1)[-1]
+    uses_categories = 'category_ids' in pricing or 'category_ids' in text.split('const promotions', 1)[-1].split('function updateCart', 1)[-1]
     report.check(LAYER, 'Paridad de promociones POS (JS) ↔ servidor', len(server_types))
     if missing or not uses_categories:
         parts = []

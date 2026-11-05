@@ -62,12 +62,14 @@
                     data-name="{{ product.name }}"
                     data-price="{{ product.price|unlocalize }}"
                     data-unit="{{ product.unit }}"
+                    data-fractional="{% if product.is_fractional %}1{% endif %}"
+                    data-category-id="{{ product.category_id|default_if_none:'' }}"
                     data-sku="{{ product.sku }}"
                     data-barcode="{{ product.barcode|default:'' }}"
                     data-plu="{{ product.plu|default_if_none:'' }}"
                     data-stock="{{ product.stock|unlocalize }}">
                     <span class="pos-tile-name">{{ product.name }}</span>
-                    <span class="pos-tile-price num"><span class="js-price">${{ product.price|floatformat:"2g" }}</span>{% if product.unit == 'kg' %} <small>/kg</small>{% endif %}</span>
+                    <span class="pos-tile-price num"><span class="js-price">${{ product.price|floatformat:"2g" }}</span>{% if product.is_fractional %} <small>/{% if product.unit == 'kg' %}kg{% elif product.unit == 'm' %}m{% else %}l{% endif %}</small>{% endif %}</span>
                     <span class="pos-tile-meta">
                         <span class="mono">{{ product.sku|default:'' }}</span>
                         {% if product.stock <= 0 %}
@@ -243,6 +245,7 @@
 </div>
 {% endblock %}
 {% block extra_js %}
+<script src="{% static 'js/pos-pricing.js' %}"></script>
 <script>
     const productPrices = {{ product_prices_json|safe }};
     const promotions = {{ promotions_json|safe }};
@@ -264,6 +267,10 @@
     const fmtMoney = (value) => '$' + moneyFmt.format(Number(value) || 0);
     const parseDecimal = (value) => parseFloat(String(value ?? '').replace(',', '.'));
     const normalize = (value) => String(value || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    // Pesables y fraccionables (kg, litro, metro) llevan la cantidad en `weight`, con 3 decimales
+    const UNIT_SHORT = { kg: 'kg', litro: 'l', lt: 'l', m: 'm' };
+    const unitShort = (item) => item.fractional ? (UNIT_SHORT[item.unit] || item.unit) : 'u.';
+    const itemQuantity = (item) => item.fractional ? item.weight : item.qty;
 
     // ---------- Aviso rápido (agregado / auto-ajuste / error) ----------
     const feedbackEl = document.getElementById('pos-feedback');
@@ -308,8 +315,8 @@
             }
 
             let newPrice = parseFloat(el.dataset.basePrice);
-            if (listId !== 'default' && productPrices[productId] && productPrices[productId][listId]) {
-                newPrice = productPrices[productId][listId];
+            if (listId !== 'default' && productPrices[productId] && productPrices[productId][listId] != null) {
+                newPrice = parseFloat(productPrices[productId][listId]);
             }
 
             btn.dataset.price = newPrice;
@@ -321,8 +328,8 @@
                 const btn = document.querySelector(`.add-to-cart[data-id="${item.id}"]`);
                 const el = btn && btn.closest('.product-item');
                 if (el) item.price = parseFloat(el.dataset.basePrice || item.price);
-            } else if (productPrices[item.id] && productPrices[item.id][listId]) {
-                item.price = productPrices[item.id][listId];
+            } else if (productPrices[item.id] && productPrices[item.id][listId] != null) {
+                item.price = parseFloat(productPrices[item.id][listId]);
             }
         });
         updateCart();
@@ -482,18 +489,14 @@
         if (!label) return false;
         const btn = document.querySelector(`.add-to-cart[data-plu="${label.plu}"]`);
         if (!btn) return false;
-        const unit = btn.dataset.unit;
-        const isWeighed = unit === 'kg';
+        const isWeighed = btn.dataset.fractional === '1';
         const qty = ImpulsoBarcode.scaleQuantity(label, { price: btn.dataset.price, fractional: isWeighed });
         if (!qty || qty <= 0) return false;
         const existing = cart.find(item => item.id === btn.dataset.id);
         if (existing && isWeighed) existing.weight = Math.round(((existing.weight || 0) + qty) * 1000) / 1000;
         else if (existing) existing.qty += qty;
-        else cart.push({
-            id: btn.dataset.id, name: btn.dataset.name, price: parseFloat(btn.dataset.price),
-            qty: isWeighed ? 1 : qty, unit, weight: isWeighed ? qty : null,
-        });
-        afterAdd(btn, isWeighed ? `${qtyFmt.format(qty)} kg` : null);
+        else cart.push({ ...cartItem(btn), qty: isWeighed ? 1 : qty, weight: isWeighed ? qty : null });
+        afterAdd(btn, isWeighed ? `${qtyFmt.format(qty)} ${UNIT_SHORT[btn.dataset.unit] || ''}` : null);
         return true;
     }
 
@@ -505,18 +508,22 @@
         });
     });
 
-    function addProduct(btn) {
-        const id = btn.dataset.id;
-        const name = btn.dataset.name;
-        const price = parseFloat(btn.dataset.price);
-        const unit = btn.dataset.unit;
+    function cartItem(btn) {
+        const fractional = btn.dataset.fractional === '1';
+        return {
+            id: btn.dataset.id, name: btn.dataset.name, price: parseFloat(btn.dataset.price),
+            unit: btn.dataset.unit, fractional, category_id: btn.dataset.categoryId || null,
+            qty: 1, weight: fractional ? 1 : null,
+        };
+    }
 
-        const existing = cart.find(item => item.id === id);
+    function addProduct(btn) {
+        const existing = cart.find(item => item.id === btn.dataset.id);
         if (existing) {
-            if (unit === 'kg') existing.weight = Math.round(((existing.weight || 0) + 1) * 1000) / 1000;
+            if (existing.fractional) existing.weight = Math.round(((existing.weight || 0) + 1) * 1000) / 1000;
             else existing.qty++;
         }
-        else cart.push({ id, name, price, qty: 1, unit, weight: unit === 'kg' ? 1 : null });
+        else cart.push(cartItem(btn));
         afterAdd(btn);
     }
 
@@ -525,8 +532,7 @@
         const btn = document.querySelector(`.add-to-cart[data-id="${item.id}"]`);
         if (!btn) return false;
         const stock = parseFloat(btn.dataset.stock);
-        const quantity = item.unit === 'kg' ? item.weight : item.qty;
-        return Number.isFinite(stock) && quantity > stock;
+        return Number.isFinite(stock) && itemQuantity(item) > stock;
     }
 
     function afterAdd(btn, detail) {
@@ -551,9 +557,9 @@
     function setQuantity(index, value) {
         const item = cart[index];
         if (!item) return;
-        const quantity = item.unit === 'kg' ? Math.round(value * 1000) / 1000 : Math.round(value);
+        const quantity = item.fractional ? Math.round(value * 1000) / 1000 : Math.round(value);
         if (!Number.isFinite(quantity) || quantity <= 0) { cart.splice(index, 1); }
-        else if (item.unit === 'kg') item.weight = quantity;
+        else if (item.fractional) item.weight = quantity;
         else item.qty = quantity;
         updateCart();
     }
@@ -564,8 +570,8 @@
         const index = Number(btn.dataset.index);
         const item = cart[index];
         if (!item) return;
-        const step = item.unit === 'kg' ? 0.1 : 1;
-        const current = item.unit === 'kg' ? item.weight : item.qty;
+        const step = item.fractional ? 0.1 : 1;
+        const current = itemQuantity(item);
         if (btn.dataset.action === 'inc') setQuantity(index, current + step);
         else if (btn.dataset.action === 'dec') setQuantity(index, current - step);
         else if (btn.dataset.action === 'remove') { cart.splice(index, 1); updateCart(); }
@@ -579,30 +585,25 @@
         if (e.target.matches('.qty-input') && e.key === 'Enter') { e.preventDefault(); e.target.blur(); skuScanner.focus(); }
     });
 
+    // Promociones: misma cuenta que el servidor (static/js/pos-pricing.js ↔ sales/services.price_line).
+    // Tipos: PERCENT, DAY_DISCOUNT y FIXED_QTY, por producto o por categoría (promo.category_ids).
     function updateCart() {
-        let subtotal_items = 0;
-        let promoTotal = 0;
+        let itemsCents = 0n;
+        let promoCents = 0n;
         const rows = [];
+        const today = ImpulsoPricing.localToday();
 
         cart.forEach((item, index) => {
-            let itemPrice = item.price;
-            let promoApplied = "";
-
-            // Aplicar Promociones (simplificado)
-            promotions.forEach(promo => {
-                const isTarget = promo.product_ids.includes(parseInt(item.id));
-                if (isTarget) {
-                    if (promo.type === 'PERCENT') {
-                        itemPrice -= itemPrice * (promo.discount / 100);
-                        promoApplied = `<span class="promo-flag">-${promo.discount}%</span>`;
-                    }
-                }
-            });
-
-            const isKg = item.unit === 'kg';
-            const quantity = isKg ? item.weight : item.qty;
-            subtotal_items += itemPrice * quantity;
-            promoTotal += (item.price - itemPrice) * quantity;
+            const quantity = itemQuantity(item);
+            const line = ImpulsoPricing.priceLine(
+                { productId: item.id, categoryId: item.category_id, price: item.price, qty: quantity },
+                promotions, today);
+            const itemPrice = ImpulsoPricing.centsToNumber(line.unitCents);
+            const lineTotal = ImpulsoPricing.centsToNumber(line.subtotalCents);
+            const promoApplied = line.labels.map(label => `<span class="promo-flag">${escapeHtml(label)}</span>`).join('');
+            const isKg = item.fractional;
+            itemsCents += line.subtotalCents;
+            promoCents += line.savingsCents;
             const adjust = needsAutoAdjust(item)
                 ? '<span class="adjust-flag" title="Se vende sobre stock cero: el sistema registra un auto-ajuste (AUTO_ADJUST_IN)"><i class="bi bi-arrow-repeat"></i>auto-ajuste</span>'
                 : '';
@@ -612,14 +613,14 @@
                 <div class="pos-line${String(item.id) === String(lastAddedId) ? ' is-new' : ''}">
                     <div class="min-w-0">
                         <div class="pos-line-name">${escapeHtml(item.name)}${promoApplied}${adjust}</div>
-                        <div class="pos-line-sub num">${fmtMoney(itemPrice)}${isKg ? ' / kg' : ' c/u'}</div>
+                        <div class="pos-line-sub num">${fmtMoney(itemPrice)}${isKg ? ' / ' + unitShort(item) : ' c/u'}</div>
                     </div>
-                    <div class="pos-line-total num">${fmtMoney(itemPrice * quantity)}</div>
+                    <div class="pos-line-total num">${fmtMoney(lineTotal)}</div>
                     <div class="pos-line-ctrl">
                         <button type="button" class="qty-btn" data-action="dec" data-index="${index}" aria-label="Restar"><i class="bi bi-dash-lg"></i></button>
                         <input type="text" inputmode="decimal" class="form-control qty-input" data-index="${index}" value="${qtyValue}" aria-label="Cantidad de ${escapeHtml(item.name)}">
                         <button type="button" class="qty-btn" data-action="inc" data-index="${index}" aria-label="Sumar"><i class="bi bi-plus-lg"></i></button>
-                        <span class="qty-unit">${isKg ? 'kg' : 'u.'}</span>
+                        <span class="qty-unit">${unitShort(item)}</span>
                         <button type="button" class="qty-btn is-remove" data-action="remove" data-index="${index}" aria-label="Quitar ${escapeHtml(item.name)}"><i class="bi bi-trash3"></i></button>
                     </div>
                 </div>
@@ -636,12 +637,19 @@
         if (fresh) fresh.scrollIntoView({ block: 'nearest' });
         lastAddedId = null;
 
-        const discount = parseFloat(document.getElementById('discount-input').value || 0);
-        const pointsDiscount = parseFloat(pointsDiscountInput.value || 0);
-        const surcharge = parseFloat(document.getElementById('surcharge-input').value || 0);
-        const total = subtotal_items - discount - pointsDiscount + surcharge;
+        // Descuento, puntos y recargo a centavos, como el servidor
+        const centsOf = (value) => ImpulsoPricing.toCents(ImpulsoPricing.toFixed(value || 0));
+        const discountCents = centsOf(document.getElementById('discount-input').value);
+        const pointsCents = centsOf(pointsDiscountInput.value);
+        const surchargeCents = centsOf(document.getElementById('surcharge-input').value);
+        const totalCents = itemsCents - discountCents - pointsCents + surchargeCents;
+        const subtotal_items = ImpulsoPricing.centsToNumber(itemsCents);
+        const promoTotal = ImpulsoPricing.centsToNumber(promoCents);
+        const discount = ImpulsoPricing.centsToNumber(discountCents);
+        const pointsDiscount = ImpulsoPricing.centsToNumber(pointsCents);
+        const surcharge = ImpulsoPricing.centsToNumber(surchargeCents);
 
-        currentTotal = Math.max(0, Math.round(total * 100) / 100);
+        currentTotal = Math.max(0, ImpulsoPricing.centsToNumber(totalCents));
         document.getElementById('total-amount').innerText = currentTotal.toFixed(2);
         document.getElementById('total-display').innerText = fmtMoney(currentTotal);
 

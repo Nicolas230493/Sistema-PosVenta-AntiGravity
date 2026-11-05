@@ -94,9 +94,12 @@ class HomologatedScreensTests(TestCase):
         for width in widths:
             self.assertRegex(width, r'^-?\d+(\.\d+)?$')
 
-    def test_reception_reads_server_errors_from_toasts(self):
-        """Desde la spec 18 los mensajes son .app-toast: la recepción buscaba .alert y mostraba un error genérico."""
-        self.assertContains(self.client.get(reverse('products:stock_reception')), "doc.querySelector('.app-toast")
+    def test_reception_shows_server_error_message(self):
+        """SPEC-27: la recepción confirma contra su propia ruta, que devuelve el error en JSON (antes leía .app-toast)."""
+        self.assertContains(self.client.get(reverse('products:stock_reception')), "feedback(data.error")
+        response = self.client.post(reverse('products:stock_reception'), {'supplier_id': '', 'items_data': '[]'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('proveedor', response.json()['error'])
 
     def test_closed_cash_screen_keeps_open_cash_form(self):
         CashSession.objects.filter(pk=self.session.pk).update(is_open=False)

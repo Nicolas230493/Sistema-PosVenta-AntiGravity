@@ -11,7 +11,13 @@
             <div class="kv"><span>Cliente</span><span>{{ sale.customer.full_name|default:"Consumidor Final" }}</span></div>
             <div class="kv"><span>Fecha venta</span><span>{{ sale.fecha_hora|date:"d/m/Y H:i" }}</span></div>
             <div class="kv"><span>Método de pago</span><span>{{ sale.payment_method.name }}</span></div>
+            <div class="kv"><span>Total cobrado</span><span class="num">${{ sale.total_amount|floatformat:"2g" }}</span></div>
         </div>
+        <p class="small text-muted">
+            Se reintegra lo que el cliente pagó por esos productos (con los descuentos de la venta) y por el mismo
+            medio con que pagó: el efectivo sale de la caja abierta, lo digital se descuenta del digital esperado
+            del turno y lo fiado baja la deuda de la cuenta corriente.
+        </p>
         <form method="post">
             {% csrf_token %}
             <div class="mb-3">
@@ -35,9 +41,10 @@
                         <tr>
                             <td>{{ detail.product.name }}</td>
                             <td class="num text-end">{{ detail.quantity }}</td>
-                            <td class="num text-end">${{ detail.price }}</td>
+                            <td class="num text-end">${{ detail.price|floatformat:"2g" }}</td>
                             <td>
-                                <input type="number" name="qty_{{ detail.id }}" class="form-control num" value="0" min="0" max="{{ detail.quantity|unlocalize }}">
+                                <input type="number" name="qty_{{ detail.id }}" class="form-control num" value="0" min="0"
+                                       step="{% if detail.product.is_fractional %}0.001{% else %}1{% endif %}" max="{{ detail.quantity|unlocalize }}">
                             </td>
                         </tr>
                         {% endfor %}

@@ -8,9 +8,11 @@
         <h2>Kardex de inventario</h2>
         <p>Todos los movimientos de stock con su usuario y motivo.</p>
     </div>
+        {% if es_encargado %}
     <a href="{% url 'products:stock_entry_scanner' %}" class="btn btn-primary">
         <i class="bi bi-box-arrow-in-down me-2"></i>Registrar entrada
     </a>
+        {% endif %}
 </div>
 
 <!-- SPEC-UI-12 §12.2: filtros de auditoría -->

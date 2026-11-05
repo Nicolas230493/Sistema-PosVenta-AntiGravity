@@ -1,0 +1,106 @@
+SPEC-27: CORRECCIÓN DE LOS BUGS ALTOS DEL AUDITOR Y DECISIONES DEL DUEÑO
+Fecha: 05-11-2026            Rama: spec-27-fixes
+==========================================================================
+
+Punto de partida: pendientes de TRABAJO_REALIZADO_04-11.txt (el punto 4, revisar Render, quedó
+afuera a pedido). El auditor (SPEC-26) quedó guardado en main en el commit 3d3601a.
+
+Resultado del auditor después de los cambios: 0 CRÍTICOS, 0 ALTOS (antes 6), 2 MEDIOS, 5 BAJOS.
+Tests: 308 OK (antes 284).
+
+
+1. PROMOCIONES EN EL POS
+--------------------------------------------------------------------------
+Antes: la pantalla calculaba solo las promos de porcentaje por producto. El servidor también
+aplicaba las promos por categoría, por día y 2x1, así que el total de pantalla no coincidía con
+el registrado: sobrante en el arqueo, y las ventas con pago mixto o seña se rechazaban.
+
+Ahora:
+- La cuenta está en un solo archivo, static/js/pos-pricing.js, y es la misma que la del servidor
+  (sales/services.py, price_line). Usa enteros, sin errores de redondeo de la coma flotante.
+- Calcula los tres tipos de promo, por producto y por categoría, y respeta las fechas de vigencia.
+- El test sales/tests_pricing_parity.py compara las dos cuentas en 600 casos al azar.
+- Una venta offline usa las promos del día en que se hizo, no las del día en que sincroniza.
+- Descuentos y recargos se redondean a centavos igual en los dos lados.
+- Prueba en el navegador sobre una copia de la base demo: carrito con 2x1, promo del día,
+  -10% de Limpieza y litros, cobrado mitad efectivo y mitad transferencia. Pantalla y servidor
+  dieron $10.894,17 y la venta se aceptó.
+
+2x1 con cantidad impar (decisión del dueño): se cobra exacto. 3 de $800 con 2x1 = $1.600
+(antes $1.599,99).
+
+
+2. LITROS Y METROS
+--------------------------------------------------------------------------
+- El POS trata como fraccionable lo mismo que el sistema: kg, litro, lt y m (antes solo kg).
+  Muestra la unidad (kg / l / m) y admite 3 decimales.
+- El servidor usa product.is_fractional (antes le faltaba 'm').
+- Etiqueta de balanza: el POS y el servidor la leen igual. Las etiquetas con valor 0 se rechazan.
+  Un producto por unidad sigue leyendo unidades, como se decidió el 24-10 (balanzas que cuentan piezas).
+- Ingreso rápido por escáner: acepta decimales.
+- Pantalla de devolución: acepta decimales en productos fraccionables.
+
+
+3. DEVOLUCIONES (decisión: reintegro al medio original)
+--------------------------------------------------------------------------
+- Importe: lo que el cliente pagó por esos productos, con los descuentos, puntos y recargos de la
+  venta prorrateados. Nunca se reintegra más de lo cobrado.
+- Medio: el mismo con que se pagó. En un pago mixto, en proporción a cada medio.
+    * Efectivo: sale de la caja abierta (egreso "Devolución a cliente"). Sin caja abierta no se
+      puede devolver.
+    * Digital: se resta del digital esperado del turno.
+    * Cuenta corriente: baja la deuda, sin dejarla negativa. Si el cliente ya la había pagado,
+      el resto se le devuelve en efectivo.
+- Puntos: se descuentan los que generó la parte devuelta.
+- Cada devolución guarda el desglose y el turno en que salió la plata.
+- El mensaje al confirmar dice cuánto se reintegra y por qué medio.
+
+
+4. PERMISOS
+--------------------------------------------------------------------------
+- 14 pantallas que solo abría el superusuario (Categorías, Órdenes de compra, Etiquetas, Ranking de
+  proveedores, borrar o reactivar productos, borrar proveedores o clientes): ahora las abren el
+  Dueño y el Encargado.
+- Solo el Dueño: Informes/BI, Herramientas (actualización masiva de precios) y Backup.
+- El Cajero ya no abre: ajuste de stock, ingreso rápido, importar, compras (lista y carga manual),
+  asistente de pedidos ni exportaciones. Los botones no le aparecen. Sigue con el POS, el kardex
+  (solo lectura), los proveedores y la Recepción por escáner.
+- La Recepción por escáner guarda por su propia ruta, así el Cajero la puede seguir usando.
+- Alta rápida del Cajero: el producto queda con precio 0 y desactivado (no se vende) hasta que el
+  dueño le ponga precio y lo reactive. La recepción lo sigue encontrando para cargarle el stock.
+- Se arregló una regla del middleware que apuntaba a una ruta inexistente (BI).
+
+Ventas de productos desactivados (decisión del dueño): se siguen aceptando siempre. Sin cambios.
+
+
+5. LOGIN DESDE EL CELULAR
+--------------------------------------------------------------------------
+- El campo usuario no tiene corrector ni mayúscula automática.
+- El usuario se acepta sin distinguir mayúsculas ni espacios: "Cajero1" = "cajero1"
+  (core/backends.py).
+- Gestión de Usuarios no deja crear dos usuarios que solo difieran en mayúsculas.
+
+
+6. BASE DEMO
+--------------------------------------------------------------------------
+- Color: azul #1c71d8, el mismo que la base real (en la base y en el generador).
+- Migrada con los campos nuevos. Respaldo previo:
+  ~/impulso-demo/impulso_demo_antes_spec27_2026-11-05.sqlite3
+- La copia ORIGINAL no se tocó: si se restaura, hay que correr migrate y vuelve el celeste.
+
+
+7. OTROS
+--------------------------------------------------------------------------
+- Un carrito mal formado en la sincronización offline da un error claro en lugar de una excepción.
+- El POS sube la versión de la caché offline (v8) para que los equipos tomen el código nuevo.
+- db.sqlite3 local migrado. Respaldo previo: ~/respaldos-db/db_antes_spec27_2026-11-05.sqlite3
+- Al hacer push, Render aplica 2 migraciones nuevas (sales 0019, finance 0011): solo agregan
+  campos con valor por defecto.
+
+
+LO QUE MARCA TODAVÍA EL AUDITOR (sin corregir, a propósito o de severidad baja)
+--------------------------------------------------------------------------
+- MEDIO L2-BALANZA: un producto por unidad con etiqueta de peso lee unidades. Es por diseño (24-10).
+- MEDIO L2-TRUNCA: Math.round en el POS. Ahora solo se aplica a productos por unidad: falso positivo.
+- BAJO: tope de importe en etiquetas de balanza, packs solo con cantidades enteras, UPC-A de
+  12 dígitos, ventas offline en cola si se cerró la caja, ventas de desactivados (decidido aceptar).

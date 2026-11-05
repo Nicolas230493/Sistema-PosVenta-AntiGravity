@@ -5,7 +5,7 @@ from datetime import timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import F, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -56,10 +56,22 @@ def load_active_promotions(today):
     return promos
 
 
-def _apply_server_promotions(product, qty, unit_price, active_promos, today):
-    """`active_promos` viene de load_active_promotions()."""
-    price = unit_price
-    django_day = today.weekday()
+def price_line(product, qty, unit_price, active_promos, today):
+    """
+    Precio de un renglón con las promociones vigentes. Devuelve (precio_unitario, subtotal, ahorro).
+    `active_promos` viene de load_active_promotions().
+
+    - PERCENT y DAY_DISCOUNT (el día que corresponde) descuentan sobre el precio unitario, en orden.
+    - FIXED_QTY (pack, p. ej. 2x1): cada pack completo cuesta fixed_price y lo que sobra se cobra al
+      precio unitario. El subtotal es exacto (3 de $800 con 2x1 = $1.600, no $1.599,99); el precio
+      unitario guardado es subtotal / cantidad redondeado.
+    Redondeo: mitad para arriba, a centavos.
+    La misma cuenta está en static/js/pos-pricing.js: si se cambia una, se cambia la otra.
+    """
+    qty = Decimal(qty).quantize(QTY_PLACES)
+    price = Decimal(unit_price)
+    weekday = today.weekday()
+    pack = None
 
     for promo in active_promos:
         is_target = product.id in promo.target_product_ids or (
@@ -68,16 +80,26 @@ def _apply_server_promotions(product, qty, unit_price, active_promos, today):
         if not is_target:
             continue
 
-        if promo.promo_type == 'PERCENT':
-            price -= price * (promo.discount_percentage / Decimal('100'))
-        elif promo.promo_type == 'DAY_DISCOUNT' and promo.day_of_week == django_day:
+        if promo.promo_type == 'PERCENT' or (promo.promo_type == 'DAY_DISCOUNT' and promo.day_of_week == weekday):
             price -= price * (promo.discount_percentage / Decimal('100'))
         elif promo.promo_type == 'FIXED_QTY' and promo.fixed_qty > 0 and qty >= promo.fixed_qty:
-            num_packs = qty // promo.fixed_qty
-            remainder = qty % promo.fixed_qty
-            price = ((num_packs * promo.fixed_price) + (remainder * unit_price)) / qty
+            packs = qty // promo.fixed_qty
+            pack = (packs, qty - packs * promo.fixed_qty, promo.fixed_price)
 
-    return price.quantize(Decimal('0.01'))
+    if pack and qty > 0:
+        packs, rest, pack_price = pack
+        subtotal = (packs * pack_price + rest * price).quantize(MONEY, rounding=ROUND_HALF_UP)
+        unit = (subtotal / qty).quantize(MONEY, rounding=ROUND_HALF_UP)
+    else:
+        unit = price.quantize(MONEY, rounding=ROUND_HALF_UP)
+        subtotal = (unit * qty).quantize(MONEY, rounding=ROUND_HALF_UP)
+    savings = (Decimal(unit_price) * qty).quantize(MONEY, rounding=ROUND_HALF_UP) - subtotal
+    return unit, subtotal, savings
+
+
+def _apply_server_promotions(product, qty, unit_price, active_promos, today):
+    """Precio unitario con promociones (compatibilidad; el subtotal exacto lo da price_line)."""
+    return price_line(product, qty, unit_price, active_promos, today)[0]
 
 
 def _price_for_product(product, price_list_id):
@@ -94,7 +116,7 @@ def _price_for_product(product, price_list_id):
 
 def _item_quantity(item, product):
     """Cantidad vendida: peso en kg para productos fraccionables, unidades para el resto."""
-    raw = item.get('weight') if getattr(product, 'unit', None) in ('kg', 'lt', 'litro') and item.get('weight') not in (None, '') else item.get('qty')
+    raw = item.get('weight') if getattr(product, 'is_fractional', False) and item.get('weight') not in (None, '') else item.get('qty')
     qty = _decimal(raw).quantize(QTY_PLACES)
     if qty <= 0:
         raise SaleError("La cantidad vendida debe ser mayor a cero.")
@@ -378,6 +400,203 @@ def cancel_sale(*, sale, user, reason, refund_deposit=True):
     return sale
 
 
+def _split_proportionally(amount, capacities):
+    """Reparte `amount` entre los baldes según su capacidad, al centavo; el último absorbe el redondeo."""
+    keys = [k for k, cap in capacities.items() if cap > 0]
+    total = sum((capacities[k] for k in keys), Decimal('0'))
+    result = {k: Decimal('0.00') for k in capacities}
+    if total <= 0:
+        return result
+    remaining = amount
+    for i, key in enumerate(keys):
+        if i == len(keys) - 1:
+            share = remaining
+        else:
+            share = min((amount * capacities[key] / total).quantize(MONEY, rounding=ROUND_HALF_UP), remaining)
+        share = min(share, capacities[key])
+        result[key] = share
+        remaining -= share
+    return result
+
+
+def _paid_by_bucket(sale):
+    """Lo cobrado en la venta por balde: efectivo, digital, otro medio y cuenta corriente."""
+    buckets = {'cash': Decimal('0.00'), 'digital': Decimal('0.00'), 'other': Decimal('0.00'), 'current_account': Decimal('0.00')}
+
+    def bucket_of(method):
+        if method is None:
+            return 'other'
+        if method.name == CASH_METHOD:
+            return 'cash'
+        if method.name == CURRENT_ACCOUNT_METHOD:
+            return 'current_account'
+        return 'digital' if method.is_digital else 'other'
+
+    payments = list(sale.payments.select_related('payment_method'))
+    if payments:
+        for payment in payments:
+            buckets[bucket_of(payment.payment_method)] += payment.amount
+    else:
+        buckets[bucket_of(sale.payment_method)] += sale.total_amount
+    return buckets
+
+
+def process_return(*, sale, user, quantities, reason=''):
+    """
+    SPEC-27: devolución parcial o total de una venta completada.
+    `quantities`: {id de SaleDetail: cantidad a devolver}.
+
+    - Importe: lo que el cliente pagó por esos productos. El subtotal del renglón se prorratea con los
+      descuentos, puntos y recargos de la venta (total cobrado / suma de subtotales), y nunca se
+      reintegra más de lo cobrado.
+    - Medio: el mismo con que se cobró, en proporción a lo que queda sin reintegrar en cada uno.
+      Efectivo: egreso del turno abierto. Digital: resta del digital esperado del turno.
+      Cuenta corriente: baja la deuda, sin dejarla negativa; si el cliente ya la pagó, el resto se
+      le devuelve en efectivo.
+    - Puntos: se descuentan los que generó la parte devuelta.
+    Devuelve el SaleReturn creado. Lanza SaleError ante datos inválidos.
+    """
+    from finance.services import refresh_session_totals
+
+    from .models import SaleReturn, SaleReturnDetail
+
+    with transaction.atomic():
+        sale = Sale.objects.select_for_update().select_related('customer', 'payment_method').get(pk=sale.pk)
+        if sale.is_cancelled:
+            raise SaleError("No se pueden realizar devoluciones de una venta anulada.")
+        if sale.status != Sale.STATUS_COMPLETED:
+            raise SaleError("Un pedido con seña pendiente no admite devoluciones: anúlelo o complételo primero.")
+
+        details = list(sale.details.select_related('product'))
+        previous = list(sale.returns.all())
+        # Tope por producto: lo vendido menos lo ya devuelto
+        available = {}
+        for d in details:
+            available[d.product_id] = available.get(d.product_id, Decimal('0')) + d.quantity
+        for row in SaleReturnDetail.objects.filter(sale_return__sale=sale).values('product_id').annotate(total=Sum('quantity')):
+            available[row['product_id']] = available.get(row['product_id'], Decimal('0')) - row['total']
+
+        items_total = sum((d.subtotal for d in details), Decimal('0'))
+        factor = (sale.total_amount / items_total) if items_total > 0 else Decimal('0')
+
+        lines = []
+        gross = Decimal('0')
+        for detail in details:
+            product_name = detail.product.name if detail.product else "Producto eliminado"
+            raw = quantities.get(detail.id, quantities.get(str(detail.id)))
+            try:
+                qty = Decimal(str(raw)).quantize(QTY_PLACES) if raw not in (None, '') else Decimal('0')
+            except InvalidOperation:
+                raise SaleError(f"Cantidad inválida para {product_name}")
+            if qty < 0:
+                raise SaleError("La cantidad a devolver no puede ser negativa.")
+            if qty == 0:
+                continue
+            if detail.product is None:
+                raise SaleError("No se puede devolver un producto que ya fue eliminado del sistema.")
+            if detail.product.is_discrete and qty % 1 != 0:
+                raise SaleError(f"{product_name} se vende por unidad entera: la devolución no admite decimales.")
+            left = available.get(detail.product_id, Decimal('0'))
+            if qty > left:
+                raise SaleError(f"No se puede devolver más de lo vendido ({product_name}): quedan {max(left, Decimal('0')).normalize()} por devolver")
+            available[detail.product_id] = left - qty
+            gross += detail.subtotal * qty / detail.quantity
+            lines.append((detail, qty))
+        if not lines:
+            raise SaleError("Debe seleccionar al menos un producto para devolver")
+
+        already_returned = sum((r.total_amount for r in previous), Decimal('0'))
+        amount = min((gross * factor).quantize(MONEY, rounding=ROUND_HALF_UP), sale.total_amount - already_returned)
+        amount = max(amount, Decimal('0.00'))
+
+        # Reparto por medio de cobro, según lo que queda sin reintegrar en cada uno
+        paid = _paid_by_bucket(sale)
+        for r in previous:
+            paid['cash'] -= r.refund_cash
+            paid['digital'] -= r.refund_digital
+            paid['other'] -= r.refund_other
+            paid['current_account'] -= r.refund_current_account
+        split = _split_proportionally(amount, {k: max(v, Decimal('0')) for k, v in paid.items()})
+        leftover = amount - sum(split.values(), Decimal('0'))
+        if leftover > 0:  # ventas viejas sin pagos coherentes: se reintegra en efectivo
+            split['cash'] += leftover
+
+        customer = None
+        if split['current_account'] > 0:
+            if not sale.customer_id:
+                split['cash'] += split['current_account']
+                split['current_account'] = Decimal('0.00')
+            else:
+                customer = Customer.objects.select_for_update().get(pk=sale.customer_id)
+                debt = max(customer.balance, Decimal('0.00'))
+                if split['current_account'] > debt:
+                    split['cash'] += split['current_account'] - debt
+                    split['current_account'] = debt
+
+        session = None
+        if split['cash'] > 0 or split['digital'] > 0 or split['other'] > 0:
+            session = CashSession.objects.select_for_update().filter(is_open=True).order_by('-id').first()
+            if not session:
+                raise SaleError("No hay una caja abierta: abrí la caja para reintegrarle el dinero al cliente.")
+
+        # Puntos que generó la parte devuelta
+        points_removed = 0
+        if sale.customer_id and not is_default_customer(sale.customer):
+            before = max(int((sale.total_amount - already_returned) / PESOS_PER_POINT), 0)
+            after = max(int((sale.total_amount - already_returned - amount) / PESOS_PER_POINT), 0)
+            points_removed = before - after
+
+        sale_return = SaleReturn.objects.create(
+            sale=sale, reason=reason or '', total_amount=amount, user=user, cash_session=session,
+            refund_cash=split['cash'], refund_digital=split['digital'], refund_other=split['other'],
+            refund_current_account=split['current_account'], points_removed=points_removed,
+        )
+
+        names = []
+        for detail, qty in lines:
+            SaleReturnDetail.objects.create(sale_return=sale_return, product=detail.product, quantity=qty,
+                                            price_at_return=detail.price)
+            product = Product.objects.select_for_update().get(pk=detail.product_id)
+            product.stock += qty
+            product.save(update_fields=['stock'])
+            InventoryMovement.objects.create(
+                product=product, quantity=qty, movement_type='SALE_CANCEL_IN',
+                reference=f"Devolución Venta #{sale.id}",
+                reason=f"Devolución parcial/total #{sale_return.id}: {reason or 'Sin motivo'}",
+                user=user,
+            )
+            names.append(f"{detail.product.name} ({qty.normalize()})")
+
+        if split['cash'] > 0:
+            CashExpense.objects.create(
+                session=session, amount=split['cash'], kind=CashExpense.KIND_REFUND,
+                description=f"Devolución #{sale_return.id} de Venta #{sale.id}",
+            )
+        if session:
+            refresh_session_totals(session)
+
+        if customer and split['current_account'] > 0:
+            customer.balance -= split['current_account']
+            customer.save(update_fields=['balance'])
+            CurrentAccount.objects.create(
+                customer=customer, amount=split['current_account'], entry_type='CREDIT',
+                reference=f"Devolución #{sale_return.id}", balance_after=customer.balance,
+            )
+        if points_removed:
+            _add_points(sale.customer_id, -points_removed)
+
+        money = [f"{label}: ${split[key]}" for key, label in (
+            ('cash', 'efectivo'), ('digital', 'digital'), ('other', 'otro medio'), ('current_account', 'cuenta corriente'))
+            if split[key] > 0]
+        ActivityLog.objects.create(
+            user=user,
+            action=f"Devolución procesada #{sale_return.id} de Venta #{sale.id}",
+            module="Ventas",
+            details=f"{', '.join(names)} | Reintegro ${amount} ({'; '.join(money) or 'sin importe'})",
+        )
+    return sale_return
+
+
 def _parse_client_created_at(value):
     if not value:
         return None
@@ -422,9 +641,12 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
             raise SaleError("Datos del carrito inválidos.")
     if not cart:
         raise SaleError("El carrito está vacío.")
+    if not isinstance(cart, list) or not all(isinstance(item, dict) for item in cart):
+        raise SaleError("Datos del carrito inválidos.")
 
-    discount_amount = _decimal(discount_amount)
-    surcharge_amount = _decimal(surcharge_amount)
+    # A centavos, igual que el POS (static/js/pos-pricing.js)
+    discount_amount = _decimal(discount_amount).quantize(MONEY, rounding=ROUND_HALF_UP)
+    surcharge_amount = _decimal(surcharge_amount).quantize(MONEY, rounding=ROUND_HALF_UP)
     try:
         points_redeemed = int(points_redeemed or 0)
     except (TypeError, ValueError):
@@ -463,8 +685,10 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
         if customer.points < points_redeemed:
             raise SaleError(f"El cliente no tiene suficientes puntos ({customer.points}).")
 
-    today = timezone.localdate()
-    active_promos = load_active_promotions(today)
+    # Una venta offline se cobró con las promociones del día en que se hizo, no del día en que sincroniza
+    created_at = _parse_client_created_at(client_created_at)
+    promo_day = timezone.localtime(created_at).date() if created_at else timezone.localdate()
+    active_promos = load_active_promotions(promo_day)
 
     try:
         with transaction.atomic():
@@ -492,9 +716,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
 
                 qty = _item_quantity(item, product)
                 original_price = _price_for_product(product, price_list_id)
-                price = _apply_server_promotions(product, qty, original_price, active_promos, today)
-                subtotal = (price * qty).quantize(MONEY, rounding=ROUND_HALF_UP)
-                promo_savings = ((original_price - price) * qty).quantize(Decimal('0.01'))
+                price, subtotal, promo_savings = price_line(product, qty, original_price, active_promos, promo_day)
                 tax_rate = product.tax_rate
                 tax_item = (subtotal - (subtotal / (1 + (tax_rate / 100)))).quantize(Decimal('0.01'))
 
@@ -534,7 +756,6 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 status=status,
             )
 
-            created_at = _parse_client_created_at(client_created_at)
             if created_at:
                 Sale.objects.filter(pk=sale.pk).update(fecha_hora=created_at)
                 sale.fecha_hora = created_at
@@ -554,7 +775,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
             _register_payments(sale, parsed_payments, session, user)
 
             for product, qty, price, tax_rate, tax_item, subtotal in sale_items:
-                SaleDetail.objects.create(
+                detail = SaleDetail(
                     sale=sale,
                     product=product,
                     quantity=qty,
@@ -565,6 +786,8 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                     tax_amount=tax_item,
                     subtotal=subtotal,
                 )
+                detail.keep_subtotal = True
+                detail.save()
                 apply_stock_for_sale(product, qty, sale, user)
     except IntegrityError:
         # Carrera por el mismo client_uuid (p. ej. reintento durante un micro-corte)

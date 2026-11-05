@@ -160,7 +160,8 @@ def matrix_access(report, fx):
                    reproduce='Crear un usuario Encargado desde Gestión de Usuarios y abrir Productos → Categorías.',
                    fix='Reemplazar @staff_member_required por @manager_required o @admin_required según la pantalla.')
     # Rutas de gestión que un Cajero sí abre (para revisión humana)
-    sensitive_words = ('import', 'stock_adjust', 'stock_loss', 'purchase', 'export', 'order_assistant', 'kardex')
+    # El kardex (solo lectura) queda abierto al Cajero por decisión del dueño (SPEC-27, 05-11)
+    sensitive_words = ('import', 'stock_adjust', 'stock_loss', 'purchase', 'export', 'order_assistant')
     cashier_ops = [r['path'] for r in rows if r['Cajero'] == '200' and (r['name'] or '').startswith('products:')
                    and any(w in r['name'] for w in sensitive_words)]
     if cashier_ops:
@@ -255,7 +256,8 @@ def protected_writes(report, fx):
                         content_type='application/json')
         except Exception:
             pass
-        created = Product.objects.filter(barcode='7790000099990').exists()
+        # SPEC-27: el alta del Cajero queda sin precio y desactivada hasta que el dueño la revise
+        created = Product.objects.filter(barcode='7790000099990').exclude(price=0, active=False).exists()
     if created:
         report.add(LAYER, BAJO, 'L4-ALTA-PRECIO', 'Un Cajero puede dar de alta un producto con el precio que quiera',
                    detail='El alta rápida desde el escáner no exige rol. Cambiar precios de productos existentes sí está protegido.',

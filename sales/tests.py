@@ -118,6 +118,12 @@ class POSTestCase(TestCase):
         self.assertEqual(CurrentAccount.objects.filter(customer=self.customer, entry_type='DEBT').count(), 1)
 
     def test_stock_entry_scanner_finds_barcode_and_rejects_negative_quantity(self):
+        # SPEC-27: el ingreso rápido es de Encargado o Administrador; el cajero no lo abre
+        denied = self.client.post(reverse('products:stock_entry_scanner'), {'barcode': self.product.barcode, 'quantity': '3'})
+        self.assertRedirects(denied, reverse('dashboard'), fetch_redirect_response=False)
+        from core.decorators import ROLE_MANAGER, set_user_role
+        set_user_role(self.user, ROLE_MANAGER)
+
         self.client.post(reverse('products:stock_entry_scanner'), {
             'barcode': self.product.barcode,
             'quantity': '3',

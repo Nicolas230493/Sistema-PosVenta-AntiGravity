@@ -17,7 +17,7 @@ class RoleAccessMiddleware:
             # Rutas restringidas para Cajeros
             restricted_for_cajeros = [
                 'finance:cash_dashboard',
-                'products:business_intelligence',
+                'products:bi_dashboard',
                 'products:admin_tools',
                 'products:supplier_ranking',
                 'products:product_delete',
@@ -27,7 +27,7 @@ class RoleAccessMiddleware:
             
             # Rutas restringidas para Supervisores (Encargados)
             restricted_for_supervisors = [
-                'products:business_intelligence', # Solo Admin ve utilidades brutas
+                'products:bi_dashboard', # Solo Admin ve utilidades brutas
                 'products:admin_tools', # Solo Admin descarga backups/actualización masiva
                 'finance:profit_report', # Ganancia Neta Real (SPEC-FIN-06 §6.2)
             ]

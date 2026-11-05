@@ -300,8 +300,8 @@ const out = {};
 for (const c of cases) {
   const label = window.ImpulsoBarcode.parseScale(c.code, { pluDigits: c.plu, mode: c.mode });
   if (!label) { out[c.name] = null; continue; }
-  // Mismo criterio que templates/sales/pos.html (addScaleLabel)
-  const isWeighed = c.unit === 'kg';
+  // Mismo criterio que templates/sales/pos.html (addScaleLabel): data-fractional o, en versiones viejas, unit === 'kg'
+  const isWeighed = c.posUsesFractional ? c.fractional : c.unit === 'kg';
   const q = window.ImpulsoBarcode.scaleQuantity(label, { price: c.price, fractional: isWeighed });
   out[c.name] = q;
 }
@@ -310,12 +310,17 @@ console.log(JSON.stringify(out));
 
 
 def _check_js_parity(report, py_results):
+    from products.models import Product
+
     node = shutil.which('node') or shutil.which('nodejs')
     js_file = base_dir() / 'static/js/barcode-tools.js'
     if not node or not js_file.exists():
         report.skip(LAYER, 'Paridad JS de balanza: node no está instalado.')
         return
-    cases = [{'name': n, 'code': c, 'plu': p, 'mode': m, 'unit': u, 'price': pr}
+    pos = read(base_dir() / 'templates/sales/pos.html') or ''
+    uses_fractional = "btn.dataset.fractional === '1'" in pos
+    cases = [{'name': n, 'code': c, 'plu': p, 'mode': m, 'unit': u, 'price': pr,
+              'fractional': u in Product.FRACTIONAL_UNITS, 'posUsesFractional': uses_fractional}
              for n, c, p, m, u, pr, _ in scale_cases()]
     try:
         out = subprocess.run([node, '-e', JS_HARNESS, '--', str(js_file), json.dumps(cases)],

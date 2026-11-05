@@ -1,6 +1,6 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
-from django.contrib.admin.views.decorators import staff_member_required
+from core.decorators import manager_required
 from django.contrib import messages
 from datetime import date, timedelta
 from django.db.models import Q, Count, Sum, F
@@ -240,7 +240,7 @@ def whatsapp_reminder(request, pk):
     link = f"https://wa.me/{phone}?text={urllib.parse.quote(mensaje)}"
     return redirect(link)
 
-@staff_member_required
+@manager_required
 def customer_delete(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     if customer.dni_cuit == '00000000':

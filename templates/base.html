@@ -97,15 +97,19 @@
                 <i class="bi bi-archive"></i> Inventario
             </a>
             {% endif %}
+            {% if es_encargado %}
             <a class="nav-link {% if ns == 'products' and 'category' in un %}active{% endif %}" href="{% url 'products:category_list' %}">
                 <i class="bi bi-tags"></i> Categorías
             </a>
+            {% endif %}
             <a class="nav-link {% if ns == 'suppliers' %}active{% endif %}" href="{% url 'suppliers:supplier_list' %}">
                 <i class="bi bi-truck"></i> Proveedores
             </a>
+            {% if es_encargado %}
             <a class="nav-link {% if ns == 'products' and 'purchase' in un or un == 'order_assistant' %}active{% endif %}" href="{% url 'products:purchase_list' %}">
                 <i class="bi bi-bag-plus"></i> Compras y OC
             </a>
+            {% endif %}
             <a class="nav-link {% if un == 'stock_reception' %}active{% endif %}" href="{% url 'products:stock_reception' %}">
                 <i class="bi bi-upc-scan"></i> Recepción por escáner
             </a>

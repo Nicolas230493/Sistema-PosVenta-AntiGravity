@@ -104,10 +104,14 @@
                     </div>
                 </div>
                 <div class="row g-3">
+                    {% if es_encargado %}
                     <div class="col-6">
                         <label class="form-label" for="rx-new-price">Precio de venta ($)</label>
                         <input id="rx-new-price" type="number" min="0" step="0.01" class="form-control num" required>
                     </div>
+                    {% else %}
+                    <p class="small text-muted mb-0">El precio de venta lo pone el dueño: el producto queda desactivado (no se puede vender) hasta que le cargue el precio.</p>
+                    {% endif %}
                     <div class="col-6">
                         <label class="form-label" for="rx-new-cost">Costo ($)</label>
                         <input id="rx-new-cost" type="number" min="0" step="0.01" class="form-control num" value="0">
@@ -132,8 +136,7 @@
     const URLS = {
         lookup: "{% url 'products:barcode_lookup' %}",
         quickCreate: "{% url 'products:product_quick_create' %}",
-        purchase: "{% url 'products:purchase_create' %}",
-        purchaseList: "{% url 'products:purchase_list' %}",
+        confirm: "{% url 'products:stock_reception' %}",
     };
     const CSRF = "{{ csrf_token }}";
     const DRAFT_KEY = 'impulso_recepcion_borrador';
@@ -284,7 +287,7 @@
             name: $('rx-new-name').value,
             unit: $('rx-new-unit').value,
             category_id: $('rx-new-category').value || null,
-            price: $('rx-new-price').value,
+            price: $('rx-new-price') ? $('rx-new-price').value : '0',
             cost_price: $('rx-new-cost').value || '0',
         };
         try {
@@ -298,12 +301,13 @@
             if (!response.ok) { $('rx-new-error').textContent = data.error || 'No se pudo crear el producto.'; return; }
             newModal.hide();
             addProduct(data.product, null);
+            if (data.pending_price) feedback(`${data.product.name} quedó creado sin precio: avisale al dueño para que lo active.`, 'warn');
         } catch (e) {
             $('rx-new-error').textContent = 'No se pudo crear el producto. Revisá la conexión.';
         }
     });
 
-    // ---------- Confirmar: misma compra que la carga manual (purchase_create) ----------
+    // ---------- Confirmar: misma compra que la carga manual (products.views.register_purchase) ----------
     $('rx-confirm').addEventListener('click', async () => {
         if (!$('rx-supplier').value) { feedback('Elegí el proveedor antes de confirmar.', 'error'); $('rx-supplier').focus(); return; }
         if (!rows.length) { feedback('No hay productos escaneados.', 'error'); return; }
@@ -319,17 +323,15 @@
 
         $('rx-confirm').disabled = true;
         try {
-            const response = await fetch(URLS.purchase, { method: 'POST', body: form, credentials: 'same-origin' });
-            if (response.redirected && new URL(response.url).pathname === URLS.purchaseList) {
+            const response = await fetch(URLS.confirm, { method: 'POST', body: form, credentials: 'same-origin' });
+            const data = await response.json().catch(() => ({}));
+            if (response.ok && data.ok) {
                 rows = [];
                 clearDraft();
-                window.location.href = response.url;
+                window.location.href = data.redirect;
                 return;
             }
-            const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-            // Los mensajes del servidor llegan como avisos (.app-toast) desde el rediseño de la spec 18
-            const alertEl = doc.querySelector('.app-toast.is-danger, .app-toast, .alert');
-            feedback(alertEl ? alertEl.textContent.replace(/\s+/g, ' ').trim() : 'No se pudo registrar la recepción.', 'error');
+            feedback(data.error || 'No se pudo registrar la recepción.', 'error');
         } catch (e) {
             feedback('No se pudo registrar la recepción. La lista sigue guardada en este equipo.', 'error');
         } finally {

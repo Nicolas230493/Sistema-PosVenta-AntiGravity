@@ -64,7 +64,7 @@ class CashExpense(models.Model):
         (KIND_EXPENSE, 'Gasto de Caja'),
         (KIND_SUPPLIER_PAYMENT, 'Pago a Proveedor'),
         (KIND_TREASURY_TRANSFER, 'Retiro a Caja Grande'),
-        (KIND_REFUND, 'Devolución por Anulación'),
+        (KIND_REFUND, 'Devolución a cliente'),
     ]
     session = models.ForeignKey(CashSession, related_name='expenses', on_delete=models.CASCADE)
     amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)], verbose_name="Monto")

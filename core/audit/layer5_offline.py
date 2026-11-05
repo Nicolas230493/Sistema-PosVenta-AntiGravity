@@ -233,10 +233,14 @@ def check_promo_rejection(report, fx, client):
                                          start_date=timezone.localdate() - timedelta(days=1),
                                          end_date=timezone.localdate() + timedelta(days=1))
         promo.categories.add(fx.category)
-        price = fx.unit_product.price
-        # Lo que calcula el POS (ignora categorías): precio de lista, cobrado mitad efectivo y mitad débito
+        from sales.services import load_active_promotions, price_line
+        # Lo que calcula el POS (static/js/pos-pricing.js, misma cuenta que price_line), cobrado mitad
+        # efectivo y mitad débito
+        total = price_line(fx.unit_product, D('1'), fx.unit_product.price,
+                           load_active_promotions(timezone.localdate()), timezone.localdate())[1]
+        half = (total / 2).quantize(D('0.01'))
         entry = _entry(fx, [{'id': fx.unit_product.id, 'qty': 1}], payments=[
-            {'method_id': fx.cash.id, 'amount': str(price / 2)}, {'method_id': fx.digital.id, 'amount': str(price / 2)}])
+            {'method_id': fx.cash.id, 'amount': str(half)}, {'method_id': fx.digital.id, 'amount': str(total - half)}])
         code, data = _post(client, {'sales': [entry]})
         created = Sale.objects.filter(client_uuid=entry['client_uuid']).exists()
     report.check(LAYER, 'Venta offline con pago mixto y promoción por categoría', 1)

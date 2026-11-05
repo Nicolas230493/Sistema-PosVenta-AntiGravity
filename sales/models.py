@@ -89,7 +89,10 @@ class SaleDetail(models.Model):
     subtotal = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Subtotal")
 
     def save(self, *args, **kwargs):
-        self.subtotal = (self.quantity * self.price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        # El subtotal de un pack (2x1) no es cantidad × precio redondeado: create_sale lo pasa exacto
+        # con keep_subtotal=True; en el resto de los casos se recalcula
+        if not getattr(self, 'keep_subtotal', False):
+            self.subtotal = (self.quantity * self.price).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         super().save(*args, **kwargs)
 
 class SalePayment(models.Model):
@@ -118,6 +121,15 @@ class SaleReturn(models.Model):
     reason = models.TextField(blank=True, null=True, verbose_name="Motivo")
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Total Devuelto")
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, verbose_name="Procesado por")
+    # SPEC-27: el reintegro sale por el medio con que se cobró la venta
+    cash_session = models.ForeignKey('finance.CashSession', on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='sale_returns', verbose_name="Turno en que se reintegró")
+    refund_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Reintegrado en efectivo")
+    refund_digital = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Reintegrado por medio digital")
+    refund_other = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Reintegrado por otro medio")
+    refund_current_account = models.DecimalField(max_digits=10, decimal_places=2, default=0,
+                                                 verbose_name="Descontado de la cuenta corriente")
+    points_removed = models.PositiveIntegerField(default=0, verbose_name="Puntos descontados")
 
     def __str__(self):
         return f"Devolución #{self.id} de Venta #{self.sale.id}"

@@ -59,7 +59,7 @@
                         <label class="form-label small fw-bold" for="{{ form.username.id_for_label }}">Usuario</label>
                         <div class="input-group">
                             <span class="input-group-text"><i class="bi bi-person"></i></span>
-                            {% render_field form.username class="form-control" placeholder="Tu usuario" autocomplete="username" %}
+                            {% render_field form.username class="form-control" placeholder="Tu usuario" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" %}
                         </div>
                     </div>
 
