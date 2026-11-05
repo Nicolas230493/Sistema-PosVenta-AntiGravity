@@ -1,0 +1,80 @@
+TRABAJO REALIZADO - 05-11-2026
+==========================================================================
+
+Resumen del día. El detalle técnico de las correcciones está en IMPLEMENTADO_SPEC_27.txt.
+
+
+1. GUÍA DEL LECTOR DE CÓDIGO DE BARRAS                 en main (ce1d659)
+--------------------------------------------------------------------------
+- Archivo LECTOR_CODIGO_DE_BARRAS_05-11.txt. Explica:
+  * cómo funciona el lector en el POS, las etiquetas de balanza y la cámara del celular;
+  * cómo cargar mercadería con el lector: Recepción por escáner (recomendada) e Ingreso rápido.
+- Ojo: desde la SPEC-27, el Ingreso rápido (Kardex -> "Registrar entrada") es solo para Dueño y
+  Encargado. El Cajero usa la Recepción por escáner.
+
+
+2. AUDITOR DE BUGS (SPEC-26) GUARDADO                   en main (3d3601a)
+--------------------------------------------------------------------------
+- Comando: python manage.py audit_system_bugs
+- Antes del commit, la suite completa pasó: 284 tests OK.
+
+
+3. SPEC-27: BUGS ALTOS Y DECISIONES DEL DUEÑO           en main (e58e4e1)
+--------------------------------------------------------------------------
+Bugs corregidos:
+a) Promociones: el POS calcula igual que el servidor (por categoría, por día y 2x1, con las fechas
+   de vigencia). Antes la pantalla cobraba otro total, daba sobrante en el arqueo y rechazaba las
+   ventas con pago mixto o seña.
+b) Litros y metros: se venden con decimales, como el kg. La etiqueta de balanza se lee igual en
+   el POS y en el servidor.
+c) Devoluciones: se reintegra lo que el cliente pagó (con los descuentos de la venta) por el mismo
+   medio con que pagó: el efectivo sale de la caja, lo digital se resta del digital esperado, lo
+   fiado baja la deuda sin dejarla negativa, y se descuentan los puntos.
+
+Decisiones del dueño aplicadas:
+- Devoluciones: al medio de pago original (en un pago mixto, en proporción a cada medio).
+- Las pantallas que solo abría el superusuario pasan a Dueño y Encargado. Informes/BI,
+  Herramientas y Backup quedan solo para el Dueño.
+- El Cajero ya no ve ajuste de stock, ingreso rápido, importar, compras ni exportaciones. Sigue
+  con el POS, el kardex, los proveedores y la Recepción por escáner.
+- Alta rápida del Cajero: el producto queda sin precio y desactivado hasta que el Dueño le pone precio.
+- Ventas de productos desactivados: se siguen aceptando siempre (sin cambios).
+- 2x1 con cantidad impar: cobro exacto (3 de $800 = $1.600, antes $1.599,99).
+- Login: el usuario se acepta sin importar mayúsculas, y el campo usuario no tiene corrector.
+- Base demo: color azul #1c71d8, igual que la base real.
+
+Cómo se verificó:
+- Tests: 308 OK (24 nuevos). Uno compara la cuenta del POS con la del servidor en 600 casos al azar.
+- Auditor: 0 CRÍTICOS y 0 ALTOS (antes 6 ALTOS).
+- Prueba en Chrome sobre una copia de la base demo:
+  * Venta con 2x1, promo del día, -10% de Limpieza y litros, pagada con efectivo + transferencia:
+    pantalla y servidor dieron $10.894,17 y la venta se aceptó.
+  * Devolución de 1 producto por la pantalla real: $990 reintegrados, $90,87 en efectivo y
+    $899,13 por medio digital, en proporción al pago.
+  * Pantallas por rol: el Cajero no entra a ajuste de stock, Categorías ni BI.
+
+
+4. BASES DE DATOS
+--------------------------------------------------------------------------
+- db.sqlite3 local y base demo (~/impulso-demo/impulso_demo.sqlite3) migradas con los campos nuevos.
+- Respaldos previos:
+    ~/respaldos-db/db_antes_spec27_2026-11-05.sqlite3
+    ~/impulso-demo/impulso_demo_antes_spec27_2026-11-05.sqlite3
+- db.sqlite3 ya no está en git (.gitignore): esos respaldos son la única copia anterior.
+- La copia ORIGINAL de la demo no se tocó. Si se restaura: correr migrate y volver a poner el azul.
+- Render aplica 2 migraciones al hacer push (sales 0019, finance 0011). Solo agregan campos con
+  valor por defecto.
+
+
+PENDIENTES
+----------
+1. Revisar en el panel de Render que el despliegue terminó bien (quedó afuera a pedido).
+2. Lo que marca todavía el auditor:
+   - MEDIO L2-BALANZA: un producto por unidad con etiqueta de peso lee unidades. Es por diseño
+     (24-10); confirmar que se quiere así.
+   - MEDIO L2-TRUNCA: falso positivo (el redondeo es solo para productos por unidad).
+   - BAJO: tope de importe en etiquetas de balanza, packs solo con cantidades enteras, códigos
+     UPC-A de 12 dígitos, y ventas offline en cola si se cerró la caja antes de sincronizar.
+3. Productos que dé de alta un Cajero: el Dueño tiene que ponerles precio y reactivarlos desde
+   Inventario.
+4. Los equipos con el POS abierto toman el código nuevo al recargar la página (caché offline v8).
