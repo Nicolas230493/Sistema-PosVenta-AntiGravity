@@ -41,16 +41,42 @@ class Finding:
         return data
 
 
+# SPEC-PROD-30 §30.4.2: falsos positivos revisados. Se aceptan por firma exacta (código + archivo +
+# fragmento del código señalado): si aparece otro caso con el mismo código, se sigue reportando.
+ACCEPTED = [
+    {
+        'code': 'L2-TRUNCA',
+        'file': 'templates/sales/pos.html',
+        'detail_contains': 'item.fractional ? Math.round(value * 1000) / 1000 : Math.round(value)',
+        'reason': ('Falso positivo (revisado 05-11 y 09-11): el redondeo a entero es solo para productos por unidad; '
+                   'los fraccionables (kg, l, m) redondean a 3 decimales en la misma línea.'),
+    },
+]
+
+
+def accepted_reason(finding):
+    for rule in ACCEPTED:
+        if (finding.code == rule['code'] and finding.file == rule['file']
+                and rule['detail_contains'] in (finding.detail or '')):
+            return rule['reason']
+    return None
+
+
 @dataclass
 class AuditReport:
     findings: list = field(default_factory=list)
     checks: list = field(default_factory=list)   # (layer, nombre del control, cantidad de casos revisados)
     skipped: list = field(default_factory=list)  # (layer, motivo)
     extras: dict = field(default_factory=dict)   # datos de apoyo (p. ej. matriz de acceso por rol)
+    accepted: list = field(default_factory=list)  # (Finding, motivo): falsos positivos aceptados, no cuentan
 
     def add(self, *args, **kwargs):
         finding = Finding(*args, **kwargs)
-        self.findings.append(finding)
+        reason = accepted_reason(finding)
+        if reason:
+            self.accepted.append((finding, reason))
+        else:
+            self.findings.append(finding)
         return finding
 
     def check(self, layer, name, count=None):

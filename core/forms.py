@@ -1,4 +1,5 @@
 from django import forms
+from django.contrib.auth.forms import AuthenticationForm
 from .models import ConfiguracionSistema
 
 class ArqueoCiegoSelect(forms.NullBooleanSelect):
@@ -29,3 +30,17 @@ class ConfiguracionForm(forms.ModelForm):
                 ('false', 'Visible: ven el esperado antes de cerrar'),
             ]),
         }
+
+
+class ThrottledAuthenticationForm(AuthenticationForm):
+    """SPEC-PROD-30 §30.2.2: si el login está bloqueado, lo dice (en vez de "usuario o contraseña incorrectos")."""
+
+    def clean(self):
+        try:
+            return super().clean()
+        except forms.ValidationError:
+            seconds = getattr(self.request, 'login_locked_seconds', 0)
+            if seconds:
+                from .throttle import lock_message
+                raise forms.ValidationError(lock_message(seconds), code='locked')
+            raise

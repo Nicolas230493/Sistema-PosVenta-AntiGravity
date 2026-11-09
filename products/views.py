@@ -215,14 +215,26 @@ def download_backup(request):
     if not request.user.is_superuser:
         messages.error(request, "Solo el administrador del sistema puede descargar backups.")
         return redirect('dashboard')
-    db_path = os.path.join(BASE_DIR, 'db.sqlite3')
-    if os.path.exists(db_path):
-        timestamp = timezone.now().strftime('%Y-%m-%d_%H%M')
-        response = FileResponse(open(db_path, 'rb'), content_type='application/x-sqlite3')
-        response['Content-Disposition'] = f'attachment; filename=backup_impulso_smart_{timestamp}.sqlite3'
-        return response
-    messages.error(request, "No se encontró el archivo de base de datos.")
-    return redirect('products:admin_tools')
+    # SPEC-PROD-30 §30.1.1: antes copiaba db.sqlite3 y en PostgreSQL (Render) no encontraba nada.
+    # Ahora usa el motor que esté configurado (ver core/backup.py).
+    import shutil
+    import tempfile
+    from core.backup import create_backup
+
+    tmp = tempfile.mkdtemp(prefix='impulso-backup-')
+    try:
+        path = create_backup(tmp)
+        handle = open(path, 'rb')
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        logger.exception("No se pudo generar el backup")
+        messages.error(request, "No se pudo generar el backup. Revisá el registro del servidor.")
+        return redirect('products:admin_tools')
+    # El archivo ya está abierto: se puede borrar del disco y se sirve igual (Linux)
+    shutil.rmtree(tmp, ignore_errors=True)
+    ActivityLog.objects.create(user=request.user, action="Descarga de backup", module="Herramientas",
+                               details=os.path.basename(path))
+    return FileResponse(handle, as_attachment=True, filename=os.path.basename(path), content_type='application/gzip')
 
 @admin_required
 def bulk_price_update(request):

@@ -81,6 +81,7 @@ class Command(BaseCommand):
         if options['json']:
             data = json.dumps({
                 'findings': [f.as_dict() for f in report.sorted_findings()],
+                'accepted': [dict(f.as_dict(), reason=reason) for f, reason in report.accepted],
                 'counts': report.count_by_severity(),
                 'checks': report.checks, 'skipped': report.skipped,
             }, ensure_ascii=False, indent=2, default=str)

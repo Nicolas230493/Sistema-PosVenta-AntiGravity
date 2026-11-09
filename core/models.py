@@ -17,6 +17,24 @@ class ActivityLog(models.Model):
     def __str__(self):
         return f"{self.user} - {self.action} ({self.timestamp})"
 
+class LoginThrottle(models.Model):
+    """
+    SPEC-PROD-30 §30.2.2: intentos fallidos de login por usuario ("user:<nombre>") o por IP ("ip:<dirección>").
+    En la base y no en memoria: con varios procesos de gunicorn un contador en memoria se reparte.
+    """
+    key = models.CharField(max_length=190, unique=True)
+    failures = models.PositiveIntegerField(default=0)
+    first_failure = models.DateTimeField(null=True, blank=True)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Bloqueo de login"
+        verbose_name_plural = "Bloqueos de login"
+
+    def __str__(self):
+        return f"{self.key} ({self.failures} fallos)"
+
+
 class ConfiguracionSistema(models.Model):
     nombre_empresa = models.CharField(max_length=100, default="Impulso Smart")
     color_primario = models.CharField(max_length=7, default="#0ea5e9")

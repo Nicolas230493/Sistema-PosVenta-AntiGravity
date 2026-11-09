@@ -184,6 +184,8 @@
         let pending = [];
         try { pending = await queue.all(); } catch (e) { /* IndexedDB no disponible */ }
         const failed = pending.filter((s) => s.last_error);
+        // SPEC-PROD-30 §30.3.1: el servidor no deja cerrar la caja con ventas en la cola de algún equipo
+        if (window.ImpulsoDevice) window.ImpulsoDevice.report(pending.length);
 
         if (navigator.onLine) {
             setBadge(ui.netBadge, 'is-online');

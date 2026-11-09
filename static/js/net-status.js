@@ -5,15 +5,9 @@
  */
 (function () {
     'use strict';
-    if (window.POS_OFFLINE_CONFIG) return;  // pantalla del POS
 
     const DB_NAME = 'ImpulsoPOS_DB';
     const QUEUE_STORE = 'offline_sales_queue';
-    const badge = document.getElementById('pos-net-badge');
-    const text = document.getElementById('pos-net-text');
-    const pending = document.getElementById('pos-pending-badge');
-    const pendingText = document.getElementById('pos-pending-text');
-    if (!badge) return;
 
     // Abre la base solo si ya existe: si se creara vacía acá, pos-offline.js no podría crear sus stores.
     function countPending() {
@@ -33,6 +27,16 @@
         });
     }
 
+    // SPEC-PROD-30 §30.3.1: la pantalla de cierre de caja lo usa para revisar la cola de este equipo
+    window.ImpulsoOffline = { countPending };
+    if (window.POS_OFFLINE_CONFIG) return;  // pantalla del POS: el semáforo lo maneja pos-offline.js
+
+    const badge = document.getElementById('pos-net-badge');
+    const text = document.getElementById('pos-net-text');
+    const pending = document.getElementById('pos-pending-badge');
+    const pendingText = document.getElementById('pos-pending-text');
+    if (!badge) return;
+
     async function render() {
         const online = navigator.onLine;
         badge.className = `net-pill ${online ? 'is-online' : 'is-offline'}`;
@@ -43,9 +47,11 @@
             if (pendingText) pendingText.textContent = count === 1 ? '1 venta por sincronizar' : `${count} ventas por sincronizar`;
             pending.title = 'Abrí el POS con conexión para enviarlas al servidor';
         }
+        if (window.ImpulsoDevice) window.ImpulsoDevice.report(count);
     }
 
     window.addEventListener('online', render);
     window.addEventListener('offline', render);
+    setInterval(render, 60000);
     render();
 })();

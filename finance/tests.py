@@ -302,7 +302,9 @@ class BlindCloseTests(TestCase):
         whatsapp = self.client.get(reverse('finance:whatsapp_report', args=[self.session.id]))
         self.assertRedirects(whatsapp, reverse('finance:cash_dashboard'), fetch_redirect_response=False)
 
-    def test_manager_sees_figures_after_close_and_admin_always(self):
+    def test_manager_stays_blind_after_close_and_admin_always_sees(self):
+        # SPEC-PROD-30 §30.3.2 reemplaza la regla de SPEC-UI-12 ("el Encargado ve las cifras al cerrar"):
+        # con arqueo ciego, esperado y diferencia los ve solo el Administrador, abierta o cerrada la caja.
         self._sell('1.000', [{'method_id': self.cash.id, 'amount': '1234.56'}, {'method_id': self.qr.id, 'amount': '2765.44'}])
         self.client.force_login(self.admin)
         self.assertContains(self.client.get(reverse('finance:cash_dashboard')), '2234,56')
@@ -311,8 +313,15 @@ class BlindCloseTests(TestCase):
         self.client.force_login(encargado)
         self.client.post(reverse('finance:close_cash'), {'declared_cash': '2234.56', 'declared_digital': '2765.44'})
         report = self.client.get(reverse('finance:cash_session_report', args=[self.session.id]))
+        self.assertTrue(report.context['blind'])
+        self.assertContains(report, 'id="blind-closed-note"')
+        pdf = self.client.get(reverse('finance:export_cash_report', args=[self.session.id]))
+        self.assertRedirects(pdf, reverse('finance:cash_dashboard'), fetch_redirect_response=False)
+
+        self.client.force_login(self.admin)
+        report = self.client.get(reverse('finance:cash_session_report', args=[self.session.id]))
         self.assertFalse(report.context['blind'])
-        self.assertContains(report, '2234,56')
+        self.assertContains(report, 'Sin diferencias')
         pdf = self.client.get(reverse('finance:export_cash_report', args=[self.session.id]))
         self.assertEqual(pdf['Content-Type'], 'application/pdf')
 

@@ -66,7 +66,7 @@
                         <span class="fw-bold num">${{ session.total_expenses }}</span>
                     </div>
                     <div class="blind-note mb-1">
-                        <i class="bi bi-eye-slash"></i><div><strong>Arqueo ciego:</strong> el efectivo esperado se informa recién al cerrar la caja.</div>
+                        <i class="bi bi-eye-slash"></i><div><strong>Arqueo ciego:</strong> el efectivo esperado y la diferencia los revisa el Administrador.</div>
                     </div>
                     {% else %}
                     <div class="d-flex justify-content-between mb-2 text-ok">
@@ -213,9 +213,9 @@
                 <tr>
                     <th class="ps-3">Fecha Cierre</th>
                     <th>Usuario</th>
-                    <th class="text-end">Esperado</th>
+                    {% if not blind %}<th class="text-end">Esperado</th>{% endif %}
                     <th class="text-end">Declarado</th>
-                    <th>Diferencia</th>
+                    {% if not blind %}<th>Diferencia</th>{% endif %}
                     <th class="text-end pe-3" data-export="skip">Acciones</th>
                 </tr>
             </thead>
@@ -227,9 +227,9 @@
                             <div class="small text-muted">{{ s.end_date|date:"H:i" }}</div>
                         </td>
                         <td>{{ s.user.username }}</td>
-                        <td class="text-end num">${{ s.expected_final_amount }}</td>
+                        {% if not blind %}<td class="text-end num">${{ s.expected_final_amount }}</td>{% endif %}
                         <td class="text-end fw-bold num">${{ s.declared_cash|default:s.real_final_amount }}</td>
-                        <td>
+                        {% if not blind %}<td>
                             {% if s.difference is None %}
                                 <span class="chip">Sin arqueo</span>
                             {% elif s.difference == 0 %}
@@ -239,22 +239,24 @@
                             {% else %}
                                 <span class="stock-chip stock-out num">Faltante ${{ s.difference }}</span>
                             {% endif %}
-                        </td>
+                        </td>{% endif %}
                         <td class="text-end pe-3 text-nowrap" data-export="skip">
                             <a href="{% url 'finance:cash_session_report' pk=s.pk %}" class="btn btn-outline-primary btn-sm rounded-pill me-1">
                                 <i class="bi bi-clipboard-data me-1"></i>Ver cierre
                             </a>
+                            {% if not blind %}
                             <a href="{% url 'finance:whatsapp_report' pk=s.pk %}" class="btn btn-outline-success btn-sm rounded-pill me-1" target="_blank" title="WhatsApp">
                                 <i class="bi bi-whatsapp"></i>
                             </a>
                             <a href="{% url 'finance:export_cash_report' pk=s.pk %}" class="btn btn-outline-secondary btn-sm rounded-pill" target="_blank" title="Reporte PDF">
                                 <i class="bi bi-file-earmark-pdf"></i>
                             </a>
+                            {% endif %}
                         </td>
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="6" class="empty-state">No hay sesiones cerradas registradas.</td>
+                        <td colspan="{% if blind %}4{% else %}6{% endif %}" class="empty-state">No hay sesiones cerradas registradas.</td>
                     </tr>
                 {% endfor %}
             </tbody>

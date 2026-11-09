@@ -12,6 +12,9 @@ from .models import CashExpense, CashSession, PaymentMethod
 from .treasury import TreasuryError, operating_expenses, session_float_in, transfer_session_close
 
 ZERO = Decimal('0.00')
+# SPEC-PROD-30 §30.3.1: avisos de equipos con ventas offline que cuentan para bloquear el cierre.
+# Un equipo que no avisa hace más de esto se considera fuera de uso (el bloqueo no queda para siempre).
+PENDING_DEVICE_WINDOW_HOURS = 12
 CASH_METHOD_NAME = 'Efectivo'
 
 
@@ -177,7 +180,25 @@ def session_forced_adjustments(session):
     return rows, total_amount
 
 
-def close_session(*, user, declared_cash, declared_digital, notes='', next_shift_float=None):
+def devices_with_pending_sales():
+    """Equipos que en las últimas PENDING_DEVICE_WINDOW_HOURS informaron ventas offline sin sincronizar."""
+    from datetime import timedelta
+    from .models import PosDevice
+
+    since = timezone.now() - timedelta(hours=PENDING_DEVICE_WINDOW_HOURS)
+    return PosDevice.objects.filter(pending_sales__gt=0, last_seen__gte=since).select_related('user').order_by('-last_seen')
+
+
+def pending_sales_message(devices):
+    total = sum(d.pending_sales for d in devices)
+    detail = '; '.join(
+        f"{d.label or 'equipo'} ({d.user.username if d.user else 'sin usuario'}): {d.pending_sales}" for d in devices)
+    return (f"No se puede cerrar la caja: hay {total} venta{'s' if total != 1 else ''} sin conexión todavía sin "
+            f"sincronizar ({detail}). Abrí el POS en ese equipo con internet y tocá «Sincronizar ahora»; "
+            f"si no, esas ventas entrarían al turno siguiente y el arqueo daría un faltante falso.")
+
+
+def close_session(*, user, declared_cash, declared_digital, notes='', next_shift_float=None, force_pending=False):
     """
     SPEC-FIN-06 §6.1: cierre ciego. El esperado se calcula aquí, en el POST de cierre;
     la diferencia queda registrada de forma irreversible.
@@ -196,6 +217,12 @@ def close_session(*, user, declared_cash, declared_digital, notes='', next_shift
             raise CashError("El fondo para el próximo turno no puede superar el efectivo contado.")
 
     from core.models import ActivityLog
+
+    # SPEC-PROD-30 §30.3.1: con ventas offline en algún equipo, el cierre se bloquea.
+    # Solo el Administrador puede forzarlo (ej. un equipo roto con la cola perdida); queda registrado.
+    pending = list(devices_with_pending_sales())
+    if pending and not force_pending:
+        raise CashError(pending_sales_message(pending))
 
     with transaction.atomic():
         session = CashSession.objects.select_for_update().filter(is_open=True).order_by('-id').first()
@@ -216,6 +243,10 @@ def close_session(*, user, declared_cash, declared_digital, notes='', next_shift
         )
         session.is_open = False
         session.save()
+        if pending:
+            ActivityLog.objects.create(
+                user=user, action=f"Cierre forzado de Caja #{session.id} con ventas offline pendientes",
+                module="Caja", details=pending_sales_message(pending))
         try:
             transfers = transfer_session_close(session, user)
         except TreasuryError as e:

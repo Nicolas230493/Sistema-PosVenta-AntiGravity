@@ -7,6 +7,22 @@
 <!-- SPEC-POS-UX-27 §27.2.3: formulario de cierre y resumen lado a lado (sin scroll interminable) -->
 <div class="row g-3">
     <div class="col-lg-7">
+        <!-- SPEC-PROD-30 §30.3.1: ventas offline sin sincronizar bloquean el cierre -->
+        {% if pending_devices %}
+        <div class="alert alert-danger" id="pending-offline-alert" role="alert">
+            <div class="fw-bold mb-1"><i class="bi bi-cloud-slash me-1"></i>Hay ventas sin conexión todavía sin sincronizar</div>
+            <ul class="mb-2 small">
+                {% for d in pending_devices %}
+                <li><strong>{{ d.pending_sales }}</strong> venta{{ d.pending_sales|pluralize }} en {{ d.label|default:"un equipo" }} ({{ d.user.username|default:"sin usuario" }}) · último aviso hace {{ d.last_seen|timesince }}</li>
+                {% endfor %}
+            </ul>
+            <div class="small">Abrí el POS en ese equipo con internet y tocá «Sincronizar ahora». Si se cierra igual, esas ventas entran al turno siguiente y el arqueo da un faltante que no es real.</div>
+        </div>
+        {% endif %}
+        <div class="alert alert-danger" id="local-pending-alert" role="alert" hidden>
+            <i class="bi bi-cloud-slash me-1"></i><strong>Este equipo tiene <span id="local-pending-count">0</span> venta(s) sin sincronizar.</strong>
+            <a href="{% url 'sales:pos' %}" class="alert-link">Abrí el POS para enviarlas</a> antes de cerrar.
+        </div>
         <!-- SPEC-UX-18 Etapa 3: cierre por pasos. Sin JavaScript se ven los tres pasos juntos. -->
         <form method="post" class="panel" id="close-cash-form" novalidate>
             {% csrf_token %}
@@ -30,7 +46,7 @@
                     {% if blind %}
                     <div class="blind-note mb-3">
                         <i class="bi bi-eye-slash"></i>
-                        <div><strong>Arqueo ciego:</strong> contá el efectivo y los comprobantes que tenés físicamente. El sistema no muestra el monto esperado; la diferencia se informa al cerrar.</div>
+                        <div><strong>Arqueo ciego:</strong> contá el efectivo y los comprobantes que tenés físicamente. El sistema no muestra el monto esperado; la diferencia la revisa el Administrador.</div>
                     </div>
                     {% endif %}
                     <label class="form-label fw-bold small text-uppercase text-muted" for="declared-cash">Efectivo Físico en Cajón ($)</label>
@@ -87,9 +103,15 @@
                     <label class="form-label fw-bold small" for="close-notes">Observaciones de Cierre</label>
                     <textarea name="notes" id="close-notes" class="form-control mb-3" rows="2" placeholder="Opcional: novedades, diferencias, etc."></textarea>
 
+                    {% if can_force_pending %}
+                    <div class="form-check mb-3" id="force-pending-box"{% if not pending_devices %} hidden{% endif %}>
+                        <input class="form-check-input" type="checkbox" name="force_pending" value="1" id="force-pending">
+                        <label class="form-check-label small" for="force-pending">Cerrar igual con ventas sin sincronizar (solo Administrador; queda registrado en la auditoría)</label>
+                    </div>
+                    {% endif %}
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-outline-secondary btn-xl px-4 js-only" data-prev hidden><i class="bi bi-arrow-left"></i></button>
-                        <button type="submit" class="btn btn-danger btn-xl flex-grow-1 fw-bold"
+                        <button type="submit" id="close-submit" class="btn btn-danger btn-xl flex-grow-1 fw-bold"{% if pending_devices and not can_force_pending %} disabled{% endif %}
                                 onclick="return confirm('El cierre es irreversible. ¿Confirmás los montos contados?');">
                             <i class="bi bi-lock me-2"></i>CERRAR CAJA (IRREVERSIBLE)
                         </button>
@@ -115,7 +137,7 @@
                         <div class="review-row"><span>Efectivo al sobre de Caja Grande</span><strong class="num" id="review-envelope">$0,00</strong></div>
                     </div>
                     {% if blind %}
-                    <div class="blind-note mt-3"><i class="bi bi-eye-slash"></i><div>El esperado del sistema y la diferencia se informan al cerrar.</div></div>
+                    <div class="blind-note mt-3"><i class="bi bi-eye-slash"></i><div>El esperado del sistema y la diferencia los revisa el Administrador.</div></div>
                     {% endif %}
                 </div>
             </div>
@@ -242,6 +264,30 @@
     denomInputs.concat(coins).forEach((i) => i.addEventListener('input', sumDenoms));
     [cash, digital, nextFloat].forEach((i) => i.addEventListener('input', renderReview));
     renderReview();
+
+    // SPEC-PROD-30 §30.3.1: el servidor conoce los avisos de cada equipo; además se mira la cola
+    // de ESTE equipo (puede tener ventas que todavía no avisó). Forzar solo lo puede el Administrador.
+    const submit = document.getElementById('close-submit');
+    const force = document.getElementById('force-pending');
+    const serverPending = {{ pending_devices|length }};
+    let localPending = 0;
+    function syncSubmit() {
+        const blocked = (serverPending || localPending) && !(force && force.checked);
+        submit.disabled = Boolean(blocked);
+    }
+    if (force) force.addEventListener('change', syncSubmit);
+    document.addEventListener('DOMContentLoaded', async () => {
+        if (!window.ImpulsoOffline) return;
+        localPending = await window.ImpulsoOffline.countPending();
+        if (localPending) {
+            document.getElementById('local-pending-count').textContent = localPending;
+            document.getElementById('local-pending-alert').hidden = false;
+            const box = document.getElementById('force-pending-box');
+            if (box) box.hidden = false;
+        }
+        syncSubmit();
+    });
+    syncSubmit();
 })();
 </script>
 {% endblock %}

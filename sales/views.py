@@ -8,7 +8,7 @@ from products.models import Product, PriceList, ProductPrice, InventoryMovement
 from customers.models import Customer, CurrentAccount
 from customers.phones import whatsapp_number
 from finance.models import CashSession, PaymentMethod
-from core.decorators import cash_session_required, manager_required
+from core.decorators import arqueo_ciego_activo, cash_session_required, es_encargado_o_admin, manager_required
 from .models import Sale, SaleDetail, SaleReturn, SaleReturnDetail, Promotion
 from .services import (
     SaleError, create_sale, DEFAULT_CUSTOMER_DNI, cancel_sale, complete_reservation,
@@ -166,6 +166,32 @@ def pos_view(request):
     if last_sale_id or has_messages:
         response['X-POS-No-Cache'] = '1'
     return response
+
+
+DEVICE_ID_RE = __import__('re').compile(r'^[A-Za-z0-9-]{8,64}$')
+
+
+@login_required
+@require_POST
+def device_status(request):
+    """SPEC-PROD-30 §30.3.1: el equipo informa cuántas ventas offline tiene en cola (device-report.js)."""
+    from finance.models import PosDevice
+
+    try:
+        payload = json.loads(request.body or b'{}')
+        device_id = str(payload.get('device_id', ''))
+        pending = int(payload.get('pending', 0))
+    except (ValueError, TypeError, AttributeError):
+        return JsonResponse({'ok': False, 'error': 'Datos inválidos.'}, status=400)
+    if not DEVICE_ID_RE.match(device_id) or not (0 <= pending <= 100000):
+        return JsonResponse({'ok': False, 'error': 'Datos inválidos.'}, status=400)
+    PosDevice.objects.update_or_create(device_id=device_id, defaults={
+        'pending_sales': pending,
+        'user': request.user,
+        'label': str(payload.get('label', ''))[:80],
+        'last_seen': timezone.now(),
+    })
+    return JsonResponse({'ok': True})
 
 
 @login_required
@@ -370,6 +396,9 @@ def sale_list(request):
         sales = sales.filter(fecha_hora__lt=day_start(hasta + timedelta(days=1)))
     page_obj, query_string = paginate(request, sales)
     return render(request, 'sales/sale_list.html', {
+        # SPEC-PROD-30 §30.3.2: con arqueo ciego, el Cajero no ve los importes (sumándolos se deduce lo
+        # recaudado). Encargado y Administrador los ven siempre.
+        'mask_amounts': arqueo_ciego_activo() and not es_encargado_o_admin(request.user),
         'sales': page_obj.object_list,
         'page_obj': page_obj,
         'query_string': query_string,

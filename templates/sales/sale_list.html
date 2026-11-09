@@ -7,9 +7,11 @@
         <h2>Registro de transacciones</h2>
         <p>Comprobantes, anulaciones y devoluciones de cada venta.</p>
     </div>
+    {% if not mask_amounts %}
     <a href="{% url 'sales:export_consolidated_report' %}" class="btn btn-primary">
         <i class="bi bi-file-earmark-pdf me-2"></i>Reporte de recaudación
     </a>
+    {% endif %}
 </div>
 
 <!-- SPEC-FIX-25 R1: filtro por fechas -->
@@ -73,7 +75,7 @@
                         </span>
                     </td>
                     <td class="num text-end fw-bold {% if sale.is_cancelled %}text-decoration-line-through text-muted{% else %}text-body{% endif %}">
-                        ${{ sale.total_amount }}
+                        {% if mask_amounts %}<span class="text-muted" title="Arqueo ciego: el importe lo ven Encargado y Administrador">$ •••••</span>{% else %}${{ sale.total_amount }}{% endif %}
                     </td>
                     <td class="text-end">
                         <div class="row-actions">

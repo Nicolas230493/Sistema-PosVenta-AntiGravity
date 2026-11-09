@@ -11,7 +11,7 @@
  * El resto de las páginas del sistema no usan la caché del POS.
  */
 const DEV_MODE = false;  // la vista sales.views.service_worker lo pone en true con DEBUG=True
-const CACHE_NAME = 'impulso-pos-v10';  // v10: SPEC-POS-UI-29 (panel de cobro)
+const CACHE_NAME = 'impulso-pos-v11';  // v11: SPEC-PROD-30 (aviso de ventas offline pendientes)
 const POS_PATH = '/pos/';
 const CATALOG_PATH = `${POS_PATH}api/catalog/`;
 const PAGE_NETWORK_TIMEOUT_MS = 4000;

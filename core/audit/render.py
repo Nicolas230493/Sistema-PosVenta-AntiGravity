@@ -23,7 +23,10 @@ def render_console(report, quiet=False, style=None):
         lines.append(f"(omitido) Capa {layer or '-'}: {reason}")
     counts = report.count_by_severity()
     summary = ' | '.join(f"{name}: {counts[name]}" for name in SEVERITIES)
-    lines.append(f"Controles ejecutados: {len(report.checks)} — Hallazgos: {len(report.findings)} ({summary})")
+    for finding, reason in report.accepted:
+        lines.append(f"(aceptado) {finding.code} {finding.location}: {reason}")
+    lines.append(f"Controles ejecutados: {len(report.checks)} — Hallazgos: {len(report.findings)} ({summary})"
+                 + (f" — Aceptados como falso positivo: {len(report.accepted)}" if report.accepted else ''))
     lines.append(f"Duración: {report.extras.get('elapsed', '?')} s")
     return '\n'.join(lines)
 
@@ -53,6 +56,10 @@ def render_markdown(report):
         for i, f in enumerate(items, 1):
             title = f"**{_cell(f.title)}**" + (f"<br>{_cell(f.detail)}" if f.detail else '')
             out.append(f"| {i} | {f.layer} | `{f.code}` | {title} | `{_cell(f.location)}` | {_cell(f.reproduce)} | {_cell(f.fix)} |")
+        out.append('')
+    if report.accepted:
+        out += ['## Aceptados (falsos positivos revisados)', '', '| Código | Archivo:línea | Motivo |', '|---|---|---|']
+        out += [f"| `{f.code}` | `{_cell(f.location)}` | {_cell(reason)} |" for f, reason in report.accepted]
         out.append('')
     matrix = report.extras.get('access_matrix')
     if matrix:

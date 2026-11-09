@@ -62,6 +62,17 @@ if IS_PRODUCTION:
 # SPEC-FIX-15 §15.1: bloqueo de cuentas a los 30 días de date_joined (solo para demos/pruebas)
 ENABLE_TRIAL_EXPIRATION = os.getenv('ENABLE_TRIAL_EXPIRATION', 'False').lower() in ('true', '1')
 
+# SPEC-PROD-30 §30.2.2: freno de fuerza bruta en el login (core/throttle.py)
+LOGIN_MAX_FAILURES = int(os.getenv('LOGIN_MAX_FAILURES', '5'))
+LOGIN_IP_MAX_FAILURES = int(os.getenv('LOGIN_IP_MAX_FAILURES', '20'))
+LOGIN_LOCK_MINUTES = int(os.getenv('LOGIN_LOCK_MINUTES', '15'))
+# Detrás del proxy de Render la IP real llega en X-Forwarded-For; en local no se confía en esa cabecera
+LOGIN_TRUST_X_FORWARDED_FOR = os.getenv('LOGIN_TRUST_X_FORWARDED_FOR', str(IS_PRODUCTION)).lower() in ('true', '1', 'yes')
+
+# SPEC-PROD-30 §30.2.3: sesión de 12 h (un turno largo) en lugar de 2 semanas: en una PC de mostrador
+# compartida, quien llega al día siguiente tiene que entrar con su usuario.
+SESSION_COOKIE_AGE = int(float(os.getenv('SESSION_COOKIE_AGE_HOURS', '12')) * 3600)
+
 # SPEC-BLIND-28 §28.2: arqueo ciego (SPEC-FIN-06) para quien no es Administrador.
 # Valor por defecto del servidor; el Administrador lo puede cambiar en Configuración sin redeploy
 # (ConfiguracionSistema.arqueo_ciego: vacío = usar este valor).

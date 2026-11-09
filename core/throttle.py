@@ -1,0 +1,95 @@
+"""
+SPEC-PROD-30 §30.2.2: freno de fuerza bruta en el login.
+
+- Por usuario: LOGIN_MAX_FAILURES (5) fallos seguidos lo bloquean LOGIN_LOCK_MINUTES (15) minutos,
+  aunque después se escriba bien la contraseña. Un login correcto pone el contador en cero.
+- Por IP: LOGIN_IP_MAX_FAILURES (20) fallos dentro de la ventana bloquean la IP (frena a quien prueba
+  muchos usuarios distintos). Un login correcto no la limpia: la ventana vence sola.
+El bloqueo lo aplica core.backends (cubre el login del sistema y el de /admin/).
+"""
+import ipaddress
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
+
+
+def _setting(name, default):
+    return getattr(settings, name, default)
+
+
+def _user_key(username):
+    return f"user:{(username or '').strip().lower()}"[:190]
+
+
+def client_ip(request):
+    """IP del cliente. Detrás del proxy de Render se toma la última de X-Forwarded-For (la que vio el proxy)."""
+    if request is None:
+        return ''
+    value = request.META.get('REMOTE_ADDR') or ''
+    if _setting('LOGIN_TRUST_X_FORWARDED_FOR', False):
+        forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
+        if forwarded:
+            value = forwarded.split(',')[-1].strip()
+    # Solo direcciones válidas: en PostgreSQL ActivityLog.ip_address es de tipo inet
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return ''
+
+
+def _ip_key(request):
+    ip = client_ip(request)
+    return f"ip:{ip}" if ip else None
+
+
+def seconds_locked(username, request):
+    """Segundos que faltan para poder intentar de nuevo (0 = no hay bloqueo)."""
+    from .models import LoginThrottle
+
+    keys = [_user_key(username)]
+    ip_key = _ip_key(request)
+    if ip_key:
+        keys.append(ip_key)
+    now = timezone.now()
+    until = (LoginThrottle.objects.filter(key__in=keys, locked_until__gt=now)
+             .order_by('-locked_until').values_list('locked_until', flat=True).first())
+    return int((until - now).total_seconds()) + 1 if until else 0
+
+
+def register_failure(username, request):
+    from .models import ActivityLog, LoginThrottle
+
+    window = timedelta(minutes=_setting('LOGIN_LOCK_MINUTES', 15))
+    now = timezone.now()
+    targets = [(_user_key(username), _setting('LOGIN_MAX_FAILURES', 5))]
+    ip_key = _ip_key(request)
+    if ip_key:
+        targets.append((ip_key, _setting('LOGIN_IP_MAX_FAILURES', 20)))
+    with transaction.atomic():
+        for key, limit in targets:
+            row, _ = LoginThrottle.objects.select_for_update().get_or_create(key=key)
+            if row.first_failure is None or now - row.first_failure > window:
+                row.failures, row.first_failure = 0, now
+            row.failures += 1
+            if row.failures >= limit:
+                row.locked_until = now + window
+                row.failures, row.first_failure = 0, None
+                ActivityLog.objects.create(
+                    user=None, action=f"Login bloqueado {window.seconds // 60} min ({key})", module="Seguridad",
+                    details=f"{limit} intentos fallidos. IP {client_ip(request) or 'desconocida'}",
+                    ip_address=client_ip(request) or None)
+            row.save()
+
+
+def reset_user(username):
+    from .models import LoginThrottle
+
+    LoginThrottle.objects.filter(key=_user_key(username)).delete()
+
+
+def lock_message(seconds):
+    minutes = max(1, (seconds + 59) // 60)
+    return (f"Demasiados intentos fallidos. Por seguridad el ingreso quedó bloqueado: "
+            f"probá de nuevo en {minutes} minuto{'s' if minutes != 1 else ''}.")

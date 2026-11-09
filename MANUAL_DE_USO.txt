@@ -2,7 +2,8 @@
               IMPULSO SMART POS — MANUAL DE INSTRUCCIONES
                  Sistema de Punto de Venta y Gestión Comercial
 ======================================================================
-Versión del manual: 02/11/2026 (corresponde al código en main, commit 555ba60)
+Versión del manual: 09/11/2026 (incluye las specs 27 a 30: caja unificada, arqueo ciego
+configurable, POS de alta densidad, panel de cobro y blindaje de producción)
 
 Cómo leer este manual
   ★  = PUNTO FUERTE del sistema (lo que lo distingue de un POS común)
@@ -214,6 +215,13 @@ quedan hasta que se cierran.
   APERTURA
   → Caja → "Abrir caja" → monto inicial. El sistema SUGIERE el fondo de
     cambio que dejó el turno anterior.
+  → Si se entra al POS sin caja abierta, el sistema lleva solo a la
+    pantalla "Apertura de Caja" y, al abrirla, vuelve al POS.
+  → En el Dashboard, la tira de arriba muestra el estado de la caja:
+    cerrada (botón "Abrir Caja Ahora") o abierta (hora de inicio y
+    accesos a POS, Caja Chica y Cerrar Caja). El Administrador ve además
+    responsable, fondo, efectivo esperado y digital; el Cajero, solo la
+    cantidad de ventas del turno.
 
   DURANTE EL TURNO
   → Vender en el POS (sección 7).
@@ -223,6 +231,8 @@ quedan hasta que se cierran.
   → Cobros de fiado a clientes: Clientes → cliente → "Registrar pago".
 
   CIERRE
+  → Antes de cerrar: que ningún equipo tenga ventas "por sincronizar"
+    (semáforo de arriba). Si hay, el sistema NO deja cerrar (sección 10).
   → Cerrar Caja → contar efectivo → comprobantes digitales → dejar fondo
     de cambio → confirmar (sección 10).
   → Se genera el reporte de cierre (pantalla, PDF y WhatsApp).
@@ -231,10 +241,30 @@ quedan hasta que se cierran.
 ======================================================================
 7. PUNTO DE VENTA (POS) EN DETALLE
 ======================================================================
-Pantalla en dos paneles:
-  Izquierda: buscador + chips de categoría + grilla de productos.
+Pantalla en dos paneles que entran completos al 100 % de zoom (no hace
+falta achicar el navegador con Ctrl −). Solo se desplazan la grilla de
+productos y la lista del carrito; el total, el cobro y CONFIRMAR quedan
+siempre fijos abajo.
+  Izquierda: buscador + filtros + grilla de productos.
   Derecha:   carrito, cliente, lista de precios, modo Venta/Seña,
              descuento/recargo, cobro y total.
+
+FILTROS RÁPIDOS (junto a las categorías)
+  ★ 🔥 Más Vendidos: los 24 productos que salieron en más tickets en los
+    últimos 30 días, del más vendido al menos.
+  ★ 🏷️ Promociones Activas: productos con una promoción vigente hoy.
+  - Las tarjetas avisan el stock ANTES de tocarlas: agotado = borde rojo
+    punteado y atenuada ("sin stock ⟳": la venta genera auto-ajuste);
+    stock crítico = acento ámbar.
+
+MODO KIOSKO / VISTA COMPACTA
+  → Botón "🖥️ Modo Kiosko" arriba: oculta el menú y la barra secundaria y
+    pasa a pantalla completa. Quedan visibles el semáforo de red, el
+    estado de la caja y "Salir de Kiosko".
+  → Para salir: el botón, o Esc (con texto en el buscador, el primer Esc
+    lo limpia y el segundo sale). Cada equipo recuerda el modo.
+  - El menú lateral también se puede contraer a una columna de íconos
+    con el botón ☰ (pasando el mouse se ve el nombre).
 
 AGREGAR PRODUCTOS
   ★ Un único buscador con foco permanente:
@@ -260,9 +290,16 @@ CLIENTE Y LISTA DE PRECIOS
   - Canje de puntos (solo clientes identificados; 1 punto = $1).
 
 COBRO
-  ★ Botones de pago rápido por medio (un toque = cobrado).
-  ★ "Pago mixto": varias filas de medio + monto + N° de comprobante. El
-    sistema avisa si falta o sobra dinero; debe cerrar exacto.
+  ★ Botones de pago rápido con ícono: arriba los 3 más usados (Efectivo,
+    Transferencia, Mercado Pago); abajo los demás (Débito/Crédito,
+    Cuenta Corriente) y "Pago mixto". El medio elegido se marca en azul
+    con un tilde, y al lado de "Cobro" se lee cuál es antes de apretar F9.
+  ★ "Pago mixto": varias filas de medio + monto + N° de comprobante. Si
+    la suma no coincide con el total, los montos se marcan en ROJO y
+    CONFIRMAR queda bloqueado hasta que cuadre.
+  - "Descuento, recargo y ticket" se abre como acordeón; cerrado muestra
+    lo cargado (ej. −$500,00 · 80mm).
+  - El total se achica solo para que montos grandes no se corten.
   - Cuenta Corriente (fiado): respeta el límite de crédito del cliente.
   - Descuento manual o recargo.
   - Las promociones vigentes se aplican solas (sección 16).
@@ -278,8 +315,8 @@ ATAJOS DE TECLADO
     Esc → limpiar búsqueda
 
 En celular aparece un botón flotante de "carrito".
-! Para vender debe haber una caja abierta; si no, el POS lo indica y
-  ofrece abrirla.
+! Para vender debe haber una caja abierta; si no, el POS lleva a la
+  pantalla de apertura.
 
 
 ======================================================================
@@ -341,6 +378,9 @@ DEVOLUCIÓN PARCIAL (Encargado/Administrador)
 HISTORIAL DE VENTAS
   - Paginado de a 50, con filtro por fechas. Muestra estado, medios
     ("Mixto (...)"), y botones de ticket, PDF y WhatsApp.
+  - Con arqueo ciego activo, el CAJERO ve los importes como "$ •••••"
+    (sumándolos se podría deducir lo recaudado). Encargado y
+    Administrador los ven siempre. Los tickets se pueden reimprimir.
   - Reporte consolidado exportable.
 
 
@@ -361,9 +401,35 @@ HISTORIAL DE VENTAS
   (Enter avanza de paso; no cierra la caja por error.)
 
 ★ ARQUEO CIEGO: Cajeros y Encargados NO ven el monto esperado, ni las
-  ventas en efectivo del turno, ni la utilidad del día mientras la caja
-  está abierta. Tampoco pueden sacar el "Reporte X" de la caja abierta.
-  El Administrador sí ve el esperado y la diferencia proyectada.
+  ventas en efectivo del turno, ni la utilidad del día, ni la DIFERENCIA
+  (faltante/sobrante): ni con la caja abierta ni después de cerrarla.
+  Al cerrar, el cajero solo ve "Caja cerrada. El Administrador revisa el
+  resultado del arqueo". El reporte, el PDF y el WhatsApp del cierre con
+  la diferencia los ve solo el Administrador. En el Dashboard, el cajero
+  ve cantidad de ventas, nunca pesos.
+
+★ INTERRUPTOR CIEGO / VISIBLE (Configuración → "Arqueo de caja", solo
+  Administrador; se aplica al instante):
+    - Valor del servidor (variable CASHIER_BLIND_MODE, por defecto ciego)
+    - Ciego
+    - Visible: Cajeros y Encargados ven el esperado antes de cerrar.
+
+★ VENTAS SIN CONEXIÓN PENDIENTES: cada equipo le avisa al servidor
+  cuántas ventas offline tiene sin sincronizar. Si alguno tiene, la
+  caja NO se puede cerrar: la pantalla muestra qué equipo y cuántas.
+  → Abrir el POS en ese equipo con internet y tocar "Sincronizar ahora".
+  ! Si no, esas ventas entrarían al turno siguiente y el arqueo daría un
+    faltante que no es real.
+  - Solo el Administrador puede cerrar igual (casilla "Cerrar igual…",
+    ej. un equipo roto): queda registrado en el log de actividad.
+  - Un equipo que no avisa hace más de 12 h deja de contar.
+  ! Un equipo SIN internet no puede avisar: la pantalla de cierre del
+    propio equipo igual revisa su cola y bloquea el botón.
+
+PRUEBA EN EL NAVEGADOR (solo en una base de prueba)
+  python manage.py preparar_arqueo_ciego --escenario A|B|C --cajero <usuario> --confirmar
+  A: exacto ($0) · B: faltante (−$2.500) · C: sobrante (+$1.200) con
+  ajuste forzoso. Deja la caja abierta para cerrarla a mano.
 
 RESULTADO DEL CIERRE
   - Se guarda: declarado, esperado (calculado por el sistema en el
@@ -598,14 +664,23 @@ REPORTE DE CIERRE DE TURNO: ver sección 10.
 ======================================================================
 18. CONFIGURACIÓN Y HERRAMIENTAS DEL ADMINISTRADOR
 ======================================================================
-CONFIGURACIÓN: empresa, logo, color de la marca (el texto encima se ajusta
-solo para que sea legible), modo oscuro, días de alerta de vencimiento,
-balanza. Cada equipo puede elegir claro u oscuro por su cuenta.
+CONFIGURACIÓN (solo Administrador): empresa, logo, color de la marca (el
+texto encima se ajusta solo para que sea legible), modo oscuro, días de
+alerta de vencimiento, balanza y modo de arqueo (ciego / visible, ver
+sección 10). Cada equipo puede elegir claro u oscuro por su cuenta.
 
 HERRAMIENTAS
   - Actualización masiva de precios por categoría y porcentaje (acepta
     "10,5"); queda en el historial de precios.
-  - Descarga de respaldo de la base de datos (cuando se usa SQLite).
+  ★ "Descargar backup" (solo superusuario): funciona con SQLite y con
+    PostgreSQL (Render). SQLite → copia comprimida .sqlite3.gz;
+    PostgreSQL → volcado .json.gz. Queda registrado quién lo bajó.
+    Restaurar un .json.gz en una base vacía:
+      python manage.py migrate
+      python manage.py loaddata backup_impulso_smart_AAAA-MM-DD_HHMMSS.json.gz
+    Restaurar un .sqlite3.gz: descomprimirlo y usarlo como db.sqlite3.
+  - Por comando (para programarlo, ej. todas las noches):
+      python manage.py backup_database --output-dir backups --keep 14
 
 LOG DE ACTIVIDAD: cierres, canjes, anulaciones y acciones sensibles
 quedan registradas con usuario, fecha e IP (visible en el Admin).
@@ -639,17 +714,28 @@ quedan registradas con usuario, fecha e IP (visible en el Admin).
   - Redondeo a centavos consistente (ROUND_HALF_UP) en todo el sistema.
   - Protección contra inyección de HTML/JS en nombres y buscadores.
   - Protección contra redirecciones a sitios externos.
-  - Contraseñas con el hash estándar de Django (PBKDF2); sesiones de
-    2 semanas para no reingresar en cada turno.
+  - Contraseñas con el hash estándar de Django (PBKDF2).
+  ★ Freno de fuerza bruta: 5 intentos fallidos seguidos bloquean ese
+    usuario 15 minutos (aunque después se escriba bien la clave); 20
+    fallos desde la misma conexión la bloquean. Vale también para
+    /admin/ y queda en el log de actividad. Variables: LOGIN_MAX_FAILURES,
+    LOGIN_IP_MAX_FAILURES, LOGIN_LOCK_MINUTES.
+  ★ La sesión dura 12 horas (un turno largo): en una PC de mostrador
+    compartida, quien llega al día siguiente entra con su usuario.
+    Variable SESSION_COOKIE_AGE_HOURS.
+  ★ Sin credenciales por defecto: en producción el despliegue FALLA si no
+    está DJANGO_SUPERUSER_PASSWORD o si es débil; un superusuario viejo
+    con la clave "admin" se corrige solo con la variable.
   - Credenciales en archivo .env, fuera del repositorio.
 
 
 ======================================================================
 21. INSTALACIÓN TÉCNICA Y DESPLIEGUE
 ======================================================================
-REQUISITOS: Python 3 + Django, reportlab, pandas, openpyxl,
-python-barcode, pillow, whitenoise, gunicorn, dj-database-url, psycopg2
-(ver requirements.txt).
+REQUISITOS: Python 3.12 (archivo .python-version) y las versiones EXACTAS
+de requirements.txt (Django 6.1.2, pandas 3.0.6, etc.): son con las que
+pasan todas las pruebas. Para actualizar un paquete: cambiar la versión,
+correr las pruebas y recién ahí subirlo.
 
 INSTALACIÓN LOCAL
   python -m venv .venv
@@ -658,7 +744,8 @@ INSTALACIÓN LOCAL
   .venv/bin/python manage.py migrate
   .venv/bin/python manage.py setup_groups        (crea los 3 roles)
   .venv/bin/python manage.py seed_initial_data   (medios de pago, etc.)
-  .venv/bin/python manage.py ensure_superuser    (usa DJANGO_SUPERUSER_*)
+  .venv/bin/python manage.py ensure_superuser    (usa DJANGO_SUPERUSER_*; sin
+                                                 clave, en local genera una al azar)
   .venv/bin/python manage.py runserver
 
 VARIABLES DE ENTORNO (.env)
@@ -666,7 +753,9 @@ VARIABLES DE ENTORNO (.env)
   RENDER_EXTERNAL_HOSTNAME, DATABASE_URL (PostgreSQL; sin ella usa
   SQLite), DJANGO_SUPERUSER_USERNAME / EMAIL / PASSWORD,
   ENABLE_TRIAL_EXPIRATION (False por defecto), EMAIL_HOST_USER y
-  demás datos SMTP (opcional).
+  demás datos SMTP (opcional), CASHIER_BLIND_MODE (True), LOGIN_* y
+  SESSION_COOKIE_AGE_HOURS (ver sección 20).
+  ! DJANGO_SUPERUSER_PASSWORD es OBLIGATORIA en producción.
 
 PRODUCCIÓN
   - build.sh instala, junta los estáticos y aplica migraciones.
@@ -685,7 +774,8 @@ PRODUCCIÓN
 
 VERIFICACIÓN
   .venv/bin/python manage.py check
-  .venv/bin/python manage.py test        (261 pruebas)
+  .venv/bin/python manage.py test        (362 pruebas)
+  .venv/bin/python manage.py audit_system_bugs   (auditor de 5 capas)
 
 
 ======================================================================
@@ -693,6 +783,16 @@ VERIFICACIÓN
 ======================================================================
 P: El POS dice que no hay caja abierta.
 R: Abrir caja desde Caja o desde el aviso del propio POS.
+
+P: No me deja cerrar la caja: "hay ventas sin conexión sin sincronizar".
+R: Algún equipo guardó ventas sin internet. Abrir el POS en ese equipo
+   (la pantalla dice cuál) con conexión y tocar "Sincronizar ahora".
+   Si el equipo se rompió, el Administrador puede cerrar igual.
+
+P: "Demasiados intentos fallidos" al entrar.
+R: Se escribió mal la contraseña 5 veces seguidas. Esperar 15 minutos
+   (aunque ahora se escriba bien, no entra antes). El Administrador puede
+   cambiarle la contraseña desde Usuarios.
 
 P: Se cortó internet, ¿pierdo las ventas?
 R: No. Se guardan en el equipo y se suben solas. Mirar el semáforo:

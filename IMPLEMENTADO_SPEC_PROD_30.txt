@@ -1,0 +1,105 @@
+SPEC-PROD-30: BLINDAJE DE PRODUCCIÓN Y RESILIENCIA OPERATIVA
+Fecha: 09-11-2026            Rama: spec-30-produccion (sin commit)
+==========================================================================
+
+Tests: 362 OK (antes 331). Nuevos: core/tests_prod30.py (31).
+Auditor: 0 CRÍTICOS, 0 ALTOS, 1 MEDIO, 5 BAJOS, 1 aceptado (antes 2 MEDIOS).
+check --deploy: sin problemas.
+
+!! ANTES DE LLEVAR ESTO A main / RENDER
+   Definir en Render > Environment la variable DJANGO_SUPERUSER_PASSWORD con una contraseña
+   fuerte. Sin ella el build FALLA a propósito (§30.2.1) y Render sigue con la versión anterior.
+
+
+1. BACKUP MULTI-MOTOR (§30.1.1)
+--------------------------------------------------------------------------
+- core/backup.py + comando backup_database + botón "Descargar backup" (solo superusuario).
+- SQLite: copia consistente con la API de backup de SQLite (no copia el archivo a mano, que
+  puede salir corrupto si el POS está escribiendo) → .sqlite3.gz.
+- PostgreSQL u otro: dumpdata --natural-foreign --natural-primary → .json.gz.
+  Se eligió JSON y no pg_dump: no depende de que Render tenga pg_dump ni de su versión, y se
+  restaura en cualquier motor (un backup de producción se puede abrir en SQLite local).
+- Antes, en Render el botón respondía "No se encontró el archivo de base de datos".
+- Verificado: el backup bajado de la demo pasa integrity_check y trae las mismas 2.393 ventas,
+  532 productos y 48 turnos. El JSON se restauró con loaddata en una base vacía (test).
+- Restaurar:  python manage.py migrate && python manage.py loaddata backup_....json.gz
+- Programable: python manage.py backup_database --output-dir backups --keep 14
+  (backups/ está en .gitignore: tiene datos de clientes).
+  ! En Render el disco es efímero: lo que quede en backups/ se pierde al redeployar. Para
+    respaldo automático, descargar con el botón o programar un cron externo.
+
+2. DEPENDENCIAS FIJAS (§30.1.2)
+--------------------------------------------------------------------------
+- requirements.txt con las 20 versiones exactas (directas y transitivas: numpy, etc.) con las
+  que pasan los 362 tests. .python-version = 3.12 (Render lo lee).
+
+3. SEGURIDAD (§30.2)
+--------------------------------------------------------------------------
+- ensure_superuser: en producción exige DJANGO_SUPERUSER_PASSWORD y que pase los validadores
+  de Django; si un superusuario existente tiene la clave "admin", se la cambia por la de la
+  variable. En local genera una al azar y la muestra una vez.
+- setup_admin.py eliminado: queda un solo camino (ensure_superuser).
+- Fuerza bruta (core/throttle.py, modelo LoginThrottle): 5 fallos seguidos bloquean el usuario
+  15 min, 20 fallos desde una IP bloquean la IP. Se aplica en el backend de autenticación, así
+  que cubre también /admin/. Contadores en la base (con varios procesos de gunicorn un contador
+  en memoria se reparte). Mensaje claro en el login y registro en ActivityLog.
+  IP: detrás de Render se toma la última de X-Forwarded-For; se valida que sea una IP real
+  (en PostgreSQL el campo es inet y basura en la cabecera daría error 500).
+  ! Efecto conocido: alguien que sepa un nombre de usuario puede bloquearlo 15 min a propósito.
+- Sesión: 12 h (SESSION_COOKIE_AGE_HOURS) en lugar de 2 semanas. Fija, no por inactividad:
+  cubre un turno largo y obliga a entrar de nuevo al día siguiente. Si vence en medio de una
+  venta, pos-offline.js la guarda offline y pide iniciar sesión (comportamiento existente).
+
+4. CIERRE CON VENTAS OFFLINE PENDIENTES (§30.3.1)
+--------------------------------------------------------------------------
+- La cola offline vive en el navegador de cada equipo (IndexedDB) y el servidor no puede leerla.
+  Por eso cada equipo AVISA: static/js/device-report.js manda {equipo, pendientes} a
+  /pos/api/device-status/ cuando cambia la cantidad o cada 60 s, desde cualquier pantalla.
+  Modelo PosDevice.
+- close_session rechaza el cierre si algún equipo avisó pendientes en las últimas 12 h.
+  La pantalla de cierre lo muestra antes (qué equipo, cuántas, hace cuánto) y además lee la
+  cola del propio equipo y bloquea el botón.
+- Solo el Administrador puede forzar ("Cerrar igual…", ej. equipo roto); queda en ActivityLog.
+- Un equipo que no avisa hace más de 12 h deja de bloquear (para que un equipo abandonado no
+  impida cerrar para siempre).
+- LÍMITE: un equipo SIN internet no puede avisar. Si guardó ventas después de su último aviso,
+  el servidor no lo sabe hasta que vuelva la conexión.
+
+5. ARQUEO CIEGO POST-CIERRE (§30.3.2)
+--------------------------------------------------------------------------
+- Al cerrar en modo ciego: "Caja #N cerrada. El Administrador revisa el resultado del arqueo."
+  (antes: "cerrada con Faltante $X").
+- Reporte de turno cerrado, PDF y WhatsApp: el esperado y la diferencia solo para el
+  Administrador. Historial de cajas en Caja Chica sin columnas Esperado ni Diferencia.
+- CAMBIO DE REGLA: antes (SPEC-UI-12) el Encargado veía las cifras una vez cerrada la caja.
+  Ahora, con arqueo ciego, solo el Administrador (lo pide §30.3.2). Se actualizó ese test.
+  En modo Visible todo vuelve a verse.
+- Historial de Ventas: con arqueo ciego el Cajero ve "$ •••••" y no ve el reporte de
+  recaudación. Encargado y Administrador ven todo.
+  ! Los tickets se siguen pudiendo reimprimir (el cajero los necesita) y muestran el total:
+    sumar a mano venta por venta sigue siendo posible. Esto lo hace mucho más difícil, no imposible.
+- Se corrigieron 5 textos que decían "la diferencia se informa al cerrar" (ya no es así).
+
+6. REPOSITORIO, AUDITOR Y MANUAL (§30.4)
+--------------------------------------------------------------------------
+- Borrados: prueba.txt, test_barcode.py, setup_admin.py (estaban en las listas del 24-10 y 28-10).
+- Auditor: L2-TRUNCA aceptado como falso positivo por FIRMA EXACTA (código + archivo + línea de
+  código): otro truncamiento real con el mismo código se sigue reportando. Sale aparte en la
+  consola, el Markdown y el JSON ("accepted").
+- MANUAL_DE_USO.txt actualizado en sus secciones (6, 7, 9, 10, 18, 20, 21, 22): apertura
+  unificada, filtros, Modo Kiosko, panel de cobro, arqueo ciego/visible, bloqueo de cierre,
+  backup, freno de login, sesión, variables y comandos.
+- Service Worker: caché v11.
+
+BASES MIGRADAS
+--------------------------------------------------------------------------
+- Demo: respaldo previo en ~/impulso-demo/impulso_demo_antes_spec_prod30_2026-11-09.sqlite3.
+- db.sqlite3 local. Migraciones nuevas: core 0010 (LoginThrottle), finance 0012 (PosDevice).
+
+PENDIENTE
+--------------------------------------------------------------------------
+- Definir DJANGO_SUPERUSER_PASSWORD en Render (ver arriba) y recién ahí mergear a main.
+- L2-BALANZA (MEDIO, decisión del 24-10) y los 5 BAJOS del auditor.
+- L5-CAJA-CERRADA-COLA queda mitigado por el bloqueo de cierre; el auditor lo sigue listando
+  porque prueba el comportamiento del servidor sin caja abierta, que no cambió.
+- Facturación electrónica AFIP/ARCA, logs/monitoreo, recuperación de contraseña (auditoría 09-11).

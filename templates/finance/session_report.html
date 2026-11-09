@@ -11,7 +11,7 @@
         </p>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        {% if not session.is_open %}
+        {% if not session.is_open and not blind %}
         <a href="{% url 'finance:whatsapp_report' pk=session.pk %}" target="_blank" class="btn btn-outline-success"><i class="bi bi-whatsapp me-1"></i>Enviar al administrador</a>
         {% endif %}
         {% if not blind %}
@@ -21,7 +21,10 @@
 </div>
 
 {% if session.is_open %}
-<div class="alert alert-info">La caja sigue abierta: los valores son parciales y la diferencia se calcula al cerrar.{% if blind %} <strong>Arqueo ciego:</strong> el esperado y los cobros del turno se muestran recién al cerrar.{% endif %}</div>
+<div class="alert alert-info">La caja sigue abierta: los valores son parciales y la diferencia se calcula al cerrar.{% if blind %} <strong>Arqueo ciego:</strong> el esperado y los cobros del turno los revisa el Administrador.{% endif %}</div>
+{% elif blind %}
+<!-- SPEC-PROD-30 §30.3.2: en arqueo ciego el resultado lo ve solo el Administrador -->
+<div class="blind-note mb-3" id="blind-closed-note"><i class="bi bi-eye-slash"></i><div><strong>Caja cerrada.</strong> El resultado del arqueo (esperado y diferencia) lo revisa el Administrador.</div></div>
 {% else %}
 <div class="kpi is-hero mb-3 text-center {% if session.difference is None %}{% elif session.difference == 0 %}is-ok{% elif session.difference > 0 %}is-accent{% else %}is-danger{% endif %}">
     <div class="kpi-label justify-content-center">Resultado del arqueo ciego</div>
@@ -60,7 +63,7 @@
                 {% for row in payment_summary %}
                 <div class="kv"><span>{{ row.payment_method__name|default:"Sin especificar" }}</span><span>${{ row.total }}</span></div>
                 {% empty %}
-                <div class="small text-muted mb-2">{% if blind %}Se muestran al cerrar la caja.{% else %}Sin cobros en este turno.{% endif %}</div>
+                <div class="small text-muted mb-2">{% if blind %}Los revisa el Administrador.{% else %}Sin cobros en este turno.{% endif %}</div>
                 {% endfor %}
                 {% if not blind %}<div class="kv"><span>Digital esperado</span><span>${{ session.expected_digital|default:session.total_sales_digital }}</span></div>{% endif %}
                 <div class="kv"><span>Digital declarado</span><span>{% if session.declared_digital is not None %}${{ session.declared_digital }}{% else %}—{% endif %}</span></div>

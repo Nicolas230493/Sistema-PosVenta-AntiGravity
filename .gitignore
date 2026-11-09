@@ -167,3 +167,6 @@ staticfiles/*
 
 # SPEC-SKILLS-20: skills locales de Claude Code / Gemini CLI (contenido de terceros)
 .claude/
+
+# SPEC-PROD-30: respaldos generados por backup_database (datos de clientes: nunca a git)
+backups/

@@ -177,3 +177,23 @@ class TreasuryMovement(models.Model):
                 name='unique_shift_close_transfer',
             ),
         ]
+
+
+class PosDevice(models.Model):
+    """
+    SPEC-PROD-30 §30.3.1: cada navegador con el POS informa cuántas ventas offline tiene sin sincronizar
+    (static/js/device-report.js). close_session no cierra la caja mientras algún equipo informe pendientes.
+    """
+    device_id = models.CharField(max_length=64, unique=True, verbose_name="Equipo")
+    label = models.CharField(max_length=80, blank=True, default='', verbose_name="Descripción")
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Último usuario")
+    pending_sales = models.PositiveIntegerField(default=0, verbose_name="Ventas sin sincronizar")
+    last_seen = models.DateTimeField(db_index=True, verbose_name="Último aviso")
+
+    class Meta:
+        verbose_name = "Equipo POS"
+        verbose_name_plural = "Equipos POS"
+
+    def __str__(self):
+        who = self.user.username if self.user else 'sin usuario'
+        return f"{self.label or 'Equipo'} ({who})"

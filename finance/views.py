@@ -13,9 +13,9 @@ from sales.models import Sale, SaleDetail
 from products.models import Purchase
 
 from django.http import HttpResponse
-from core.decorators import es_arqueo_ciego, es_encargado_o_admin
+from core.decorators import es_administrador, es_arqueo_ciego, es_encargado_o_admin
 from .services import (
-    CashError, close_session, difference_label, net_profit, payment_method_summary,
+    CashError, close_session, devices_with_pending_sales, difference_label, net_profit, payment_method_summary,
     refresh_session_totals, session_customer_payments, session_forced_adjustments,
     session_stock_summary,
 )
@@ -26,21 +26,27 @@ from datetime import datetime, time, timedelta
 from core.dates import day_range, month_range
 import urllib.parse
 
-def _blind_open_session(user, session):
-    """SPEC-UI-12 §12.1: mientras la caja está abierta, quien no es Administrador no ve el esperado."""
-    return session.is_open and es_arqueo_ciego(user)
+def _blind_session(user, session):
+    """
+    SPEC-UI-12 §12.1: quien no es Administrador no ve el esperado de la caja abierta.
+    SPEC-PROD-30 §30.3.2: tampoco el esperado ni la diferencia de las cajas cerradas.
+    """
+    return es_arqueo_ciego(user)
 
 
-def _deny_blind_report(request):
-    messages.error(request, "Arqueo ciego: el reporte de la caja abierta solo lo ve el Administrador. Estará disponible al cerrar.")
+def _deny_blind_report(request, session):
+    if session.is_open:
+        messages.error(request, "Arqueo ciego: el reporte de la caja abierta solo lo ve el Administrador.")
+    else:
+        messages.error(request, "Arqueo ciego: el resultado del arqueo (PDF y WhatsApp) solo lo ve el Administrador.")
     return redirect('finance:cash_dashboard')
 
 
 @manager_required
 def export_cash_report(request, pk):
     session = get_object_or_404(CashSession, pk=pk)
-    if _blind_open_session(request.user, session):
-        return _deny_blind_report(request)
+    if _blind_session(request.user, session):
+        return _deny_blind_report(request, session)
 
     payments_summary = session_customer_payments(session).values('payment_method__name').annotate(total=models.Sum('amount'))
     expenses = session.expenses.all()
@@ -64,7 +70,7 @@ def cash_session_report(request, pk):
         with transaction.atomic():
             refresh_session_totals(session)
     adjustments, adjustments_total = session_forced_adjustments(session)
-    blind = _blind_open_session(request.user, session)
+    blind = _blind_session(request.user, session)
     return render(request, 'finance/session_report.html', {
         'session': session,
         'blind': blind,
@@ -251,12 +257,21 @@ def close_cash(request):
                 declared_digital=_parse_amount(declared_digital, 'Comprobantes digitales'),
                 notes=request.POST.get('notes', ''),
                 next_shift_float=None if next_float in (None, '') else _parse_amount(next_float, 'Fondo para el próximo turno'),
+                # SPEC-PROD-30 §30.3.1: solo el Administrador fuerza el cierre con ventas offline pendientes
+                force_pending=es_administrador(request.user) and request.POST.get('force_pending') == '1',
             )
         except CashError as e:
             messages.error(request, f"Error al cerrar caja: {e}")
             return redirect(_safe_next(request, 'finance:close_cash'))
 
-        # La diferencia se revela recién con el turno cerrado de forma irreversible
+        # SPEC-PROD-30 §30.3.2: en arqueo ciego la diferencia la ve solo el Administrador, también
+        # después de cerrar (antes se le mostraba al cajero "cerrada con Faltante $X").
+        if blind:
+            messages.success(request, f"Caja #{session.id} cerrada. El Administrador revisa el resultado del arqueo.")
+            if es_encargado_o_admin(request.user):
+                return redirect('finance:cash_session_report', pk=session.pk)
+            return redirect(_safe_next(request, 'dashboard'))
+
         label = difference_label(session.difference)
         if session.difference == 0:
             messages.success(request, f"Caja #{session.id} cerrada. {label}.")
@@ -277,6 +292,9 @@ def close_cash(request):
     context = {
         'session': session,
         'blind': blind,
+        # SPEC-PROD-30 §30.3.1: equipos con ventas offline sin sincronizar (bloquean el cierre)
+        'pending_devices': list(devices_with_pending_sales()),
+        'can_force_pending': es_administrador(request.user),
         'next': _safe_next(request, ''),
         'adjustments': adjustments,
         'adjustments_total': adjustments_total,
@@ -384,8 +402,8 @@ def fiscal_reports(request):
 @manager_required
 def whatsapp_report(request, pk):
     session = get_object_or_404(CashSession, pk=pk)
-    if _blind_open_session(request.user, session):
-        return _deny_blind_report(request)
+    if _blind_session(request.user, session):
+        return _deny_blind_report(request, session)
     fecha = timezone.localtime(session.end_date).strftime('%d/%m/%Y') if session.end_date else timezone.localdate().strftime('%d/%m/%Y')
     efectivo = session.declared_cash if session.declared_cash is not None else (session.real_final_amount or Decimal('0.00'))
     digital = session.declared_digital if session.declared_digital is not None else session.total_sales_digital
