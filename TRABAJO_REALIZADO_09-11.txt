@@ -1,0 +1,123 @@
+TRABAJO REALIZADO - 09-11-2026
+==========================================================================
+
+Resumen del día. El detalle técnico de cada spec está en:
+  IMPLEMENTADO_SPEC_POS_UX_27.txt · IMPLEMENTADO_SPEC_BLIND_28.txt
+  IMPLEMENTADO_SPEC_POS_UI_29.txt · IMPLEMENTADO_SPEC_PROD_30.txt
+
+Todo quedó en main (commits ab3251e, dfdba26 y cbde62a).
+Tests: 362 OK al final del día (308 a la mañana). Auditor: 0 CRÍTICOS, 0 ALTOS.
+
+
+1. SPEC-POS-UX-27: CAJA ÚNICA Y POS "ZERO-ZOOM"                 en main (ab3251e)
+--------------------------------------------------------------------------
+- Se eliminó el modelo viejo de turnos (TurnoCaja): la caja vive solo en finance (CashSession).
+  La migración se frena sola si encuentra datos viejos, para no borrarlos.
+- Sin caja abierta, el POS lleva a la pantalla de Apertura de Caja y, al abrir, vuelve al POS.
+- El POS entra completo al 100 % de zoom en 1366x768 y 1920x1080 (sin Ctrl -): solo scrollean la
+  grilla de productos y el carrito; total, cobro y CONFIRMAR quedan siempre a la vista.
+- Menú lateral contraíble a íconos. Cierre de Caja y Caja Grande en 2 columnas.
+- POS: pago mixto que no cuadra en rojo y con CONFIRMAR bloqueado; tarjetas agotadas (borde rojo
+  punteado) y con stock crítico (ámbar); filtros 🔥 Más Vendidos y 🏷️ Promociones Activas;
+  Modo Kiosko (pantalla completa sin menú).
+- Dashboard: tira con el estado de la caja (cerrada / abierta) y accesos rápidos.
+
+Verificado en Chrome a 1366 y 1920: sin scroll de página, CONFIRMAR siempre visible.
+
+
+2. SPEC-BLIND-28: ARQUEO CIEGO CONFIGURABLE Y PRUEBA E2E        en main (ab3251e)
+--------------------------------------------------------------------------
+- Interruptor de arqueo en Configuración (solo Administrador): Valor del servidor / Ciego /
+  Visible. Se aplica al instante. Variable CASHIER_BLIND_MODE (por defecto ciego).
+- SEGURIDAD: /configuracion/ ahora exige Administrador. Antes cualquier usuario logueado podía
+  entrar (solo se ocultaba el enlace), y un Cajero podría haber apagado su propio arqueo ciego.
+- En modo ciego, el Dashboard no le muestra pesos al Cajero: "Ventas Hoy" en cantidad de
+  operaciones, sin reporte de WhatsApp, gráfico por hora en cantidad.
+- Esc sale del Modo Kiosko.
+- Los 3 casos de mostrador probados de punta a punta: A exacto ($0), B faltante (-$2.500, en rojo
+  para el Administrador), C sobrante (+$1.200) con venta sin stock (AUTO_ADJUST_IN).
+- Comando para probarlos en el navegador (solo en base de prueba):
+    python manage.py preparar_arqueo_ciego --escenario B --cajero cajero1 --confirmar
+
+
+3. SPEC-POS-UI-29: PANEL DE COBRO                               en main (ab3251e)
+--------------------------------------------------------------------------
+- Medios de pago con ícono: arriba Efectivo, Transferencia y Mercado Pago; abajo Débito/Crédito,
+  Cuenta Corriente y Pago mixto. El elegido se marca en azul con un tilde y se lee al lado de
+  "Cobro" antes de apretar F9.
+- Total en letra monoespaciada que se achica sola con montos grandes (no se corta).
+- CONFIRMAR verde esmeralda, más alto, con el atajo F9 dentro del botón.
+- Corregido en la prueba: el botón medía menos de lo pedido y un cálculo de columnas desbordaba
+  todo el pie de cobro (se cortaban Mercado Pago, el total y el F9).
+
+
+4. AUDITORÍA DEL SISTEMA
+--------------------------------------------------------------------------
+Revisión completa: auditor del proyecto, chequeo de producción de Django, permisos de todas las
+pantallas, cobertura de tests (200 de 203 rutas probadas) y pendientes de los txt anteriores.
+Lo urgente que se encontró pasó a la SPEC-PROD-30. Quedó pendiente lo de abajo (ver PENDIENTES).
+
+
+5. SPEC-PROD-30: BLINDAJE DE PRODUCCIÓN                         en main (cbde62a)
+--------------------------------------------------------------------------
+- Backup: el botón "Descargar backup" ahora funciona con SQLite y con PostgreSQL (antes solo
+  SQLite: en un servidor con PostgreSQL no bajaba nada). Comando backup_database programable.
+  Probado: el backup de la demo trae las mismas 2.393 ventas, 532 productos y 48 turnos.
+- requirements.txt con versiones exactas y Python 3.12: una actualización automática ya no puede
+  romper una instalación.
+- Superusuario: se terminó admin/admin. En producción hay que definir DJANGO_SUPERUSER_PASSWORD
+  (fuerte); si no, la instalación se frena a propósito.
+- Login: 5 intentos fallidos bloquean al usuario 15 minutos (también /admin/).
+- Sesión de 12 horas en lugar de 2 semanas (PC de mostrador compartida).
+- No se puede cerrar la caja si algún equipo tiene ventas sin conexión sin sincronizar (si no,
+  el arqueo daría un faltante falso). Solo el Administrador puede forzarlo y queda registrado.
+- Arqueo ciego después del cierre: el Cajero ya no ve "cerrada con Faltante $X"; la diferencia la
+  ve solo el Administrador. En el Historial de Ventas el Cajero ve los importes como "$ •••••".
+  ! Cambio de regla: antes el Encargado veía la diferencia una vez cerrada la caja; ahora, en
+    modo ciego, solo el Administrador (en modo Visible la ven todos).
+- Limpieza: borrados prueba.txt, test_barcode.py y setup_admin.py.
+- MANUAL_DE_USO.txt actualizado con todo lo nuevo de las specs 27 a 30.
+
+
+6. BASES DE DATOS, SERVIDOR Y GITHUB
+--------------------------------------------------------------------------
+- Base demo (~/impulso-demo/impulso_demo.sqlite3) y db.sqlite3 local migradas al código actual.
+- Respaldos previos de la demo:
+    ~/impulso-demo/impulso_demo_antes_spec_pos_ux27_2026-11-09.sqlite3
+    ~/impulso-demo/impulso_demo_antes_spec_prod30_2026-11-09.sqlite3
+- Demo para probar en el navegador:
+    STRESS_DB_PATH=~/impulso-demo/impulso_demo.sqlite3 STRESS_DEBUG=1 \
+    DJANGO_SETTINGS_MODULE=stress.settings_stress .venv/bin/python manage.py runserver
+  Usuarios (contraseña Demo-2026!): dueno (superusuario, sin ñ), encargada, cajero1, cajera2.
+- GitHub verificado: main y las ramas spec-27-28-29-caja-pos y spec-30-produccion iguales a lo
+  local; nada sin subir. .env y las bases NO están en GitHub (correcto: quedan solo en la PC).
+- Dato para la copia de producción: db.sqlite3 estuvo en git hasta el 26-10 y sigue en el
+  historial. Copiando solo los archivos actuales a un repositorio nuevo, no viaja.
+
+
+DECISIÓN DEL DÍA
+--------------------------------------------------------------------------
+- No se trabaja para Render: el sistema tiene que funcionar en cualquier servidor. Más adelante se
+  hace una copia del proyecto y se sube a GitHub para el servidor de producción.
+  (Quedan menciones a Render en settings.py, build.sh, el manual y los IMPLEMENTADO: generalizarlas
+  cuando se haga esa copia.)
+
+
+PENDIENTES
+----------
+1. Al armar el servidor: definir DJANGO_SUPERUSER_PASSWORD, SECRET_KEY, DEBUG=False y
+   ALLOWED_HOSTS, y programar backup_database (o bajar el backup desde Herramientas).
+2. Auditor:
+   - MEDIO L2-BALANZA: producto por unidad con etiqueta de peso lee unidades. Decisión pendiente
+     desde el 24-10.
+   - BAJOS: tope de importe en etiquetas de balanza, packs solo enteros, UPC-A de 12 dígitos,
+     POS online acepta productos desactivados. (Ventas offline al cerrar la caja: resuelto con
+     el bloqueo de cierre; el auditor lo sigue listando.)
+3. De la auditoría, para decidir:
+   - Facturación electrónica AFIP/ARCA (hoy el ticket es "NO FISCAL"): según la condición fiscal
+     del comercio puede ser obligatoria.
+   - Registro de errores / monitoreo del servidor.
+   - Recuperación de contraseña (hoy, si el dueño se la olvida, solo se arregla por consola).
+4. Los tickets se siguen pudiendo reimprimir con el importe: en modo ciego, sumar venta por venta
+   a mano sigue siendo posible (mucho más trabajoso que antes).
+5. Equipos con el POS abierto: recargar con Ctrl+Shift+R para tomar la versión nueva (caché v11).
