@@ -4,8 +4,9 @@
 {% block page_title %}Cierre de Caja{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center g-4">
-    <div class="col-xl-7 col-lg-8">
+<!-- SPEC-POS-UX-27 §27.2.3: formulario de cierre y resumen lado a lado (sin scroll interminable) -->
+<div class="row g-3">
+    <div class="col-lg-7">
         <!-- SPEC-UX-18 Etapa 3: cierre por pasos. Sin JavaScript se ven los tres pasos juntos. -->
         <form method="post" class="panel" id="close-cash-form" novalidate>
             {% csrf_token %}
@@ -82,31 +83,7 @@
 
                 <!-- Paso 3: revisión -->
                 <section class="step-panel" data-step="2">
-                    <div class="review-list mb-3 js-only" hidden>
-                        <div class="review-row"><span>Efectivo declarado</span><strong class="num" id="review-cash">$0,00</strong></div>
-                        <div class="review-row"><span>Comprobantes digitales</span><strong class="num" id="review-digital">$0,00</strong></div>
-                        <div class="review-row"><span class="fw-semibold">Total declarado</span><strong class="num" id="review-total">$0,00</strong></div>
-                        <div class="review-row"><span>Queda en el cajón</span><strong class="num" id="review-float">$0,00</strong></div>
-                        <div class="review-row"><span>Efectivo al sobre de Caja Grande</span><strong class="num" id="review-envelope">$0,00</strong></div>
-                    </div>
-
-                    {% if not blind %}
-                    <!-- Solo Administrador: esperado del sistema (SPEC-FIN-06 §6.1) -->
-                    <div class="panel is-flat p-3 mb-3" id="expected-box"
-                         data-expected-cash="{{ expected.expected_cash|unlocalize }}" data-expected-digital="{{ expected.expected_digital|unlocalize }}">
-                        <div class="small fw-bold text-uppercase text-muted mb-2">Según el sistema</div>
-                        <div class="d-flex justify-content-between small"><span>Monto inicial</span><span class="num fw-semibold">${{ session.initial_amount }}</span></div>
-                        <div class="d-flex justify-content-between small"><span>Ingresos en efectivo (+)</span><span class="num fw-semibold">${{ expected.cash_in }}</span></div>
-                        {% if expected.float_in %}<div class="d-flex justify-content-between small"><span>Fondeo desde Caja Grande (+)</span><span class="num fw-semibold">${{ expected.float_in }}</span></div>{% endif %}
-                        <div class="d-flex justify-content-between small"><span>Egresos (-)</span><span class="num fw-semibold">${{ expected.expenses }}</span></div>
-                        {% if expected.treasury_transfers %}<div class="d-flex justify-content-between small text-muted"><span>&nbsp;&nbsp;de los cuales, retiros a Caja Grande</span><span class="num">${{ expected.treasury_transfers }}</span></div>{% endif %}
-                        <hr class="my-2">
-                        <div class="d-flex justify-content-between"><span>Efectivo esperado</span><span class="num fw-bold text-primary">${{ expected.expected_cash }}</span></div>
-                        <div class="d-flex justify-content-between"><span>Digital esperado</span><span class="num fw-bold text-primary">${{ expected.expected_digital }}</span></div>
-                        <div class="d-flex justify-content-between mt-2 pt-2 border-top js-only" hidden><span class="fw-semibold">Diferencia proyectada</span><span class="num fw-bold" id="projected-diff">—</span></div>
-                    </div>
-                    {% endif %}
-
+                    <div class="small text-muted mb-3 d-lg-none">Revisá el resumen de abajo antes de cerrar.</div>
                     <label class="form-label fw-bold small" for="close-notes">Observaciones de Cierre</label>
                     <textarea name="notes" id="close-notes" class="form-control mb-3" rows="2" placeholder="Opcional: novedades, diferencias, etc."></textarea>
 
@@ -121,8 +98,47 @@
             </div>
         </form>
     </div>
+    <div class="col-lg-5">
+        <aside class="side-sticky d-grid gap-3" aria-label="Resumen del cierre">
+            <div class="panel">
+                <div class="panel-head">
+                    <h3 class="section-title"><i class="bi bi-clipboard-check"></i>Resumen del cierre</h3>
+                    <span class="chip num">Inicial ${{ session.initial_amount|floatformat:"2g" }}</span>
+                </div>
+                <div class="panel-body">
+                    <noscript><div class="small text-muted">El resumen se calcula a medida que completás los montos.</div></noscript>
+                    <div class="review-list js-only" hidden>
+                        <div class="review-row"><span>Efectivo declarado</span><strong class="num" id="review-cash">$0,00</strong></div>
+                        <div class="review-row"><span>Comprobantes digitales</span><strong class="num" id="review-digital">$0,00</strong></div>
+                        <div class="review-row"><span class="fw-semibold">Total declarado</span><strong class="num" id="review-total">$0,00</strong></div>
+                        <div class="review-row"><span>Queda en el cajón</span><strong class="num" id="review-float">$0,00</strong></div>
+                        <div class="review-row"><span>Efectivo al sobre de Caja Grande</span><strong class="num" id="review-envelope">$0,00</strong></div>
+                    </div>
+                    {% if blind %}
+                    <div class="blind-note mt-3"><i class="bi bi-eye-slash"></i><div>El esperado del sistema y la diferencia se informan al cerrar.</div></div>
+                    {% endif %}
+                </div>
+            </div>
+            {% if not blind %}
+            <!-- Solo Administrador: esperado del sistema (SPEC-FIN-06 §6.1) -->
+            <div class="panel p-3" id="expected-box"
+                 data-expected-cash="{{ expected.expected_cash|unlocalize }}" data-expected-digital="{{ expected.expected_digital|unlocalize }}">
+                <div class="small fw-bold text-uppercase text-muted mb-2">Según el sistema</div>
+                <div class="d-flex justify-content-between small"><span>Monto inicial</span><span class="num fw-semibold">${{ session.initial_amount }}</span></div>
+                <div class="d-flex justify-content-between small"><span>Ingresos en efectivo (+)</span><span class="num fw-semibold">${{ expected.cash_in }}</span></div>
+                {% if expected.float_in %}<div class="d-flex justify-content-between small"><span>Fondeo desde Caja Grande (+)</span><span class="num fw-semibold">${{ expected.float_in }}</span></div>{% endif %}
+                <div class="d-flex justify-content-between small"><span>Egresos (-)</span><span class="num fw-semibold">${{ expected.expenses }}</span></div>
+                {% if expected.treasury_transfers %}<div class="d-flex justify-content-between small text-muted"><span>&nbsp;&nbsp;de los cuales, retiros a Caja Grande</span><span class="num">${{ expected.treasury_transfers }}</span></div>{% endif %}
+                <hr class="my-2">
+                <div class="d-flex justify-content-between"><span>Efectivo esperado</span><span class="num fw-bold text-primary">${{ expected.expected_cash }}</span></div>
+                <div class="d-flex justify-content-between"><span>Digital esperado</span><span class="num fw-bold text-primary">${{ expected.expected_digital }}</span></div>
+                <div class="d-flex justify-content-between mt-2 pt-2 border-top js-only" hidden><span class="fw-semibold">Diferencia proyectada</span><span class="num fw-bold" id="projected-diff">—</span></div>
+            </div>
+            {% endif %}
+        </aside>
+    </div>
     {% if adjustments %}
-    <div class="col-xl-10">
+    <div class="col-12">
         {% include 'finance/_forced_adjustments.html' %}
     </div>
     {% endif %}
@@ -143,7 +159,7 @@
 
     form.classList.add('js-steps');
     document.getElementById('close-steps').hidden = false;
-    form.querySelectorAll('.js-only').forEach((el) => { el.hidden = false; });
+    document.querySelectorAll('.js-only').forEach((el) => { el.hidden = false; });
 
     const nextFloat = document.getElementById('next-shift-float');
 
@@ -225,6 +241,7 @@
     }
     denomInputs.concat(coins).forEach((i) => i.addEventListener('input', sumDenoms));
     [cash, digital, nextFloat].forEach((i) => i.addEventListener('input', renderReview));
+    renderReview();
 })();
 </script>
 {% endblock %}

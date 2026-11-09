@@ -1,6 +1,5 @@
 from django.db import models
 from django.contrib.auth.models import User
-from django.utils import timezone
 
 class ActivityLog(models.Model):
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, verbose_name="Usuario")
@@ -18,23 +17,6 @@ class ActivityLog(models.Model):
     def __str__(self):
         return f"{self.user} - {self.action} ({self.timestamp})"
 
-class TurnoCaja(models.Model):
-    ESTADOS = [('ABIERTO', 'Abierto'), ('CERRADO', 'Cerrado')]
-    usuario = models.ForeignKey(User, on_delete=models.PROTECT, verbose_name="Cajero")
-    fecha_apertura = models.DateTimeField(default=timezone.now, verbose_name="Fecha Apertura")
-    fecha_cierre = models.DateTimeField(null=True, blank=True, verbose_name="Fecha Cierre")
-    monto_inicial = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Monto Inicial")
-    monto_final = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True, verbose_name="Monto Final")
-    estado = models.CharField(max_length=10, choices=ESTADOS, default='ABIERTO', verbose_name="Estado")
-
-    class Meta:
-        verbose_name = "Turno de Caja"
-        verbose_name_plural = "Turnos de Caja"
-        ordering = ['-fecha_apertura']
-
-    def __str__(self):
-        return f"Turno {self.id} - {self.usuario.username} ({self.estado})"
-
 class ConfiguracionSistema(models.Model):
     nombre_empresa = models.CharField(max_length=100, default="Impulso Smart")
     color_primario = models.CharField(max_length=7, default="#0ea5e9")
@@ -51,6 +33,10 @@ class ConfiguracionSistema(models.Model):
     ]
     balanza_formato = models.CharField(max_length=10, choices=BALANZA_FORMATOS, default=BALANZA_PESO,
                                        verbose_name="La etiqueta de la balanza trae")
+    # SPEC-BLIND-28 §28.2: None = usar settings.CASHIER_BLIND_MODE; True = ciego; False = visible
+    arqueo_ciego = models.BooleanField(
+        null=True, blank=True, default=None, verbose_name="Arqueo ciego para Cajeros y Encargados",
+        help_text="Ciego: no ven el efectivo esperado ni lo recaudado. Visible: lo ven antes de cerrar.")
     balanza_digitos_plu = models.PositiveSmallIntegerField(choices=[(4, '4 dígitos'), (5, '5 dígitos'), (6, '6 dígitos')],
                                                            default=5, verbose_name="Dígitos del PLU en la etiqueta")
 

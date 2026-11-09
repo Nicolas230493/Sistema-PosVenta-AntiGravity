@@ -1,0 +1,75 @@
+SPEC-BLIND-28: CIERRE DE SPEC-POS-UX-27, E2E DE ARQUEO CIEGO E INTERRUPTOR DE VISIBILIDAD
+Fecha: 09-11-2026            Rama: main (sin commit)
+==========================================================================
+
+Tests: 330 OK (antes 320). Nuevos: core/tests_blind28.py (10).
+
+
+1. DECISIONES DE SPEC-POS-UX-27 APROBADAS (§28.1)
+--------------------------------------------------------------------------
+- El Cajero ve la CANTIDAD de ventas del turno, nunca el importe.
+  Además ahora, en modo ciego, el Dashboard tampoco le muestra pesos del día:
+  · "Ventas Hoy" pasa a "N operaciones" (antes mostraba el total en $ a todos los roles).
+  · No aparece "Enviar Reporte de Cierre" (el WhatsApp trae efectivo y digital del día).
+  · El gráfico por hora muestra cantidad de ventas en vez de pesos.
+- Modo Kiosko: se mantiene la barra mínima (red, caja, salir). Nuevo: Esc sale del kiosko.
+  Con texto en el buscador, el primer Esc solo lo limpia y el segundo sale. En pantalla completa
+  el navegador usa Esc para salir de ella (la página no recibe la tecla): al salir de la
+  pantalla completa del kiosko también se sale del kiosko.
+
+
+2. INTERRUPTOR CASHIER_BLIND_MODE (§28.2)
+--------------------------------------------------------------------------
+- settings.CASHIER_BLIND_MODE: variable de entorno, por defecto True (ciego).
+- Configuración > "Arqueo de caja" (solo Administrador), se aplica al instante sin reiniciar:
+    · Valor del servidor (usa CASHIER_BLIND_MODE)   ← por defecto
+    · Ciego
+    · Visible
+  Campo ConfiguracionSistema.arqueo_ciego (migración core 0009, nulo = valor del servidor).
+  La pantalla muestra el modo vigente ("Ahora: Ciego / Visible").
+- Un único punto de decisión, core.decorators.es_arqueo_ciego(user): no es Administrador Y el
+  arqueo ciego está activo. Todas las vistas y plantillas ya leían `blind` de ahí, así que no
+  hubo que tocarlas para el interruptor.
+- Alcance: aplica a quien no es Administrador, o sea Cajeros y también Encargados (como estaba
+  desde SPEC-UI-12).
+- Modo Visible: el Cajero ve el esperado en /finance/close/ (con la diferencia proyectada) y en
+  la tira de caja del Dashboard.
+
+- SEGURIDAD: /configuracion/ ahora exige Administrador. Antes alcanzaba con estar logueado
+  (solo se ocultaba el enlace del menú), así que un Cajero podría haber apagado su propio
+  arqueo ciego con un POST. Hay test.
+
+
+3. ESCENARIOS DE MOSTRADOR (§28.3)
+--------------------------------------------------------------------------
+Definidos una sola vez en finance/escenarios_arqueo.py:
+
+  Apertura $20.000 + efectivo $85.000 − alivio $30.000 − gasto $5.000 = esperado $70.000.
+  Digital $40.000. Cambio que queda: $20.000.
+
+  A  Exacto     declara $70.000 → $0       → Caja Grande recibe $50.000 efectivo + $40.000 digital
+  B  Faltante   declara $67.500 → −$2.500  → en rojo en el reporte del Administrador
+  C  Sobrante   declara $71.200 → +$1.200  → con 2 kg de alitas vendidas sin stock (AUTO_ADJUST_IN)
+                                             y el panel de Ajustes Forzosos en el reporte
+
+Test automático (core/tests_blind28.py), por las mismas URLs que usa la interfaz:
+  Cajero abre y vende por el POS → Encargado registra alivio y gasto → el Cajero NO ve $70.000,
+  $85.000 ni $125.000 en el Dashboard ni en /finance/close/ → el Administrador SÍ los ve (control
+  positivo, para que la prueba negativa no pase en falso) → el Cajero cierra a ciegas → se
+  verifican diferencia, rendición a Caja Grande y saldos → el Administrador audita el reporte.
+
+Prueba en el navegador (SOLO en una base de prueba, por ejemplo la demo):
+  python manage.py preparar_arqueo_ciego --escenario B --cajero <usuario_cajero> --confirmar
+  · Exige --confirmar (crea ventas reales) y se niega si ya hay una caja abierta.
+  · Usa usuarios existentes (no crea cuentas). --encargado opcional para el alivio y el gasto.
+  · Deja el turno ABIERTO e imprime los pasos: cerrar como Cajero en /finance/close/
+    declarando lo indicado y auditar como Administrador en /finance/session/<id>/.
+
+
+PENDIENTE / A DECIDIR
+--------------------------------------------------------------------------
+- Después de cerrar, el Cajero sigue viendo el aviso "Caja #N cerrada con Faltante $X"
+  (comportamiento de SPEC-FIN-06: la diferencia se revela cuando el cierre ya es irreversible).
+  Si se quiere que solo la vea el Administrador, es un cambio de una línea en finance/views.py.
+- Historial de Ventas sigue mostrando a todos los roles el importe de cada venta. No es un total,
+  pero sumándolas a mano se podría estimar lo recaudado.

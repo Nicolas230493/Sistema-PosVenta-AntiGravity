@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from core.decorators import admin_required, manager_required
 from django.contrib import messages
@@ -170,8 +171,19 @@ def open_cash(request):
             messages.info(request, "Ya hay una caja abierta. Se continúa operando en ella.")
         except (ValueError, InvalidOperation) as e:
             messages.error(request, f"Error al abrir caja: {str(e)}")
+            return redirect(f"{reverse('finance:open_cash')}?{urllib.parse.urlencode({'next': _safe_next(request, '')})}")
 
-    return redirect(_safe_next(request, 'finance:cash_dashboard'))
+        return redirect(_safe_next(request, 'finance:cash_dashboard'))
+
+    # SPEC-POS-UX-27 §27.1: pantalla de apertura (destino del POS y del Dashboard sin caja abierta)
+    active = CashSession.get_active()
+    if active:
+        return redirect(_safe_next(request, 'finance:cash_dashboard'))
+    last_closed = CashSession.objects.filter(is_open=False).order_by('-end_date', '-id').first()
+    return render(request, 'finance/open_cash.html', {
+        'next': _safe_next(request, ''),
+        'suggested_float': last_closed.next_shift_float if last_closed else None,
+    })
 
 @manager_required
 def add_expense(request):

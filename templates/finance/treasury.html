@@ -40,112 +40,117 @@
     </div>
 </div>
 
-<!-- Acciones rápidas (>= 48px) -->
-<div class="row g-2 mb-3">
-    <div class="col-6 col-lg-3">
-        <button type="button" class="btn btn-primary btn-xl w-100 fw-semibold" data-bs-toggle="modal" data-bs-target="#treasurySupplierModal">
-            <i class="bi bi-truck me-1"></i>Pago a Proveedor
-        </button>
-    </div>
-    <div class="col-6 col-lg-3">
-        <button type="button" class="btn btn-outline-primary btn-xl w-100 fw-semibold" data-bs-toggle="modal" data-bs-target="#treasuryPayrollModal">
-            <i class="bi bi-person-badge me-1"></i>Sueldo / Adelanto
-        </button>
-    </div>
-    <div class="col-6 col-lg-3">
-        <button type="button" class="btn btn-outline-primary btn-xl w-100 fw-semibold" data-bs-toggle="modal" data-bs-target="#treasuryExpenseModal">
-            <i class="bi bi-receipt me-1"></i>Gasto / Compra
-        </button>
-    </div>
-    <div class="col-6 col-lg-3">
-        <button type="button" class="btn btn-outline-primary btn-xl w-100 fw-semibold" data-bs-toggle="modal" data-bs-target="#treasuryPartnerModal">
-            <i class="bi bi-arrow-left-right me-1"></i>Aporte / Retiro de Socio
-        </button>
-    </div>
-</div>
-
-<!-- Libro mayor -->
-<div class="panel">
-    <div class="panel-head">
-        <h3 class="section-title"><i class="bi bi-journal-text"></i>Libro mayor</h3>
-        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" data-export-csv="#treasury-ledger" data-filename="caja_grande.csv">
-            <i class="bi bi-filetype-csv me-1"></i>Exportar CSV
-        </button>
-    </div>
-    <div class="panel-body border-bottom">
-        <form method="get" class="filter-bar">
-            <div>
-                <label class="form-label" for="f-from">Desde</label>
-                <input type="date" name="from" id="f-from" class="form-control" value="{{ filters.from|date:'Y-m-d' }}">
+<!-- SPEC-POS-UX-27 §27.2.3: acciones y filtros al costado del libro mayor (2 columnas, sin scroll largo) -->
+<div class="row g-3">
+    <div class="col-lg-3">
+        <div class="side-sticky d-grid gap-3">
+            <div class="panel">
+                <div class="panel-head"><h3 class="section-title"><i class="bi bi-lightning-charge"></i>Registrar</h3></div>
+                <div class="panel-body treasury-actions">
+                    <button type="button" class="btn btn-primary w-100 fw-semibold" data-bs-toggle="modal" data-bs-target="#treasurySupplierModal">
+                        <i class="bi bi-truck me-2"></i>Pago a Proveedor
+                    </button>
+                    <button type="button" class="btn btn-outline-primary w-100 fw-semibold" data-bs-toggle="modal" data-bs-target="#treasuryPayrollModal">
+                        <i class="bi bi-person-badge me-2"></i>Sueldo / Adelanto
+                    </button>
+                    <button type="button" class="btn btn-outline-primary w-100 fw-semibold" data-bs-toggle="modal" data-bs-target="#treasuryExpenseModal">
+                        <i class="bi bi-receipt me-2"></i>Gasto / Compra
+                    </button>
+                    <button type="button" class="btn btn-outline-primary w-100 fw-semibold" data-bs-toggle="modal" data-bs-target="#treasuryPartnerModal">
+                        <i class="bi bi-arrow-left-right me-2"></i>Aporte / Retiro de Socio
+                    </button>
+                </div>
             </div>
-            <div>
-                <label class="form-label" for="f-to">Hasta</label>
-                <input type="date" name="to" id="f-to" class="form-control" value="{{ filters.to|date:'Y-m-d' }}">
+            <div class="panel">
+                <div class="panel-head"><h3 class="section-title"><i class="bi bi-funnel"></i>Filtrar libro mayor</h3></div>
+                <div class="panel-body">
+                    <form method="get" class="filter-stack">
+                        <div>
+                            <label class="form-label" for="f-from">Desde</label>
+                            <input type="date" name="from" id="f-from" class="form-control" value="{{ filters.from|date:'Y-m-d' }}">
+                        </div>
+                        <div>
+                            <label class="form-label" for="f-to">Hasta</label>
+                            <input type="date" name="to" id="f-to" class="form-control" value="{{ filters.to|date:'Y-m-d' }}">
+                        </div>
+                        <div>
+                            <label class="form-label" for="f-channel">Canal</label>
+                            <select name="channel" id="f-channel" class="form-select">
+                                <option value="">Todos</option>
+                                {% for value, label in channels %}<option value="{{ value }}" {% if filters.channel == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="form-label" for="f-category">Categoría</label>
+                            <select name="category" id="f-category" class="form-select">
+                                <option value="">Todas</option>
+                                {% for value, label in categories %}<option value="{{ value }}" {% if filters.category == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button type="submit" class="btn btn-primary flex-grow-1"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+                            <a href="{% url 'finance:treasury_dashboard' %}" class="btn btn-outline-secondary">Limpiar</a>
+                        </div>
+                    </form>
+                </div>
             </div>
-            <div>
-                <label class="form-label" for="f-channel">Canal</label>
-                <select name="channel" id="f-channel" class="form-select">
-                    <option value="">Todos</option>
-                    {% for value, label in channels %}<option value="{{ value }}" {% if filters.channel == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-                </select>
-            </div>
-            <div>
-                <label class="form-label" for="f-category">Categoría</label>
-                <select name="category" id="f-category" class="form-select">
-                    <option value="">Todas</option>
-                    {% for value, label in categories %}<option value="{{ value }}" {% if filters.category == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-                </select>
-            </div>
-            <div class="d-flex gap-2">
-                <button type="submit" class="btn btn-primary"><i class="bi bi-funnel me-1"></i>Filtrar</button>
-                <a href="{% url 'finance:treasury_dashboard' %}" class="btn btn-outline-secondary">Limpiar</a>
-            </div>
-        </form>
+        </div>
     </div>
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0" id="treasury-ledger">
-            <thead>
-                <tr>
-                    <th class="ps-3">Fecha</th>
-                    <th style="min-width: 15rem">Movimiento</th>
-                    <th>Canal</th>
-                    <th>Origen</th>
-                    <th class="text-end">Ingreso</th>
-                    <th class="text-end">Egreso</th>
-                    <th class="text-end">Saldo Efectivo</th>
-                    <th class="text-end pe-3">Saldo Digital</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for m in movements %}
-                <tr>
-                    <td class="ps-3 num small text-nowrap">{{ m.date|date:"d/m/Y H:i" }}</td>
-                    <td>
-                        <div class="fw-semibold">{{ m.get_category_display }}</div>
-                        <div class="small text-muted">{{ m.description|default:"" }}{% if m.user %} · {{ m.user.username }}{% endif %}</div>
-                    </td>
-                    <td><span class="chip {% if m.channel == 'CASH' %}is-ok{% else %}is-accent{% endif %}">{{ m.get_channel_display }}</span></td>
-                    <td class="small text-nowrap">
-                        {% if m.related_session_id %}
-                            <a href="{% url 'finance:cash_session_report' pk=m.related_session_id %}"><i class="bi bi-cash-stack me-1"></i>Caja #{{ m.related_session_id }}</a>
-                        {% elif m.supplier_movement %}
-                            <a href="{% url 'suppliers:supplier_account' pk=m.supplier_movement.supplier_id %}"><i class="bi bi-truck me-1"></i>{{ m.supplier_movement.supplier.name }}</a>
-                        {% else %}<span class="text-muted">Manual</span>{% endif %}
-                    </td>
-                    <td class="text-end num text-ok text-nowrap">{% if m.direction == 'IN' %}${{ m.amount|floatformat:"2g" }}{% endif %}</td>
-                    <td class="text-end num text-danger-soft text-nowrap">{% if m.direction == 'OUT' %}${{ m.amount|floatformat:"2g" }}{% endif %}</td>
-                    <td class="text-end num text-nowrap">${{ m.cash_balance_after|floatformat:"2g" }}</td>
-                    <td class="text-end num pe-3 text-nowrap">${{ m.digital_balance_after|floatformat:"2g" }}</td>
-                </tr>
-                {% empty %}
-                <tr><td colspan="8" class="empty-state"><i class="bi bi-journal"></i>Sin movimientos{% if filters.from or filters.to or filters.channel or filters.category %} para estos filtros{% else %}. Registrá un aporte de capital con el saldo inicial de la caja fuerte y del banco{% endif %}.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="col-lg-9">
+    <!-- Libro mayor -->
+    <div class="panel">
+        <div class="panel-head">
+            <h3 class="section-title"><i class="bi bi-journal-text"></i>Libro mayor</h3>
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" data-export-csv="#treasury-ledger" data-filename="caja_grande.csv">
+                <i class="bi bi-filetype-csv me-1"></i>Exportar CSV
+            </button>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0" id="treasury-ledger">
+                <thead>
+                    <tr>
+                        <th class="ps-3">Fecha</th>
+                        <th style="min-width: 15rem">Movimiento</th>
+                        <th>Canal</th>
+                        <th>Origen</th>
+                        <th class="text-end">Ingreso</th>
+                        <th class="text-end">Egreso</th>
+                        <th class="text-end">Saldo Efectivo</th>
+                        <th class="text-end pe-3">Saldo Digital</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in movements %}
+                    <tr>
+                        <td class="ps-3 num small text-nowrap">{{ m.date|date:"d/m/Y H:i" }}</td>
+                        <td>
+                            <div class="fw-semibold">{{ m.get_category_display }}</div>
+                            <div class="small text-muted">{{ m.description|default:"" }}{% if m.user %} · {{ m.user.username }}{% endif %}</div>
+                        </td>
+                        <td><span class="chip {% if m.channel == 'CASH' %}is-ok{% else %}is-accent{% endif %}">{{ m.get_channel_display }}</span></td>
+                        <td class="small text-nowrap">
+                            {% if m.related_session_id %}
+                                <a href="{% url 'finance:cash_session_report' pk=m.related_session_id %}"><i class="bi bi-cash-stack me-1"></i>Caja #{{ m.related_session_id }}</a>
+                            {% elif m.supplier_movement %}
+                                <a href="{% url 'suppliers:supplier_account' pk=m.supplier_movement.supplier_id %}"><i class="bi bi-truck me-1"></i>{{ m.supplier_movement.supplier.name }}</a>
+                            {% else %}<span class="text-muted">Manual</span>{% endif %}
+                        </td>
+                        <td class="text-end num text-ok text-nowrap">{% if m.direction == 'IN' %}${{ m.amount|floatformat:"2g" }}{% endif %}</td>
+                        <td class="text-end num text-danger-soft text-nowrap">{% if m.direction == 'OUT' %}${{ m.amount|floatformat:"2g" }}{% endif %}</td>
+                        <td class="text-end num text-nowrap">${{ m.cash_balance_after|floatformat:"2g" }}</td>
+                        <td class="text-end num pe-3 text-nowrap">${{ m.digital_balance_after|floatformat:"2g" }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="8" class="empty-state"><i class="bi bi-journal"></i>Sin movimientos{% if filters.from or filters.to or filters.channel or filters.category %} para estos filtros{% else %}. Registrá un aporte de capital con el saldo inicial de la caja fuerte y del banco{% endif %}.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if movements_total > ledger_limit %}
+        <div class="panel-body small text-muted">Se muestran los últimos {{ ledger_limit }} de {{ movements_total }} movimientos. Acotá las fechas para ver el resto.</div>
+        {% endif %}
     </div>
-    {% if movements_total > ledger_limit %}
-    <div class="panel-body small text-muted">Se muestran los últimos {{ ledger_limit }} de {{ movements_total }} movimientos. Acotá las fechas para ver el resto.</div>
-    {% endif %}
+    </div>
 </div>
 
 <!-- MODALES -->

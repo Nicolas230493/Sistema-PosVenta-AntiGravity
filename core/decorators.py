@@ -73,12 +73,26 @@ def es_encargado_o_admin(user):
     )
 
 
+def arqueo_ciego_activo():
+    """
+    SPEC-BLIND-28 §28.2: interruptor CASHIER_BLIND_MODE. Lo decide Configuración si el Administrador
+    eligió un modo; si no, el valor del servidor (settings.CASHIER_BLIND_MODE, por defecto True).
+    """
+    from django.conf import settings
+    from .models import ConfiguracionSistema
+
+    elegido = ConfiguracionSistema.get_config().arqueo_ciego
+    return getattr(settings, 'CASHIER_BLIND_MODE', True) if elegido is None else elegido
+
+
 def es_arqueo_ciego(user):
     """
     SPEC-FIN-06 §6.1 / SPEC-UI-12 §12.1: solo Superuser y grupo Administrador(es) ven el efectivo
     esperado al cerrar caja; el resto (Cajeros, Encargados) declara a ciegas.
+    SPEC-BLIND-28 §28.2: con el arqueo ciego apagado (Modo Visible), también lo ven ellos.
+    Es el único punto de decisión: vistas y plantillas leen `blind` de acá.
     """
-    return not es_administrador(user)
+    return not es_administrador(user) and arqueo_ciego_activo()
 
 
 def _role_required(check, error_message):
@@ -92,6 +106,35 @@ def _role_required(check, error_message):
             return view_func(request, *args, **kwargs)
         return wrapped
     return decorator
+
+
+NO_CASH_SESSION_MESSAGE = "No hay una caja abierta. Abrí la caja para empezar a vender."
+
+
+def cash_session_required(view_func):
+    """
+    SPEC-POS-UX-27 §27.1: el POS solo opera con un turno de finance.CashSession abierto.
+    Sin caja abierta, la pantalla redirige a la apertura de caja de finance (y vuelve al POS).
+    Un cobro por AJAX recibe JSON 400 y no una redirección: pos-offline.js toma las respuestas
+    redirigidas como sesión vencida y guardaría la venta en la cola offline.
+    La sesión activa queda disponible en request.cash_session.
+    """
+    @wraps(view_func)
+    def wrapped(request, *args, **kwargs):
+        from urllib.parse import urlencode
+        from django.urls import reverse
+        from django.http import JsonResponse
+        from finance.models import CashSession
+
+        session = CashSession.get_active()
+        if session is None:
+            if request.method == 'POST' and request.headers.get('X-POS-Ajax') == '1':
+                return JsonResponse({'ok': False, 'error': NO_CASH_SESSION_MESSAGE, 'code': 'NO_CASH_SESSION'}, status=400)
+            messages.warning(request, NO_CASH_SESSION_MESSAGE)
+            return redirect(f"{reverse('finance:open_cash')}?{urlencode({'next': request.path})}")
+        request.cash_session = session
+        return view_func(request, *args, **kwargs)
+    return wrapped
 
 
 admin_required = _role_required(

@@ -12,7 +12,6 @@ from customers.models import Customer, CurrentAccount
 from finance.models import CashSession, PaymentMethod
 from products.models import Category, InventoryMovement, Product
 from suppliers.models import Supplier
-from core.models import TurnoCaja
 from sales.models import Sale, SaleDetail
 
 class POSTestCase(TestCase):
@@ -21,8 +20,6 @@ class POSTestCase(TestCase):
         add_sale_perm = Permission.objects.get(codename='add_sale', content_type=ContentType.objects.get(app_label='sales', model='sale'))
         self.user.user_permissions.add(add_sale_perm)
         self.client.force_login(self.user)
-        # Crear turno de caja
-        TurnoCaja.objects.create(usuario=self.user, monto_inicial=Decimal('100.00'), estado='ABIERTO')
         self.supplier = Supplier.objects.create(name='Proveedor')
         self.category = Category.objects.create(name='Almacen')
         self.customer = Customer.objects.create(
@@ -256,10 +253,35 @@ class CashSessionDetectionTests(TestCase):
         self.user.user_permissions.add(Permission.objects.get(codename='add_sale', content_type__app_label='sales'))
         self.client.force_login(self.user)
 
-    def test_pos_without_open_session_shows_open_form(self):
+    def test_pos_without_open_session_redirects_to_finance_opening(self):
+        # SPEC-POS-UX-27 §27.1: @cash_session_required manda a la apertura de finance y vuelve al POS
         response = self.client.get(reverse('sales:pos'))
 
-        self.assertTemplateUsed(response, 'sales/pos_no_session.html')
+        self.assertRedirects(response, f"{reverse('finance:open_cash')}?next=%2Fpos%2F")
+        opening = self.client.get(response.url)
+        self.assertTemplateUsed(opening, 'finance/open_cash.html')
+        self.assertContains(opening, 'name="next" value="/pos/"')
+
+    def test_ajax_sale_without_open_session_gets_json_not_redirect(self):
+        # pos-offline.js toma una respuesta redirigida como sesión vencida y guardaría la venta offline
+        response = self.client.post(reverse('sales:pos'), {'cart_data': '[]'}, HTTP_X_POS_AJAX='1')
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()['code'], 'NO_CASH_SESSION')
+        self.assertFalse(Sale.objects.exists())
+
+    def test_form_sale_without_open_session_redirects_to_opening(self):
+        response = self.client.post(reverse('sales:pos'), {'cart_data': '[]'})
+
+        self.assertTrue(response.url.startswith(reverse('finance:open_cash')))
+        self.assertFalse(Sale.objects.exists())
+
+    def test_open_cash_page_redirects_when_session_already_open(self):
+        CashSession.objects.create(user=self.user, initial_amount=Decimal('0'))
+
+        response = self.client.get(reverse('finance:open_cash') + '?next=/pos/')
+
+        self.assertRedirects(response, reverse('sales:pos'))
 
     def test_session_from_previous_day_opened_by_other_user_allows_selling(self):
         other = User.objects.create_user(username='manana', password='pass12345')

@@ -22,8 +22,9 @@
     --radius-sm: 8px;
     --touch: 48px;           /* Ley de Fitts: alto mínimo de acciones táctiles en el POS */
     --sidebar-w: 248px;
-    --topbar-h: 60px;
-    --gutter: 1.25rem;
+    --sidebar-rail: 64px;    /* SPEC-POS-UX-27: menú contraído a solo íconos */
+    --topbar-h: 56px;
+    --gutter: 1rem;
 
     --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
     --font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -304,8 +305,17 @@ body {
 .icon-btn:hover { background: var(--surface-2); color: var(--text-strong); border-color: var(--line); }
 .kbd { font-family: var(--font-mono); font-size: .68rem; padding: .05rem .35rem; border-radius: 4px; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); }
 
-/* Escritorio: el botón de menú colapsa la barra */
-.app-shell.is-collapsed .app-sidebar { margin-left: calc(-1 * var(--sidebar-w)); }
+/* Escritorio: el botón de menú contrae la barra a una columna de íconos (SPEC-POS-UX-27 §27.2.2) */
+@media (min-width: 992px) {
+    .app-shell.is-collapsed { --sidebar-w: var(--sidebar-rail); }
+    .app-shell.is-collapsed .app-sidebar { width: var(--sidebar-rail); }
+    .app-shell.is-collapsed .app-brand { justify-content: center; padding-inline: 0; }
+    .app-shell.is-collapsed .app-brand > .min-w-0,
+    .app-shell.is-collapsed .app-sidebar-foot { display: none; }
+    .app-shell.is-collapsed .app-nav-title { font-size: 0; padding: .5rem 0 0; margin: .4rem .9rem .25rem; border-top: 1px solid var(--side-line); }
+    .app-shell.is-collapsed .app-nav .nav-link { font-size: 0; gap: 0; justify-content: center; margin-inline: .5rem; padding-inline: 0; }
+    .app-shell.is-collapsed .app-nav .nav-link i { font-size: 1.15rem; width: auto; }
+}
 .app-backdrop { display: none; }
 /* Tablet/celular: la barra es un panel superpuesto */
 @media (max-width: 991.98px) {
@@ -422,7 +432,7 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 }
 @media (min-width: 1400px) { .pos-layout { grid-template-columns: minmax(0, 1fr) 430px; } }
 
-.pos-catalog, .pos-cart { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.pos-catalog, .pos-cart { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; overflow: clip; }
 .pos-search { padding: .85rem; border-bottom: 1px solid var(--line); display: grid; gap: .6rem; }
 .pos-search-box { position: relative; display: flex; gap: .5rem; }
 .pos-search-box .bi-upc-scan { position: absolute; left: .95rem; top: 50%; transform: translateY(-50%); font-size: 1.2rem; color: var(--accent); pointer-events: none; }
@@ -466,7 +476,8 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 .pos-tile-price { font-size: 1.1rem; font-weight: 750; color: var(--accent-text); }
 .pos-tile-price small { font-size: .7rem; font-weight: 600; color: var(--muted); }
 .pos-tile-meta { display: flex; justify-content: space-between; align-items: center; gap: .35rem; font-size: .7rem; color: var(--muted); }
-.pos-tile-meta .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-tile-meta .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pos-tile-meta .stock-chip { flex-shrink: 0; }
 .pos-empty { grid-column: 1 / -1; }
 
 .pos-cart-head { padding: .75rem .85rem; border-bottom: 1px solid var(--line); display: grid; gap: .55rem; }
@@ -475,7 +486,7 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 .pos-mode { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; }
 .pos-mode .btn { min-height: var(--touch); font-size: .84rem; padding-inline: .7rem; display: inline-flex; align-items: center; justify-content: center; }
 .pay-row .form-select { min-width: 8.5rem; }
-.pos-lines { flex: 1; overflow-y: auto; padding: .35rem .85rem; min-height: 140px; }
+.pos-lines { flex: 1 1 auto; overflow-y: auto; padding: .35rem .85rem; min-height: 140px; overscroll-behavior: contain; }
 .pos-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .35rem .75rem; padding: .7rem 0; border-bottom: 1px dashed var(--line); }
 .pos-line:last-child { border-bottom: 0; }
 .pos-line.is-new { animation: line-in .6s ease-out; }
@@ -493,7 +504,8 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 .adjust-flag { display: inline-flex; align-items: center; gap: .25rem; font-size: .68rem; font-weight: 700; color: var(--warn-text); background: rgba(var(--warn-rgb), .14); border-radius: 4px; padding: .05rem .35rem; margin-left: .3rem; vertical-align: middle; }
 .promo-flag { font-size: .68rem; font-weight: 700; color: var(--ok-text); background: rgba(var(--ok-rgb), .14); border-radius: 4px; padding: .05rem .35rem; margin-left: .3rem; }
 
-.pos-cart-foot { border-top: 1px solid var(--line); padding: .75rem .85rem .85rem; display: grid; gap: .6rem; background: var(--surface); }
+/* SPEC-POS-UX-27 §27.3.1: total, cobro y Confirmar [F9] siempre visibles, con 1 o 40 renglones */
+.pos-cart-foot { flex-shrink: 0; position: sticky; bottom: 0; z-index: 20; border-top: 1px solid var(--line); padding: .75rem .85rem .85rem; display: grid; gap: .6rem; background: var(--surface); box-shadow: 0 -10px 24px -18px rgba(0, 0, 0, .55); }
 .pos-extras > summary { list-style: none; cursor: pointer; font-size: .82rem; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: .35rem; min-height: var(--touch); }
 .pos-extras > summary::-webkit-details-marker { display: none; }
 .pos-extras > summary::after { content: "\F282"; font-family: "bootstrap-icons"; margin-left: auto; transition: transform .15s; }
@@ -505,10 +517,10 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 .pay-row .form-control, .pay-row .form-select { min-height: var(--touch); }
 .pos-total { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .2rem 0; }
 .pos-total-label { font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.pos-total-value { font-size: 2rem; font-weight: 800; color: var(--text-strong); letter-spacing: -.02em; }
+.pos-total-value { font-size: clamp(1.5rem, 1rem + 1.6vh, 2rem); font-weight: 800; color: var(--text-strong); letter-spacing: -.02em; }
 .pos-breakdown { display: grid; gap: .1rem; font-size: .8rem; color: var(--muted); }
 .pos-breakdown div { display: flex; justify-content: space-between; }
-.pos-confirm { min-height: 60px; font-size: 1.05rem; letter-spacing: .03em; border-radius: var(--radius); }
+.pos-confirm { min-height: clamp(48px, 7vh, 60px); font-size: 1.05rem; letter-spacing: .03em; border-radius: var(--radius); }
 .pos-confirm .kbd { background: rgba(0, 0, 0, .15); border-color: rgba(0, 0, 0, .2); color: inherit; margin-left: .5rem; }
 
 /* Aviso del POS (agregado, auto-ajuste, código desconocido) */
@@ -637,7 +649,7 @@ a.net-pill.is-pending:hover { background: rgba(var(--warn-rgb), .2); }
 .stock-meter { height: 6px; background: var(--surface-2); }
 .selection-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1030; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: .85rem var(--gutter); background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -12px 32px -16px rgba(0, 0, 0, .45); }
 .selection-bar.d-none { display: none !important; }
-@media (min-width: 992px) { .selection-bar { left: var(--sidebar-w); } .app-shell.is-collapsed ~ .selection-bar, .is-collapsed .selection-bar { left: 0; } }
+@media (min-width: 992px) { .selection-bar { left: var(--sidebar-w); } .app-shell.is-collapsed ~ .selection-bar, .is-collapsed .selection-bar { left: var(--sidebar-rail); } }
 
 /* Piezas que antes eran estilos sueltos en las pantallas de la spec 18 */
 .well { background: var(--surface-2); border-radius: var(--radius-sm); padding: 1rem; }
@@ -666,4 +678,271 @@ summary { cursor: pointer; }
 @media (min-width: 1400px) {
     .table-sticky-head.overflow-hidden { overflow: clip !important; }
     .table-sticky-head > .table > thead th { position: sticky; top: var(--topbar-h); z-index: 2; background: var(--surface); }
+}
+
+/* =====================================================================================
+ * SPEC-POS-UX-27 — Densidad visual "Zero-Zoom": POS y Caja completos al 100 % de zoom
+ * en 1366x768 y 1920x1080, sin que el operador tenga que achicar el navegador (Ctrl -).
+ * ===================================================================================== */
+
+/* §27.2.3 Controles escalonados: 40-44 px en escritorios compactos, 48 px en pantallas grandes
+   y siempre 48 px en tablet / celular (táctiles). */
+@media (min-width: 992px) and (max-width: 1440px), (min-width: 992px) and (max-height: 820px) {
+    :root { --touch: 42px; }
+}
+/* §27.2.2 Menú más angosto en <= 1440 px: más ancho útil para la Caja y el POS */
+@media (min-width: 992px) and (max-width: 1440px) {
+    :root { --sidebar-w: 200px; }
+    .app-nav .nav-link { font-size: .85rem; gap: .55rem; padding: .45rem .6rem; margin-inline: .45rem; }
+    .app-nav-title { padding: .75rem 1rem .3rem; }
+    .app-brand { padding: .75rem .85rem; }
+}
+.app-sidebar { transition: width .2s ease, transform .25s ease; }
+.app-nav-title { padding-top: .8rem; }
+.app-nav .nav-link { padding-block: .45rem; }
+
+/* §27.2.2 Compactación de alta densidad (30-40 % más elementos en pantalla) */
+@media (min-width: 992px) {
+    :root { --gutter: .75rem; }
+}
+.page-head { margin-bottom: .75rem; gap: .5rem .75rem; }
+.page-head h2 { font-size: clamp(1.1rem, .95rem + .5vw, 1.35rem); }
+.panel-head { padding: .6rem .85rem; gap: .5rem; }
+.panel-body { padding: .85rem; }
+.kpi-grid { gap: .6rem; margin-bottom: .75rem; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.kpi { padding: .6rem .85rem; }
+.kpi-value { font-size: clamp(1.15rem, .85rem + .9vw, 1.5rem); margin-top: .2rem; }
+.kpi-foot { margin-top: .2rem; }
+.table > :not(caption) > * > * { padding: .4rem .65rem; }
+.panel .table > :not(caption) > * > :first-child { padding-left: .85rem; }
+.panel .table > :not(caption) > * > :last-child { padding-right: .85rem; }
+.empty-state { padding: 1.5rem 1rem; }
+.app-toasts { top: calc(var(--topbar-h) + .5rem); }
+.steps { margin-bottom: .85rem; }
+.money-input { height: clamp(48px, 7vh, 60px); font-size: clamp(1.3rem, 1rem + 1.2vh, 1.75rem); }
+.review-row { padding: .45rem .75rem; }
+.confirm-panel { margin: .75rem auto; padding: 1.5rem 1.25rem; }
+
+/* §27.2.1 POS con el alto bloqueado al de la ventana: no scrollea la página, solo la grilla de
+   productos y los renglones del carrito (cada uno por su cuenta). */
+@media (min-width: 992px) {
+    .page-pos .app-main { height: 100vh; height: 100dvh; overflow: hidden; }
+    .page-pos .app-content {
+        flex: 1 1 auto; min-height: 0; overflow: hidden;
+        height: calc(100vh - var(--topbar-h)); height: calc(100dvh - var(--topbar-h));
+        display: flex; flex-direction: column; gap: .5rem; padding: .5rem;
+    }
+    .page-pos .app-content > .alert { margin-bottom: 0 !important; flex-shrink: 0; }
+    .pos-layout { flex: 1 1 auto; min-height: 0; height: auto; gap: .5rem; }
+    .pos-search, .pos-cart-head, #points-section { flex-shrink: 0; }
+    .pos-grid { flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
+    /* Los renglones ceden alto antes que el pie de cobro */
+    .pos-lines { min-height: 0; }
+}
+@media (min-width: 992px) and (max-width: 1440px) {
+    .pos-layout { grid-template-columns: minmax(0, 1fr) 360px; }
+}
+/* 1366x768 y similares (≈ 620-700 px útiles de alto) */
+@media (min-width: 992px) and (max-height: 820px) {
+    .pos-search { padding: .55rem; gap: .4rem; }
+    .pos-search-box input, .pos-search-box .btn { height: 44px; min-height: 44px; }
+    .pos-search-hint { display: none !important; }
+    .pos-chip { min-height: 36px; padding-inline: .75rem; font-size: .8rem; }
+    .pos-grid { padding: .55rem; gap: .45rem; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+    .pos-tile { min-height: 86px; padding: .5rem .6rem; gap: .25rem; }
+    .pos-tile-name { font-size: .84rem; }
+    .pos-tile-price { font-size: 1rem; }
+    .pos-cart-head { padding: .5rem .6rem; gap: .4rem; }
+    .pos-lines { padding: .2rem .6rem; }
+    .pos-line { padding: .45rem 0; gap: .25rem .6rem; }
+    .pos-cart-foot { padding: .5rem .6rem .6rem; gap: .4rem; }
+    .pos-extras > summary { min-height: 30px; }
+    .pay-btn { font-size: .8rem; }
+    .qty-input { width: 88px; }
+}
+
+/* §27.3.3 Contraste preventivo de stock en el catálogo (antes del clic) */
+.pos-tile.is-stock-out {
+    opacity: .78;
+    border-style: dashed;
+    border-color: rgba(var(--danger-rgb), .6);
+    background: color-mix(in srgb, var(--danger) 5%, var(--surface-2));
+}
+.pos-tile.is-stock-out:hover, .pos-tile.is-stock-out:focus-visible { opacity: 1; }
+.pos-tile.is-stock-low {
+    border-color: rgba(var(--warn-rgb), .6);
+    box-shadow: inset 4px 0 0 #f59e0b;
+}
+.pos-tile.is-stock-low .pos-tile-name::after {
+    content: ""; display: inline-block; width: 7px; height: 7px; margin-left: .35rem;
+    border-radius: 50%; background: #f59e0b; vertical-align: middle;
+}
+
+/* §27.3.4 Filtros rápidos (Más vendidos / Promociones) junto a las categorías */
+.pos-chip.is-quick { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.pos-chip.is-quick.is-active { background: var(--accent); color: var(--accent-contrast); }
+.pos-chip-sep { flex-shrink: 0; width: 1px; align-self: stretch; margin: .35rem .15rem; background: var(--line); }
+
+/* §27.3.2 Pago mixto que no cuadra: alerta disruptiva y confirmación bloqueada */
+.pay-row .form-control.is-mismatch,
+.pay-row .form-control.is-mismatch:focus {
+    border-color: #ef4444 !important;
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, .25) !important;
+    color: var(--danger-text);
+}
+.payments-mismatch { color: var(--danger-text); font-weight: 700; }
+
+/* §27.3.4 Modo Kiosko: sin menú lateral ni la parte secundaria de la barra superior.
+   Quedan el semáforo de red, el estado de la caja y el botón para salir. */
+html.pos-kiosk .page-pos { --topbar-h: 44px; }
+html.pos-kiosk .page-pos .app-sidebar,
+html.pos-kiosk .page-pos .app-backdrop,
+html.pos-kiosk .page-pos .topbar-secondary { display: none !important; }
+html.pos-kiosk .page-pos .app-topbar { min-height: var(--topbar-h); padding-block: .2rem; justify-content: flex-end; }
+html.pos-kiosk .page-pos .app-topbar .me-auto { margin-right: 0 !important; }
+html.pos-kiosk .page-pos .app-content { padding: .4rem; }
+.kiosk-btn .kiosk-on { display: none; }
+html.pos-kiosk .kiosk-btn .kiosk-on { display: inline; }
+html.pos-kiosk .kiosk-btn .kiosk-off { display: none; }
+
+/* §27.4 Estado de caja en el Dashboard: una tira horizontal compacta */
+.cash-strip {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem;
+    padding: .5rem .75rem; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--muted);
+    box-shadow: var(--shadow);
+}
+.cash-strip.is-open { border-left-color: var(--ok); }
+.cash-strip.is-stale { border-left-color: var(--warn); }
+.cash-strip.is-closed { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 6%, var(--surface)); }
+.cash-strip-state { display: inline-flex; align-items: center; gap: .4rem; font-weight: 750; font-size: .85rem; white-space: nowrap; }
+.cash-strip.is-open .cash-strip-state { color: var(--ok-text); }
+.cash-strip.is-stale .cash-strip-state { color: var(--warn-text); }
+.cash-strip.is-closed .cash-strip-state { color: var(--danger-text); }
+.cash-strip-text { color: var(--muted); font-size: .85rem; }
+.cash-strip-facts { display: flex; flex-wrap: wrap; gap: .25rem 0; margin: 0; }
+.cash-strip-facts > div { display: flex; align-items: baseline; gap: .3rem; padding: 0 .6rem; border-left: 1px solid var(--line); }
+.cash-strip-facts dt { font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.cash-strip-facts dd { margin: 0; font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.cash-strip-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-left: auto; }
+@media (max-width: 767.98px) {
+    .cash-strip-facts > div { padding: 0 .6rem 0 0; border-left: 0; }
+    .cash-strip-actions { margin-left: 0; width: 100%; }
+    .cash-strip-actions .btn { flex: 1; }
+}
+
+/* §27.2.3 Caja: resumen fijo al costado mientras se completa el formulario */
+@media (min-width: 992px) {
+    .side-sticky { position: sticky; top: calc(var(--topbar-h) + .75rem); }
+}
+.treasury-actions { display: grid; gap: .4rem; }
+.treasury-actions .btn { justify-content: flex-start; }
+.filter-stack { display: grid; gap: .5rem; }
+.filter-stack .form-label { margin-bottom: .15rem; }
+
+/* =====================================================================================
+ * SPEC-POS-UI-29 — Panel de cobro del POS: medios de pago, totalizador y confirmación
+ * ===================================================================================== */
+
+/* §29.1 Medios de pago: grilla de 3 frecuentes + fila de ancho completo (secundarios y Pago mixto) */
+.pay-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; min-width: 0; }
+.pay-current { font-size: .74rem; font-weight: 700; color: #0ea5e9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-bs-theme="light"] .pay-current { color: #0284c7; }
+.pay-grid { display: grid; grid-template-columns: repeat(var(--pay-cols, 3), minmax(0, 1fr)); gap: .4rem; }
+/* Ningún contenido (botones, total, textos largos) puede ensanchar el pie más que el panel */
+.pos-cart-foot { grid-template-columns: minmax(0, 1fr); }
+.pos-cart-foot > * { min-width: 0; }
+.pay-secondary { display: flex; gap: .4rem; margin-top: .4rem; }
+.pay-secondary-methods { flex: 1 1 auto; min-width: 0; display: flex; gap: .4rem; }
+.pay-secondary-methods > .pay-btn { flex: 1 1 0; }
+.pay-secondary > .is-mixed { flex: 0 0 auto; border-style: dashed; color: var(--muted); }
+.pay-btn {
+    position: relative;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem;
+    min-width: 0; min-height: calc(var(--touch) + 8px); padding: .35rem .45rem;
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--surface-2); color: var(--text);
+    font-weight: 650; font-size: .8rem; line-height: 1.1;
+    transition: border-color .12s, background .12s, box-shadow .12s;
+}
+.pay-secondary .pay-btn { flex-direction: row; gap: .4rem; min-height: var(--touch); }
+.pay-icon { font-size: 1.15rem; line-height: 1; color: var(--muted); }
+.pay-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-btn:hover { border-color: #0ea5e9; }
+.pay-btn:hover .pay-icon { color: var(--text-strong); }
+/* Selección activa: borde de luz azul eléctrico, fondo sutil e indicador */
+.pay-btn.is-active {
+    border-color: #0ea5e9;
+    background: rgba(14, 165, 233, .14);
+    color: var(--text-strong);
+    box-shadow: 0 0 0 1px #0ea5e9, 0 0 14px -2px rgba(14, 165, 233, .55);
+}
+[data-bs-theme="light"] .pay-btn.is-active { border-color: #0284c7; background: rgba(2, 132, 199, .09); box-shadow: 0 0 0 1px #0284c7, 0 0 12px -3px rgba(2, 132, 199, .5); }
+.pay-btn.is-active .pay-icon { color: #0ea5e9; }
+[data-bs-theme="light"] .pay-btn.is-active .pay-icon { color: #0284c7; }
+.pay-check { display: none; position: absolute; top: 3px; right: 4px; font-size: .78rem; color: #0ea5e9; }
+[data-bs-theme="light"] .pay-check { color: #0284c7; }
+.pay-btn.is-active .pay-check { display: block; }
+.pay-secondary > .is-mixed.is-active { border-style: solid; }
+.pay-btn:focus-visible { outline: 2px solid #0ea5e9; outline-offset: 2px; }
+
+/* §29.2 Acordeón compacto de descuento, recargo y ticket */
+.pos-extras { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.pos-extras > summary { min-height: 36px; padding: 0 .6rem; gap: .4rem; font-size: .8rem; }
+.pos-extras > summary > span:first-of-type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pos-extras > summary::after { margin-left: .2rem; }
+.pos-extras-chips { display: flex; gap: .25rem; margin-left: auto; flex-shrink: 0; }
+.pos-extras-chips .chip { padding: .05rem .4rem; font-size: .7rem; }
+.pos-extras-body { display: grid; grid-template-columns: 1fr 1fr 5.5rem; gap: .4rem; padding: 0 .6rem .55rem; }
+.pos-extras-body label { display: block; font-size: .68rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); margin-bottom: .15rem; }
+.pos-extras .pos-extras-body .form-control,
+.pos-extras .pos-extras-body .form-select { min-height: 36px; height: 36px; padding-block: .2rem; font-size: .9rem; }
+.pos-extras .pos-extras-body .form-select { padding-right: 1.6rem; background-position: right .4rem center; }
+
+/* §29.2 Totalizador: monoespaciado, cifras tabulares y tamaño fluido según la cantidad de caracteres.
+   --total-chars lo pone el POS; el contenedor mide el ancho disponible (cqi). */
+.pos-total { container-type: inline-size; align-items: center; }
+.pos-total-value {
+    font-family: "JetBrains Mono", var(--font-mono);
+    font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+    font-weight: 800; letter-spacing: -.02em; line-height: 1.1;
+    white-space: nowrap; overflow: hidden;
+    font-size: 1.6rem;
+    font-size: clamp(1.05rem, calc((100cqi - 4.5rem) / (var(--total-chars, 5) * .62)), 2.15rem);
+}
+
+/* §29.2 Confirmar venta: verde esmeralda, sombra elevada y atajo F9 en un badge dentro del botón */
+/* Selector reforzado: .btn:not(.btn-close) fija la altura táctil general (42/48 px) y pesa más que .pos-confirm */
+.pos-cart-foot .pos-confirm.btn { position: relative; min-height: clamp(52px, 7vh, 60px); padding-inline: 3.25rem; line-height: 1.15; }
+.pos-confirm.btn-success {
+    --bs-btn-bg: #10b981; --bs-btn-border-color: #059669; --bs-btn-color: #022c22;
+    --bs-btn-hover-bg: #10b981; --bs-btn-hover-border-color: #047857; --bs-btn-hover-color: #022c22;
+    --bs-btn-active-bg: #059669; --bs-btn-active-border-color: #047857; --bs-btn-active-color: #022c22;
+    --bs-btn-disabled-bg: #10b981; --bs-btn-disabled-border-color: #059669; --bs-btn-disabled-color: #022c22;
+    box-shadow: inset 0 -3px 0 #059669, 0 12px 24px -12px rgba(5, 150, 105, .85);
+    transition: transform .08s, box-shadow .12s, filter .12s;
+}
+.pos-confirm.btn-success:hover { filter: brightness(1.06); box-shadow: inset 0 -3px 0 #059669, 0 16px 28px -12px rgba(5, 150, 105, .95); }
+.pos-confirm.btn-success:active { transform: translateY(1px); box-shadow: inset 0 -1px 0 #047857, 0 6px 14px -8px rgba(5, 150, 105, .8); }
+.pos-confirm:disabled { box-shadow: none !important; opacity: .45; filter: saturate(.6); }
+.pos-confirm .pos-confirm-key {
+    position: absolute; right: .65rem; top: 50%; transform: translateY(-50%); margin: 0;
+    padding: .18rem .45rem; border-radius: 6px;
+    font-family: var(--font-mono); font-size: .74rem; font-weight: 800; letter-spacing: .02em;
+    color: inherit; background: rgba(2, 44, 34, .16); border: 1px solid rgba(2, 44, 34, .35);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .25) inset;
+}
+.pos-confirm.btn-warning .pos-confirm-key { background: rgba(69, 26, 3, .14); border-color: rgba(69, 26, 3, .3); }
+
+/* Fila secundaria: el nombre puede ir en dos líneas ("Cuenta / Corriente") en vez de cortarse */
+.pay-secondary .pay-name {
+    white-space: normal; text-align: left; line-height: 1.05;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+@media (min-width: 992px) and (max-height: 820px) {
+    /* Pantallas bajas: un poco menos de alto, pero el nombre siempre debajo del ícono (no se corta) */
+    .pay-grid .pay-btn { min-height: calc(var(--touch) + 4px); padding-block: .2rem; gap: .1rem; }
+    .pay-grid .pay-icon { font-size: 1rem; }
+    .pay-btn { font-size: .78rem; }
+    .pos-extras > summary { min-height: 32px; }
 }

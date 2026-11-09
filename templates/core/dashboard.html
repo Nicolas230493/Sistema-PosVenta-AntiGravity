@@ -4,9 +4,44 @@
 
 {% block content %}
 <div class="container-fluid p-0">
+    <!-- SPEC-POS-UX-27 §27.4: estado de caja en tiempo real (finance.CashSession) -->
+    {% with w=cash_widget %}
+    {% if not w.is_open %}
+    <div class="cash-strip is-closed mb-3" role="status" id="cash-status-widget">
+        <span class="cash-strip-state"><i class="bi bi-lock-fill"></i>Caja cerrada</span>
+        <span class="cash-strip-text">No se puede vender hasta abrir un turno.</span>
+        <div class="cash-strip-actions">
+            <a href="{% url 'finance:open_cash' %}?next={% url 'sales:pos' %}" class="btn btn-primary btn-sm px-3"><i class="bi bi-unlock me-1"></i>Abrir Caja Ahora</a>
+        </div>
+    </div>
+    {% else %}
+    <div class="cash-strip is-open{% if w.stale %} is-stale{% endif %} mb-3" role="status" id="cash-status-widget">
+        <span class="cash-strip-state"><i class="bi bi-unlock-fill"></i>Caja abierta{% if w.stale %} · de un día anterior{% endif %}</span>
+        <dl class="cash-strip-facts">
+            {% if not w.blind %}
+            <div><dt>Responsable</dt><dd>{{ w.session.user.username|default:"N/A" }}</dd></div>
+            {% endif %}
+            <div><dt>Inicio</dt><dd class="num">{% if w.stale %}{{ w.session.start_date|date:"d/m H:i" }}{% else %}{{ w.session.start_date|date:"H:i" }}{% endif %}</dd></div>
+            {% if w.blind %}
+            <div><dt>Ventas del turno</dt><dd class="num">{{ w.sales_count }}</dd></div>
+            {% else %}
+            <div><dt>Fondo inicial</dt><dd class="num">${{ w.session.initial_amount|floatformat:"2g" }}</dd></div>
+            <div><dt>Efectivo esperado</dt><dd class="num" id="cash-widget-expected">${{ w.expected_cash|floatformat:"2g" }}</dd></div>
+            <div><dt>Digital</dt><dd class="num">${{ w.expected_digital|floatformat:"2g" }}</dd></div>
+            {% endif %}
+        </dl>
+        <div class="cash-strip-actions">
+            {% if perms.sales.add_sale %}<a href="{% url 'sales:pos' %}" class="btn btn-primary btn-sm px-3"><i class="bi bi-cart3 me-1"></i>POS</a>{% endif %}
+            {% if es_encargado %}<a href="{% url 'finance:cash_dashboard' %}" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-cash-stack me-1"></i>Caja Chica</a>{% endif %}
+            <a href="{% url 'finance:close_cash' %}" class="btn btn-outline-danger btn-sm px-3"><i class="bi bi-lock me-1"></i>Cerrar Caja</a>
+        </div>
+    </div>
+    {% endif %}
+    {% endwith %}
+
     <!-- Alertas de Vencimiento (Regla de Oro: Banner Amarillo/Naranja 30 días) -->
     {% if vencimientos %}
-        <div class="alert alert-warning border-0 shadow-sm rounded-4 mb-4 d-flex align-items-center">
+        <div class="alert alert-warning border-0 shadow-sm rounded-4 mb-3 d-flex align-items-center">
             <div class="flex-shrink-0 bg-white p-2 rounded-circle me-3">
                 <i class="bi bi-calendar-event-fill text-warning fs-4"></i>
             </div>
@@ -17,29 +52,36 @@
         </div>
     {% endif %}
 
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-3">
         <!-- Resumen Ventas Hoy -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="card border-0 h-100 shadow-sm overflow-hidden bg-primary text-white">
-                <div class="card-body p-4">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
+                <div class="card-body p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
                         <p class="mb-0 fw-medium text-uppercase small opacity-75">Ventas Hoy</p>
                         <i class="bi bi-cash-stack fs-4 opacity-50"></i>
                     </div>
+                    {% if blind %}
+                    {# SPEC-BLIND-28 §28.2: en arqueo ciego, cantidad de operaciones y nunca pesos #}
+                    <h2 class="mb-0 fw-bold num" id="ventas-hoy-count">{{ ventas_hoy_count }} <span class="fs-6 fw-semibold opacity-75">operación{{ ventas_hoy_count|pluralize:"es" }}</span></h2>
+                    {% else %}
                     <h2 class="mb-0 fw-bold">${{ totales.ventas_hoy|floatformat:2 }}</h2>
+                    {% endif %}
                 </div>
+                {% if wa_url %}
                 <a href="{{ wa_url }}" target="_blank" class="card-footer bg-white bg-opacity-10 border-0 text-center py-2 text-white text-decoration-none small">
                     <i class="bi bi-whatsapp me-1"></i> Enviar Reporte de Cierre
                 </a>
+                {% endif %}
             </div>
         </div>
 
         <!-- Tarjeta Agotados -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="card border-0 h-100 shadow-sm overflow-hidden">
-                <div class="card-body p-4 d-flex align-items-center">
-                    <div class="flex-shrink-0 bg-danger bg-opacity-10 p-3 rounded-4 me-3">
-                        <i class="bi bi-x-circle-fill text-danger fs-1"></i>
+                <div class="card-body p-3 d-flex align-items-center">
+                    <div class="flex-shrink-0 bg-danger bg-opacity-10 p-2 rounded-3 me-3">
+                        <i class="bi bi-x-circle-fill text-danger fs-3"></i>
                     </div>
                     <div>
                         <p class="mb-1 fw-medium text-uppercase small opacity-75">Agotados</p>
@@ -53,9 +95,9 @@
         <!-- Tarjeta Stock Bajo -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="card border-0 h-100 shadow-sm overflow-hidden">
-                <div class="card-body p-4 d-flex align-items-center">
-                    <div class="flex-shrink-0 bg-warning bg-opacity-10 p-3 rounded-4 me-3">
-                        <i class="bi bi-exclamation-triangle-fill text-warning fs-1"></i>
+                <div class="card-body p-3 d-flex align-items-center">
+                    <div class="flex-shrink-0 bg-warning bg-opacity-10 p-2 rounded-3 me-3">
+                        <i class="bi bi-exclamation-triangle-fill text-warning fs-3"></i>
                     </div>
                     <div>
                         <p class="mb-1 fw-medium text-uppercase small opacity-75">Por Reponer</p>
@@ -69,9 +111,9 @@
         <!-- Tarjeta Vencimientos -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="card border-0 h-100 shadow-sm overflow-hidden">
-                <div class="card-body p-4 d-flex align-items-center">
-                    <div class="flex-shrink-0 bg-info bg-opacity-10 p-3 rounded-4 me-3">
-                        <i class="bi bi-clock-history text-info fs-1"></i>
+                <div class="card-body p-3 d-flex align-items-center">
+                    <div class="flex-shrink-0 bg-info bg-opacity-10 p-2 rounded-3 me-3">
+                        <i class="bi bi-clock-history text-info fs-3"></i>
                     </div>
                     <div>
                         <p class="mb-1 fw-medium text-uppercase small opacity-75">Próximos Vencimientos</p>
@@ -85,7 +127,7 @@
 
     <!-- SPEC-UI-12 §12.2: acceso rápido a la auditoría de Ajustes Forzosos de Desposte -->
     {% if ve_ajustes_forzosos %}
-    <div class="card border-0 shadow-sm rounded-4 mb-4 {% if ajustes_forzosos_hoy %}border-start border-4 border-warning{% endif %}">
+    <div class="card border-0 shadow-sm rounded-4 mb-3 {% if ajustes_forzosos_hoy %}border-start border-4 border-warning{% endif %}">
         <div class="card-body p-3 d-flex flex-wrap align-items-center gap-3">
             <div class="flex-shrink-0 bg-warning bg-opacity-10 p-2 rounded-3">
                 <i class="bi bi-exclamation-diamond-fill text-warning fs-4"></i>
@@ -110,11 +152,11 @@
     {% endif %}
 
     <!-- Gráfico de Horas Pico -->
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-3">
         <div class="col-12">
             <div class="card border-0 shadow-sm rounded-4">
                 <div class="card-header bg-transparent border-0 py-3">
-                    <h6 class="mb-0 fw-bold"><i class="bi bi-graph-up me-2 text-primary"></i>Flujo de Ventas por Hora (Últimos 30 días)</h6>
+                    <h6 class="mb-0 fw-bold"><i class="bi bi-graph-up me-2 text-primary"></i>Flujo de Ventas por Hora (Últimos 30 días){% if blind %} · cantidad{% endif %}</h6>
                 </div>
                 <div class="card-body">
                     <div class="chart-box is-300">
@@ -125,17 +167,17 @@
         </div>
     </div>
 
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-3">
         <!-- Listado Faltantes -->
         <div class="col-lg-4">
             <div class="card border-0 shadow-sm">
-                <div class="card-header py-3 border-0 bg-transparent">
+                <div class="card-header py-2 border-0 bg-transparent">
                     <h6 class="mb-0 fw-bold text-danger"><i class="bi bi-list-task me-2"></i>Faltantes Críticos</h6>
                 </div>
                 <div class="card-body p-0">
                     <div class="list-group list-group-flush">
                         {% for p in agotados %}
-                            <div class="list-group-item py-3 px-4 d-flex align-items-center bg-transparent border-light">
+                            <div class="list-group-item py-2 px-3 d-flex align-items-center bg-transparent border-light">
                                 <i class="bi bi-dot text-danger fs-4 me-2"></i>
                                 <span class="small fw-medium">{{ p.name }}</span>
                             </div>
@@ -150,13 +192,13 @@
         <!-- Listado Stock Bajo -->
         <div class="col-lg-4">
             <div class="card border-0 shadow-sm">
-                <div class="card-header py-3 border-0 bg-transparent">
+                <div class="card-header py-2 border-0 bg-transparent">
                     <h6 class="mb-0 fw-bold text-warning"><i class="bi bi-graph-down me-2"></i>Umbral Bajo</h6>
                 </div>
                 <div class="card-body p-0">
                     <div class="list-group list-group-flush">
                         {% for p in por_reponer %}
-                            <div class="list-group-item py-3 px-4 d-flex justify-content-between align-items-center bg-transparent border-light">
+                            <div class="list-group-item py-2 px-3 d-flex justify-content-between align-items-center bg-transparent border-light">
                                 <span class="small fw-medium">{{ p.name }}</span>
                                 <span class="badge bg-warning bg-opacity-10 text-warning rounded-pill">{{ p.stock|floatformat:"-3" }} uni.</span>
                             </div>
@@ -171,13 +213,13 @@
         <!-- Listado Vencimientos -->
         <div class="col-lg-4">
             <div class="card border-0 shadow-sm">
-                <div class="card-header py-3 border-0 bg-transparent">
+                <div class="card-header py-2 border-0 bg-transparent">
                     <h6 class="mb-0 fw-bold text-info"><i class="bi bi-calendar-x me-2"></i>Próximos Vencimientos</h6>
                 </div>
                 <div class="card-body p-0">
                     <div class="list-group list-group-flush">
                         {% for p in vencimientos %}
-                            <div class="list-group-item py-3 px-4 bg-transparent border-light">
+                            <div class="list-group-item py-2 px-3 bg-transparent border-light">
                                 <div class="d-flex justify-content-between align-items-center">
                                     <span class="small fw-medium">{{ p.name }} <span class="opacity-50">({{ p.stock|floatformat:"-3" }})</span></span>
                                     {% if p.expiry_date < today %}
@@ -215,7 +257,7 @@
             data: {
                 labels: {{ hour_labels|safe }},
                 datasets: [{
-                    label: 'Ventas ($)',
+                    label: {% if blind %}'Ventas'{% else %}'Ventas ($)'{% endif %},
                     data: {{ hour_data|safe }},
                     borderColor: t.accent,
                     backgroundColor: ImpulsoCharts.alpha(t.accent, .12),
@@ -235,12 +277,12 @@
                     legend: { display: false },
                     tooltip: {
                         callbacks: {
-                            label: (context) => ' Ventas: $' + moneyFmt.format(context.parsed.y)
+                            label: (context) => {% if blind %}' Ventas: ' + moneyFmt.format(context.parsed.y){% else %}' Ventas: $' + moneyFmt.format(context.parsed.y){% endif %}
                         }
                     }
                 },
                 scales: {
-                    y: { beginAtZero: true, ticks: { callback: (value) => '$' + moneyFmt.format(value) } },
+                    y: { beginAtZero: true, ticks: { {% if blind %}precision: 0, callback: (value) => moneyFmt.format(value){% else %}callback: (value) => '$' + moneyFmt.format(value){% endif %} } },
                     x: { grid: { display: false } }
                 }
             }

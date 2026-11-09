@@ -103,6 +103,9 @@ class HomologatedScreensTests(TestCase):
 
     def test_closed_cash_screen_keeps_open_cash_form(self):
         CashSession.objects.filter(pk=self.session.pk).update(is_open=False)
-        response = self.client.get(reverse('sales:pos'))
+        # SPEC-POS-UX-27 §27.1: el POS redirige a la apertura oficial de finance (y vuelve al POS)
+        response = self.client.get(reverse('sales:pos'), follow=True)
+        self.assertTemplateUsed(response, 'finance/open_cash.html')
         self.assertContains(response, 'name="amount"')
+        self.assertContains(response, f'name="next" value="{reverse("sales:pos")}"')
         self.assertContains(response, reverse('finance:open_cash'))

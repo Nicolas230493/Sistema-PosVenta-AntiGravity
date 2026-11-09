@@ -138,10 +138,10 @@
     <div class="app-main" id="page-content-wrapper">
         {% if user.is_authenticated %}
         <header class="app-topbar">
-            <button class="icon-btn" id="sidebarToggle" type="button" aria-label="Mostrar u ocultar el menú" aria-controls="sidebarMenu">
+            <button class="icon-btn topbar-secondary" id="sidebarToggle" type="button" aria-label="Mostrar u ocultar el menú" aria-controls="sidebarMenu">
                 <i class="bi bi-list"></i>
             </button>
-            <div class="min-w-0 me-auto">
+            <div class="min-w-0 me-auto topbar-secondary">
                 <h1 class="app-title text-truncate">{% block page_title %}{% endblock %}</h1>
                 <div class="app-clock d-none d-md-block" id="realtime-clock"></div>
             </div>
@@ -172,19 +172,19 @@
 
                 {% if trial_expiration_enabled and not user.is_superuser %}
                     {% load custom_filters %}
-                    <span class="status-pill d-none d-lg-inline-flex text-warn" title="Período de prueba">
+                    <span class="status-pill d-none d-lg-inline-flex text-warn topbar-secondary" title="Período de prueba">
                         <i class="bi bi-clock-history"></i>{{ user.date_joined|remaining_trial_days }} días
                     </span>
                 {% endif %}
 
-                <button class="icon-btn d-none d-md-inline-grid" type="button" onclick="openSearch()" title="Buscar (Ctrl+K)" aria-label="Buscar">
+                <button class="icon-btn d-none d-md-inline-grid topbar-secondary" type="button" onclick="openSearch()" title="Buscar (Ctrl+K)" aria-label="Buscar">
                     <i class="bi bi-search"></i>
                 </button>
-                <button class="icon-btn" type="button" onclick="toggleDarkMode()" title="Cambiar tema claro / oscuro" aria-label="Cambiar tema">
+                <button class="icon-btn topbar-secondary" type="button" onclick="toggleDarkMode()" title="Cambiar tema claro / oscuro" aria-label="Cambiar tema">
                     <i class="bi bi-moon-stars" id="themeIcon"></i>
                 </button>
 
-                <div class="dropdown">
+                <div class="dropdown topbar-secondary">
                     <button class="user-chip" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <span class="avatar">{{ user.get_full_name|default:user.username|slice:":2" }}</span>
                         <span class="d-none d-lg-flex flex-column align-items-start lh-1 text-start">
@@ -289,6 +289,10 @@
                 try { localStorage.setItem('impulso-sidebar', shell.classList.contains('is-collapsed') ? 'collapsed' : 'open'); } catch (e2) { /* sin storage */ }
             });
             if (backdrop) backdrop.addEventListener('click', () => shell.classList.remove('is-open'));
+            // SPEC-POS-UX-27 §27.2.2: contraído queda solo el ícono; el nombre se ve al pasar el mouse
+            document.querySelectorAll('.app-nav .nav-link').forEach((link) => {
+                if (!link.title) link.title = link.textContent.trim();
+            });
         })();
 
         // Tema claro / oscuro

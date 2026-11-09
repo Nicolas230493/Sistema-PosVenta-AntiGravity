@@ -8,8 +8,8 @@ from products.models import Product, PriceList, ProductPrice, InventoryMovement
 from customers.models import Customer, CurrentAccount
 from customers.phones import whatsapp_number
 from finance.models import CashSession, PaymentMethod
-from core.decorators import manager_required
-from .models import Sale, SaleReturn, SaleReturnDetail, Promotion
+from core.decorators import cash_session_required, manager_required
+from .models import Sale, SaleDetail, SaleReturn, SaleReturnDetail, Promotion
 from .services import (
     SaleError, create_sale, DEFAULT_CUSTOMER_DNI, cancel_sale, complete_reservation,
     sale_current_account_amount, load_active_promotions, process_return,
@@ -32,6 +32,23 @@ from decimal import Decimal, InvalidOperation
 logger = logging.getLogger(__name__)
 
 SYNC_BATCH_LIMIT = 200
+# SPEC-POS-UX-27 §27.3.4: filtro rápido "Más vendidos" del POS
+TOP_SELLERS_LIMIT = 24
+TOP_SELLERS_DAYS = 30
+
+
+def top_seller_ranks(limit=TOP_SELLERS_LIMIT, days=TOP_SELLERS_DAYS):
+    """
+    {product_id: puesto} de los productos vendidos en más tickets en los últimos `days` días.
+    Se cuenta en cuántas ventas aparece cada producto (no la cantidad): kilos y unidades no se suman.
+    """
+    since = timezone.now() - timedelta(days=days)
+    rows = (SaleDetail.objects
+            .filter(sale__status=Sale.STATUS_COMPLETED, sale__fecha_hora__gte=since, product__active=True)
+            .values('product_id')
+            .annotate(tickets=models.Count('sale', distinct=True))
+            .order_by('-tickets', 'product_id')[:limit])
+    return {row['product_id']: rank for rank, row in enumerate(rows, start=1)}
 
 
 @login_required
@@ -56,9 +73,11 @@ def export_consolidated_report(request):
 
 @login_required
 @permission_required('sales.add_sale', raise_exception=True)
+@cash_session_required
 def pos_view(request):
-    # SPEC-POS-03: el turno activo se determina solo por estado, nunca por fecha
-    active_session = CashSession.get_active()
+    # SPEC-POS-03: el turno activo se determina solo por estado, nunca por fecha.
+    # SPEC-POS-UX-27 §27.1: @cash_session_required ya garantizó que hay una caja abierta.
+    active_session = request.cash_session
 
     if request.method == 'POST':
         is_ajax = request.headers.get('X-POS-Ajax') == '1'
@@ -94,10 +113,10 @@ def pos_view(request):
             messages.error(request, f"Error al procesar venta: {e}")
         return redirect('sales:pos')
 
-    if not active_session:
-        return render(request, 'sales/pos_no_session.html')
-
-    products = Product.objects.filter(active=True).select_related('category').order_by('name')
+    products = list(Product.objects.filter(active=True).select_related('category').order_by('name'))
+    ranks = top_seller_ranks()
+    for product in products:
+        product.top_rank = ranks.get(product.id)
     customers = Customer.objects.select_related('price_list')
     payment_methods = PaymentMethod.objects.filter(active=True)
     price_lists = PriceList.objects.filter(active=True)

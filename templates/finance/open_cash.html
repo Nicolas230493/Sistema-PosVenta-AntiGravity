@@ -1,18 +1,21 @@
 {% extends 'base.html' %}
-{% block page_title %}Punto de Venta{% endblock %}
+{% load l10n %}
+{% block page_title %}Apertura de Caja{% endblock %}
 {% block content %}
+<!-- SPEC-POS-UX-27 §27.1: apertura oficial (finance.CashSession). El POS y el Dashboard redirigen acá sin caja abierta. -->
 <div class="panel confirm-panel">
     <div class="confirm-icon is-warn"><i class="bi bi-lock"></i></div>
     <h2>No hay ninguna caja abierta</h2>
     <p>Indicá el efectivo inicial (cambio para el turno) para empezar a vender.</p>
     <form action="{% url 'finance:open_cash' %}" method="post">
         {% csrf_token %}
-        <input type="hidden" name="next" value="{% url 'sales:pos' %}">
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
         <label class="form-label visually-hidden" for="open-amount">Efectivo inicial</label>
-        <div class="input-group input-group-lg mb-3">
+        <div class="input-group input-group-lg mb-2">
             <span class="input-group-text">$</span>
-            <input type="number" name="amount" id="open-amount" class="form-control text-center fw-bold num" placeholder="0.00" required min="0" step="0.01" autofocus>
+            <input type="number" name="amount" id="open-amount" class="form-control text-center fw-bold num" placeholder="0.00" required min="0" step="0.01" inputmode="decimal" autofocus{% if suggested_float is not None %} value="{{ suggested_float|unlocalize }}"{% endif %}>
         </div>
+        {% if suggested_float is not None %}<div class="small text-muted">Sugerido: el fondo que dejó el turno anterior en el cajón.</div>{% endif %}
         <div class="confirm-actions">
             <button type="submit" class="btn btn-primary btn-lg">
                 <i class="bi bi-unlock me-2"></i>Abrir caja e iniciar turno

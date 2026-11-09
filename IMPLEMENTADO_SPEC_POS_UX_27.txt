@@ -1,0 +1,88 @@
+SPEC-POS-UX-27: CAJA UNIFICADA, DENSIDAD "ZERO-ZOOM" Y MEJORAS DE POS / DASHBOARD
+Fecha: 09-11-2026            Rama: main (sin commit)
+==========================================================================
+
+Tests: 320 OK (antes 308). Nuevos: core/tests_pos_ux27.py y 4 en sales/tests.py.
+(No confundir con SPEC-27 del 05-11, ver IMPLEMENTADO_SPEC_27.txt.)
+
+
+1. CAJA ÚNICA: finance.CashSession (§27.1)
+--------------------------------------------------------------------------
+- Se eliminó el modelo legacy core.TurnoCaja y la FK Sale.turno. Las vistas abrir_turno /
+  cerrar_turno nunca tuvieron URL ni plantilla: ahora existen en /turno/abrir/ y /turno/cerrar/
+  solo para enlaces viejos y redirigen a la apertura y al cierre de finance.
+- Migraciones: sales 0020 y core 0008. ANTES de borrar, sales 0020 cuenta los TurnoCaja y las
+  ventas con turno: si hay alguno, la migración se detiene con un mensaje en vez de borrar datos.
+  En la base local había 0 (ya aplicada). En Render se aplica sola con el próximo deploy.
+- core/views.py tenía el bloque de imports duplicado: quedó uno solo.
+
+- Guardia @cash_session_required (core/decorators.py) en el POS (pantalla y cobro):
+  · Sin caja abierta, la pantalla redirige a /finance/open/?next=/pos/ y, al abrir, vuelve al POS.
+  · Un cobro por AJAX recibe JSON 400 (code NO_CASH_SESSION), nunca una redirección:
+    pos-offline.js toma las respuestas redirigidas como "sesión vencida" y guardaría la venta
+    en la cola offline.
+  · /finance/open/ (GET) es ahora la pantalla de apertura (templates/finance/open_cash.html),
+    con el fondo sugerido del turno anterior. Reemplaza a sales/pos_no_session.html.
+  · La sincronización offline (/api/sales/sync/) no cambia: create_sale ya rechaza cada venta
+    si no hay caja abierta, y la venta queda en la cola del equipo.
+
+
+2. DENSIDAD "ZERO-ZOOM" (§27.2) — static/css/theme-proposal-c.css, sección SPEC-POS-UX-27
+--------------------------------------------------------------------------
+- POS en escritorio (>= 992 px): la página no scrollea. Solo scrollean la grilla de productos y
+  los renglones del carrito; los avisos de arriba (caja de ayer, ventas rechazadas) achican la
+  grilla en lugar de empujar el botón Confirmar fuera de la pantalla.
+- Alturas bajas (<= 820 px, ej. 1366x768): buscador, chips, tarjetas y pie del carrito más chicos.
+- Controles: 42 px en escritorios hasta 1440 px o de poca altura; 48 px en pantallas grandes y
+  siempre en tablet / celular.
+- Menú lateral de 200 px hasta 1440 px. El botón ☰ ahora lo contrae a una columna de íconos
+  (64 px, con el nombre al pasar el mouse) en vez de esconderlo del todo.
+- Menos padding en paneles, KPI y filas de tabla (0.4rem 0.65rem); topbar de 56 px.
+- Cierre de Caja: formulario por pasos a la izquierda y resumen en vivo a la derecha (lo
+  declarado; para el Administrador, además, lo esperado y la diferencia proyectada).
+- Caja Grande: KPI en una fila; acciones y filtros en una columna al costado del libro mayor.
+
+  Medido con Chrome headless (alto útil real, sin barras del navegador):
+  · 1366x657: POS sin scroll, Confirmar visible (borde inferior 638 px), carrito con 220 px.
+  · 1920x969: POS sin scroll, carrito con 444 px; Cierre de Caja entra completo.
+  · 1366x657: Cierre de Caja tiene formulario y resumen completos arriba; solo el panel de
+    Ajustes Forzosos (cuando hay) queda debajo.
+
+
+3. POS (§27.3) — templates/sales/pos.html
+--------------------------------------------------------------------------
+- Pie del carrito fijo (total, cobro y Confirmar [F9]) con 1 o 40 renglones. En celular el
+  botón flotante del carrito se oculta cuando el pie ya está a la vista.
+- Pago mixto que no cuadra (o seña mayor al total): montos con borde y halo rojo, mensaje
+  "Falta asignar / Excede" y Confirmar deshabilitado. F9 avisa el motivo.
+- Tarjetas agotadas: opacidad 0.78, borde rojo punteado, "sin stock ⟳" y aviso de
+  AUTO_ADJUST_IN al pasar el mouse. Stock crítico: acento ámbar #f59e0b.
+- Filtros rápidos junto a las categorías:
+  · 🔥 Más Vendidos: los 24 productos que aparecen en más tickets de los últimos 30 días
+    (se cuentan tickets, no cantidades: kilos y unidades no se suman), ordenados por puesto.
+  · 🏷️ Promociones Activas: productos con promo vigente hoy (por producto o por categoría;
+    las promos por día solo el día que corresponde).
+- 🖥️ Modo Kiosko: oculta el menú lateral y la parte secundaria de la barra superior (título,
+  buscador, tema, usuario) y pide pantalla completa. Quedan el semáforo de red, el estado de la
+  caja y "Salir de Kiosko". Se recuerda por equipo.
+- Service Worker: caché v9.
+
+
+4. DASHBOARD: ESTADO DE CAJA (§27.4)
+--------------------------------------------------------------------------
+- Caja cerrada: tira roja con "Abrir Caja Ahora" (abre y vuelve al POS).
+- Caja abierta, Administrador: Responsable · Inicio · Fondo inicial · Efectivo esperado ·
+  Digital, y accesos a POS, Caja Chica y Cerrar Caja. El esperado se calcula con
+  compute_expected (solo lectura, no guarda).
+- Caja abierta, Cajero / Encargado (arqueo ciego, SPEC-FIN-06): Inicio · Ventas del turno.
+  "Ventas del turno" es la CANTIDAD de ventas, no el importe: con el importe y el fondo inicial
+  se podría deducir el esperado. El servidor no envía el esperado a la plantilla (test incluido).
+  Caja Chica solo aparece para Encargado / Administrador (es su pantalla).
+- Tarjetas del dashboard más compactas.
+
+
+DECISIONES (APROBADAS en SPEC-BLIND-28 §28.1, ver IMPLEMENTADO_SPEC_BLIND_28.txt)
+--------------------------------------------------------------------------
+- "Ventas del turno" del Cajero como cantidad y no como monto (ver punto 4).
+- Modo Kiosko deja visible una barra mínima (red y caja) en vez de ocultarla entera: sin ella el
+  cajero no vería si está sin conexión.

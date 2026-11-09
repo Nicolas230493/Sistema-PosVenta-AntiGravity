@@ -39,6 +39,22 @@
         </div>
     </div>
 
+    <!-- SPEC-BLIND-28 §28.2: interruptor de arqueo ciego (CASHIER_BLIND_MODE) -->
+    <div class="panel mb-3">
+        <div class="panel-head">
+            <div>
+                <h3 class="section-title"><i class="bi bi-eye-slash"></i>Arqueo de caja</h3>
+                <p class="small text-muted mb-0 mt-1">Con el arqueo ciego, Cajeros y Encargados cuentan el cajón sin ver cuánto debería haber; la diferencia la ve el Administrador. Se aplica al instante, sin reiniciar.</p>
+            </div>
+            <span class="chip {% if arqueo_ciego_activo %}is-ok{% else %}is-warn{% endif %}">Ahora: {% if arqueo_ciego_activo %}Ciego{% else %}Visible{% endif %}</span>
+        </div>
+        <div class="panel-body">
+            <label class="form-label" for="{{ form.arqueo_ciego.id_for_label }}">{{ form.arqueo_ciego.label }}</label>
+            {{ form.arqueo_ciego }}
+            <div class="form-text">Valor del servidor: {% if cashier_blind_mode_default %}Ciego{% else %}Visible{% endif %} (variable de entorno CASHIER_BLIND_MODE).</div>
+        </div>
+    </div>
+
     <div class="panel">
         <div class="panel-head">
             <div>

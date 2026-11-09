@@ -1,0 +1,41 @@
+SPEC-POS-UI-29: PANEL DE COBRO DEL POS (MEDIOS DE PAGO, TOTAL Y CONFIRMAR)
+Fecha: 09-11-2026            Rama: main (sin commit)
+==========================================================================
+
+Tests: 331 OK (antes 330). Archivos: templates/sales/pos.html y static/css/theme-proposal-c.css
+(sección SPEC-POS-UI-29). Service Worker: caché v10.
+
+
+1. MEDIOS DE PAGO (§29.1)
+--------------------------------------------------------------------------
+- Fila de arriba, grilla de 3: Efectivo, Transferencia, Mercado Pago.
+- Fila de abajo, ancho completo: Débito/Crédito, Cuenta Corriente y Pago mixto (antes era un
+  enlace chico arriba a la derecha; ahora es un botón y queda marcado mientras el cobro es mixto).
+- La fila y el ícono salen del NOMBRE del medio (sin importar tildes ni mayúsculas), así que
+  funciona con lo que tenga cargado cada comercio:
+    efectivo/contado → billete · transfer/cbu/alias → banco · mercado pago/mp/qr/billetera/modo/
+    ualá → QR (los tres arriba) · débito/crédito/tarjeta/posnet → tarjeta · cuenta corriente/
+    fiado → libreta (abajo). Un medio desconocido va arriba si queda lugar; si no, abajo.
+- Seleccionado: borde de luz azul eléctrico (#0ea5e9 oscuro / #0284c7 claro), fondo sutil y
+  tilde en la esquina. Arriba a la derecha de "Cobro" se lee el medio activo
+  ("Débito/Crédito" o "Mixto: Efectivo + Transferencia") para verlo antes de F9.
+- Nombres largos: en la fila de abajo pasan a 2 líneas ("Cuenta / Corriente") en vez de cortarse.
+
+
+2. DESCUENTO, TOTAL Y CONFIRMAR (§29.2)
+--------------------------------------------------------------------------
+- Acordeón compacto: abierto, descuento, recargo y ticket en una sola fila. Cerrado, muestra lo
+  cargado (−$500,00 · 80mm) sin tener que abrirlo.
+- Total en "JetBrains Mono" (con respaldo monoespaciado del sistema: el POS no baja fuentes para
+  funcionar offline) y cifras tabulares. El tamaño se ajusta solo a la cantidad de caracteres:
+  $1.249.880,00 → 33 px; $10.099.999.899,00 → 24 px a 1366. Nunca se corta ni genera scroll.
+- Confirmar: verde esmeralda (#10b981 con borde #059669), sombra elevada, 52 px a 1366 y 60 px
+  en pantallas grandes, y badge "F9" dentro del botón (en celular no se muestra: no hay teclado).
+
+
+VERIFICADO EN CHROME (1366x657, 1920x969, 1024 y 420 de ancho)
+--------------------------------------------------------------------------
+- Ningún elemento del pie se sale del panel; sin scroll de página en escritorio.
+- Corregido durante la prueba: (a) el botón Confirmar medía 42 px porque la regla general de
+  botones pesaba más; (b) una fórmula de columnas que el navegador descartaba ensanchaba todo el
+  pie de cobro y cortaba Mercado Pago, el total y el F9.

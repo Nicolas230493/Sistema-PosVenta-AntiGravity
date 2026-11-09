@@ -1,4 +1,4 @@
-from django.shortcuts import render
+from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.utils import timezone
@@ -10,29 +10,15 @@ from django.urls import reverse
 from products.models import InventoryMovement, Product, StockLoss
 from sales.models import Sale, SaleDetail, SalePayment
 from sales.services import CURRENT_ACCOUNT_METHOD
-from finance.services import CASH_METHOD_NAME
+from finance.models import CashSession
+from finance.services import CASH_METHOD_NAME, compute_expected, session_sales
 from customers.models import Customer
 from django.db.models.functions import ExtractHour
 import urllib.parse
 import json
+from django.conf import settings
 
-from django.shortcuts import render, redirect
-from django.contrib.auth.decorators import login_required
-from django.contrib import messages
-from django.utils import timezone
-from datetime import timedelta
-from django.db.models import F, Sum, Count, Q
-from django.http import JsonResponse
-from django.urls import reverse
-from products.models import Product, StockLoss
-from sales.models import Sale, SaleDetail
-from customers.models import Customer
-from core.models import TurnoCaja
-from django.db.models.functions import ExtractHour
-import urllib.parse
-import json
-
-from .decorators import es_encargado_o_admin, manager_required
+from .decorators import admin_required, arqueo_ciego_activo, es_arqueo_ciego, es_encargado_o_admin, manager_required
 from .forms import ConfiguracionForm
 from .models import ActivityLog, ConfiguracionSistema
 from products.services import expiring_products
@@ -44,8 +30,10 @@ from django.views.decorators.http import require_POST
 
 EXPIRY_PROMO_PREFIX = "Liquidación por vencimiento"
 
-@login_required
+@admin_required
 def configuracion_view(request):
+    # SPEC-BLIND-28: incluye el interruptor de arqueo ciego; un Cajero no puede apagárselo
+    # (antes bastaba con estar logueado: solo se ocultaba el enlace del menú).
     config = ConfiguracionSistema.get_config()
     if request.method == 'POST':
         form = ConfiguracionForm(request.POST, request.FILES, instance=config)
@@ -55,36 +43,25 @@ def configuracion_view(request):
             return redirect('configuracion')
     else:
         form = ConfiguracionForm(instance=config)
-    return render(request, 'core/configuracion.html', {'form': form})
+    return render(request, 'core/configuracion.html', {
+        'form': form,
+        'arqueo_ciego_activo': arqueo_ciego_activo(),
+        'cashier_blind_mode_default': getattr(settings, 'CASHIER_BLIND_MODE', True),
+    })
 
 
+# SPEC-POS-UX-27 §27.1: el modelo legacy TurnoCaja se eliminó. La única fuente de verdad de la caja
+# es finance.CashSession (apertura, compute_expected, close_session y rendición a TreasuryMovement).
+# Estas rutas quedan solo para enlaces viejos y delegan en el flujo oficial de finance.
 @login_required
 def abrir_turno(request):
-    if request.method == 'POST':
-        monto_inicial = request.POST.get('monto_inicial', 0)
-        TurnoCaja.objects.create(usuario=request.user, monto_inicial=monto_inicial)
-        messages.success(request, "Turno abierto correctamente.")
-        return redirect('dashboard') # Asumiendo URL de dashboard
-    return render(request, 'core/abrir_turno.html')
+    return redirect('finance:open_cash')
+
 
 @login_required
 def cerrar_turno(request):
-    turno = TurnoCaja.objects.filter(usuario=request.user, estado='ABIERTO').first()
-    if not turno:
-        messages.error(request, "No hay turno abierto.")
-        return redirect('dashboard')
-    
-    if request.method == 'POST':
-        # Calcular monto final basado en ventas del turno
-        ventas = Sale.objects.filter(user=request.user, turno=turno)
-        monto_final = ventas.aggregate(total=Sum('total_amount'))['total'] or 0
-        turno.monto_final = monto_final
-        turno.estado = 'CERRADO'
-        turno.fecha_cierre = timezone.now()
-        turno.save()
-        messages.success(request, f"Turno cerrado. Total recaudado: ${monto_final}")
-        return redirect('dashboard')
-    return render(request, 'core/cerrar_turno.html', {'turno': turno})
+    return redirect('finance:close_cash')
+
 
 def cuenta_expirada(request):
     return render(request, 'core/cuenta_expirada.html')
@@ -126,6 +103,31 @@ def global_search(request):
             })
             
     return JsonResponse({'results': results})
+
+def _cash_status_widget(user, today):
+    """
+    SPEC-POS-UX-27 §27.4: estado de la caja (finance.CashSession) para el banner del Dashboard.
+    Arqueo ciego (SPEC-FIN-06): quien no es Administrador no recibe el efectivo ni el digital
+    esperados, ni importes del turno de los que pueda deducirlos; solo la cantidad de ventas.
+    """
+    session = CashSession.get_active()
+    if session is None:
+        return {'is_open': False}
+    blind = es_arqueo_ciego(user)
+    widget = {
+        'is_open': True,
+        'blind': blind,
+        'session': session,
+        'stale': timezone.localtime(session.start_date).date() < today,
+        'sales_count': session_sales(session).filter(status=Sale.STATUS_COMPLETED).count(),
+    }
+    if not blind:
+        # Solo lectura: compute_expected no guarda (refresh_session_totals sí)
+        expected = compute_expected(session)
+        widget['expected_cash'] = expected['expected_cash']
+        widget['expected_digital'] = expected['expected_digital']
+    return widget
+
 
 @login_required
 def dashboard_view(request):
@@ -220,8 +222,10 @@ def dashboard_view(request):
     # Preparar datos para Chart.js (asegurar que todas las horas estén presentes)
     hour_labels = [f"{h:02d}:00" for h in range(24)]
     hour_data = [0] * 24
+    # SPEC-BLIND-28 §28.2: en arqueo ciego el gráfico muestra cantidad de ventas, no pesos
+    blind = es_arqueo_ciego(request.user)
     for s in sales_by_hour:
-        hour_data[s['hour']] = float(s['total'])
+        hour_data[s['hour']] = s['count'] if blind else float(s['total'])
 
     # 4. Contexto para el template
     last_month = today - timedelta(days=30)
@@ -236,8 +240,9 @@ def dashboard_view(request):
         .annotate(total=Sum('quantity'))
         .order_by('-total')
     ) if ve_ajustes_forzosos else []
-    
+
     context = {
+        'cash_widget': _cash_status_widget(request.user, today),
         'agotados': agotados,
         'por_reponer': por_reponer,
         'vencimientos': vencimientos,
@@ -245,7 +250,10 @@ def dashboard_view(request):
         'descuentos_rapidos': (10, 20, 30, 50),
         'today': today,
         'puede_liquidar': es_encargado_o_admin(request.user),
-        'wa_url': wa_url,
+        # El resumen de WhatsApp trae efectivo y digital del día: no va en arqueo ciego
+        'wa_url': None if blind else wa_url,
+        'blind': blind,
+        'ventas_hoy_count': sales_count,
         'bajas_recientes': bajas_recientes[:10],
         've_ajustes_forzosos': ve_ajustes_forzosos,
         'ajustes_forzosos_hoy': ajustes_forzosos_hoy,
@@ -257,7 +265,7 @@ def dashboard_view(request):
             'reponer': por_reponer.count(),
             'vencen': len(vencimientos),
             'bajas_mes': bajas_recientes.count(),
-            'ventas_hoy': float(total_revenue)
+            'ventas_hoy': None if blind else float(total_revenue)
         }
     }
 

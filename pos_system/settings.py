@@ -62,6 +62,11 @@ if IS_PRODUCTION:
 # SPEC-FIX-15 §15.1: bloqueo de cuentas a los 30 días de date_joined (solo para demos/pruebas)
 ENABLE_TRIAL_EXPIRATION = os.getenv('ENABLE_TRIAL_EXPIRATION', 'False').lower() in ('true', '1')
 
+# SPEC-BLIND-28 §28.2: arqueo ciego (SPEC-FIN-06) para quien no es Administrador.
+# Valor por defecto del servidor; el Administrador lo puede cambiar en Configuración sin redeploy
+# (ConfiguracionSistema.arqueo_ciego: vacío = usar este valor).
+CASHIER_BLIND_MODE = os.getenv('CASHIER_BLIND_MODE', 'True').lower() in ('true', '1', 'yes')
+
 
 # Application definition
 

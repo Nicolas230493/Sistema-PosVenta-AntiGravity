@@ -3,10 +3,24 @@
 {% block title %}POS | Impulso Smart{% endblock %}
 {% block body_class %}page-pos{% endblock %}
 {% block page_title %}Punto de Venta{% endblock %}
+{% block extra_css %}
+<script>
+    // SPEC-POS-UX-27 §27.3.4: Modo Kiosko recordado por equipo; se aplica antes de pintar (sin parpadeo)
+    (function () {
+        try { if (localStorage.getItem('impulso-pos-kiosk') === '1') document.documentElement.classList.add('pos-kiosk'); } catch (e) { /* sin storage */ }
+    })();
+</script>
+{% endblock %}
 {% block topbar_status %}
 <!-- SPEC-PWA-11 §11.2: el semáforo y las ventas pendientes están en base.html; acá, sincronizar -->
 <button type="button" id="pos-sync-now" class="btn btn-sm btn-outline-primary rounded-pill d-none">
     <i class="bi bi-arrow-repeat me-1"></i>Sincronizar ahora
+</button>
+<!-- SPEC-POS-UX-27 §27.3.4: sin menú lateral ni barra secundaria; el POS ocupa toda la pantalla -->
+<button type="button" id="pos-kiosk-toggle" class="btn btn-sm btn-outline-secondary rounded-pill kiosk-btn d-none d-lg-inline-flex"
+        title="Modo Kiosko / Vista Compacta: oculta el menú y pasa a pantalla completa" aria-pressed="false">
+    <span class="kiosk-off">🖥️<span class="d-none d-xl-inline ms-1">Modo Kiosko</span></span>
+    <span class="kiosk-on"><i class="bi bi-fullscreen-exit me-1"></i>Salir de Kiosko<span class="kbd ms-2">Esc</span></span>
 </button>
 {% endblock %}
 
@@ -56,8 +70,9 @@
         </div>
         <div class="pos-grid" id="product-list">
             {% for product in products %}
-            <div class="product-item" data-name="{{ product.name }}" data-sku="{{ product.sku }}" data-barcode="{{ product.barcode|default:'' }}" data-category="{{ product.category.name|default:'Sin categoría' }}">
-                <button type="button" class="pos-tile add-to-cart"
+            <div class="product-item" data-name="{{ product.name }}" data-sku="{{ product.sku }}" data-barcode="{{ product.barcode|default:'' }}" data-category="{{ product.category.name|default:'Sin categoría' }}" data-top="{{ product.top_rank|default_if_none:'' }}">
+                <button type="button" class="pos-tile add-to-cart{% if product.stock <= 0 %} is-stock-out{% elif product.stock <= product.min_stock %} is-stock-low{% endif %}"
+                    {% if product.stock <= 0 %}title="Agotado: venderlo registra un auto-ajuste de stock (AUTO_ADJUST_IN)"{% elif product.stock <= product.min_stock %}title="Stock crítico: en o por debajo del mínimo"{% endif %}
                     data-id="{{ product.id }}"
                     data-name="{{ product.name }}"
                     data-price="{{ product.price|unlocalize }}"
@@ -73,9 +88,9 @@
                     <span class="pos-tile-meta">
                         <span class="mono">{{ product.sku|default:'' }}</span>
                         {% if product.stock <= 0 %}
-                            <span class="stock-chip stock-out" title="Sin stock cargado: la venta genera un auto-ajuste">sin stock</span>
+                            <span class="stock-chip stock-out">sin stock <i class="bi bi-arrow-repeat" aria-label="auto-ajuste"></i></span>
                         {% elif product.stock <= product.min_stock %}
-                            <span class="stock-chip stock-low num" title="Stock mínimo">{{ product.stock|floatformat:"-3" }}</span>
+                            <span class="stock-chip stock-low num">{{ product.stock|floatformat:"-3" }}</span>
                         {% else %}
                             <span class="stock-chip stock-ok num">{{ product.stock|floatformat:"-3" }}</span>
                         {% endif %}
@@ -147,20 +162,24 @@
         <div class="pos-lines" id="cart-items" aria-live="polite"></div>
 
         <div class="pos-cart-foot">
+            <!-- SPEC-POS-UI-29 §29.2: acordeón compacto; cerrado muestra lo cargado (descuento, recargo, ticket) -->
             <details class="pos-extras">
-                <summary><i class="bi bi-sliders"></i> Descuento, recargo y ticket</summary>
-                <div class="row g-2 mt-1">
-                    <div class="col-6">
-                        <label class="small fw-semibold text-muted" for="discount-input">Descuento ($)</label>
-                        <input type="number" name="discount_amount" id="discount-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0">
+                <summary>
+                    <i class="bi bi-sliders"></i><span>Descuento, recargo y ticket</span>
+                    <span class="pos-extras-chips" id="extras-chips" aria-live="polite"></span>
+                </summary>
+                <div class="pos-extras-body">
+                    <div>
+                        <label for="discount-input">Descuento $</label>
+                        <input type="number" name="discount_amount" id="discount-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0" inputmode="decimal">
                     </div>
-                    <div class="col-6">
-                        <label class="small fw-semibold text-muted" for="surcharge-input">Recargo ($)</label>
-                        <input type="number" name="surcharge_amount" id="surcharge-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0">
+                    <div>
+                        <label for="surcharge-input">Recargo $</label>
+                        <input type="number" name="surcharge_amount" id="surcharge-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0" inputmode="decimal">
                     </div>
-                    <div class="col-12 d-flex align-items-center justify-content-end gap-2 small text-muted">
-                        <label for="ticket-width" class="mb-0">Ticket</label>
-                        <select id="ticket-width" class="form-select form-select-sm w-auto">
+                    <div>
+                        <label for="ticket-width">Ticket</label>
+                        <select id="ticket-width" class="form-select">
                             <option value="80">80mm</option>
                             <option value="58">58mm</option>
                         </select>
@@ -168,13 +187,19 @@
                 </div>
             </details>
 
-            <!-- Cobro: botones de pago rápido o varios medios (SPEC-POS-08 §8.1) -->
+            <!-- Cobro (SPEC-POS-08 §8.1). SPEC-POS-UI-29 §29.1: fila de 3 medios frecuentes + fila de secundarios y Pago mixto -->
             <div>
-                <div class="d-flex justify-content-between align-items-center mb-1">
+                <div class="pay-head">
                     <span class="small fw-bold text-muted text-uppercase" id="payments-label">Cobro</span>
-                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" id="add-payment"><i class="bi bi-plus-circle me-1"></i>Pago mixto</button>
+                    <span class="pay-current" id="pay-current" aria-live="polite"></span>
                 </div>
-                <div class="pay-grid" id="quick-pay"></div>
+                <div class="pay-grid" id="quick-pay" role="group" aria-label="Medios de pago frecuentes"></div>
+                <div class="pay-secondary" role="group" aria-label="Otros medios de pago">
+                    <div class="pay-secondary-methods" id="quick-pay-secondary"></div>
+                    <button type="button" class="pay-btn is-mixed" id="add-payment" title="Cobrar con más de un medio de pago">
+                        <i class="bi bi-intersect pay-icon" aria-hidden="true"></i><span class="pay-name">Pago mixto</span>
+                    </button>
+                </div>
                 <div id="payment-rows" class="mt-2"></div>
                 <div id="payments-status" class="small mt-1"></div>
             </div>
@@ -183,8 +208,9 @@
                 <div class="pos-breakdown d-none" id="pos-breakdown"></div>
                 <div class="pos-total">
                     <span class="pos-total-label">Total</span>
-                    <!-- #total-amount guarda el número sin formato: lo lee pos-offline.js -->
-                    <span class="pos-total-value num"><span id="total-display">$0,00</span><span id="total-amount" hidden>0.00</span></span>
+                    <!-- #total-amount guarda el número sin formato: lo lee pos-offline.js.
+                         SPEC-POS-UI-29 §29.2: monoespaciado; --total-chars ajusta el tamaño para que no se corte -->
+                    <span class="pos-total-value num" id="total-value"><span id="total-display">$0,00</span><span id="total-amount" hidden>0.00</span></span>
                 </div>
             </div>
 
@@ -200,7 +226,7 @@
                 <input type="hidden" name="payments_data" id="form-payments-data">
                 <input type="hidden" name="sale_status" id="form-sale-status" value="COMPLETED">
                 <button type="submit" class="btn btn-success w-100 fw-bold pos-confirm" id="confirm-sale-btn" disabled>
-                    <i class="bi bi-check2-circle me-2"></i><span id="confirm-sale-label">CONFIRMAR VENTA</span><span class="kbd d-none d-md-inline">F9</span>
+                    <i class="bi bi-check2-circle me-2"></i><span id="confirm-sale-label">CONFIRMAR VENTA</span><span class="kbd pos-confirm-key d-none d-md-inline" aria-label="Atajo F9">F9</span>
                 </button>
             </form>
         </div>
@@ -295,7 +321,12 @@
     }
     document.addEventListener('keydown', (e) => {
         if (e.key === 'F2') { e.preventDefault(); skuScanner.focus(); skuScanner.select(); return; }
-        if (e.key === 'F9') { e.preventDefault(); if (!confirmBtn.disabled) document.getElementById('pos-form').requestSubmit(confirmBtn); return; }
+        if (e.key === 'F9') {
+            e.preventDefault();
+            if (!confirmBtn.disabled) document.getElementById('pos-form').requestSubmit(confirmBtn);
+            else if (paymentsMismatch) feedback(paymentsStatus.textContent || 'Revisá los montos del cobro.', 'error');
+            return;
+        }
         // Un lector de códigos "tipea": si el foco quedó en un botón o en la página, vuelve al buscador
         if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(document.activeElement) && !document.querySelector('.modal.show')) {
             skuScanner.focus({ preventScroll: true });
@@ -397,16 +428,45 @@
     // ---------- Buscador: filtra mientras se escribe, Enter agrega ----------
     const productItems = Array.from(document.querySelectorAll('.product-item'));
     const noResults = document.getElementById('no-results');
-    let activeCategory = '';
+    // SPEC-POS-UX-27 §27.3.4: { type: 'all' | 'cat' | 'top' | 'promo', value }
+    let activeFilter = { type: 'all', value: '' };
+    const topRank = (el) => Number(el.dataset.top) || 0;
+
+    // Promoción vigente hoy para el producto (misma vigencia que static/js/pos-pricing.js)
+    function hasActivePromo(btn, today) {
+        const productId = Number(btn.dataset.id);
+        const categoryId = btn.dataset.categoryId === '' ? null : Number(btn.dataset.categoryId);
+        return promotions.some(promo => {
+            if (promo.start && today.iso < promo.start) return false;
+            if (promo.end && today.iso > promo.end) return false;
+            if (promo.type === 'DAY_DISCOUNT' && Number(promo.day) !== today.weekday) return false;
+            return (promo.product_ids || []).includes(productId)
+                || (categoryId != null && (promo.category_ids || []).includes(categoryId));
+        });
+    }
+    (function markPromotions() {
+        const today = ImpulsoPricing.localToday();
+        productItems.forEach(el => { el.dataset.promo = hasActivePromo(el.querySelector('.add-to-cart'), today) ? '1' : ''; });
+    })();
+
+    function matchesFilter(el) {
+        switch (activeFilter.type) {
+            case 'cat': return el.dataset.category === activeFilter.value;
+            case 'top': return topRank(el) > 0;
+            case 'promo': return el.dataset.promo === '1';
+            default: return true;
+        }
+    }
 
     function applyFilter() {
         const q = normalize(skuScanner.value.trim());
         let visible = 0;
         productItems.forEach(el => {
             const matchesText = !q || normalize(el.dataset.name).includes(q) || normalize(el.dataset.sku).includes(q) || (el.dataset.barcode || '').includes(q);
-            const matchesCategory = !activeCategory || el.dataset.category === activeCategory;
-            const show = matchesText && matchesCategory;
+            const show = matchesText && matchesFilter(el);
             el.hidden = !show;
+            // "Más vendidos" se ordena por puesto; el resto, alfabético (orden del HTML)
+            el.style.order = activeFilter.type === 'top' && topRank(el) ? topRank(el) : '';
             if (show) visible++;
         });
         if (noResults) noResults.classList.toggle('d-none', visible > 0 || !productItems.length);
@@ -461,24 +521,43 @@
         else if (e.key === 'Escape') { clearSearch(); }
     });
 
-    // Chips de categorías (a partir de los productos de la grilla)
-    (function buildCategoryChips() {
+    // Chips: Todos + filtros rápidos (§27.3.4) + categorías (a partir de los productos de la grilla)
+    (function buildFilterChips() {
         const box = document.getElementById('category-chips');
         const names = Array.from(new Set(productItems.map(el => el.dataset.category))).sort((a, b) => a.localeCompare(b, 'es'));
-        if (names.length < 2) { box.remove(); return; }
-        ['', ...names].forEach(name => {
+        const topCount = productItems.filter(el => topRank(el) > 0).length;
+        const promoCount = productItems.filter(el => el.dataset.promo === '1').length;
+        if (names.length < 2 && !topCount && !promoCount) { box.remove(); return; }
+
+        function addChip(label, filter, extraClass, title) {
             const chip = document.createElement('button');
             chip.type = 'button';
-            chip.className = 'pos-chip' + (name === '' ? ' is-active' : '');
-            chip.textContent = name || 'Todos';
+            chip.className = 'pos-chip' + (extraClass ? ' ' + extraClass : '') + (filter.type === 'all' ? ' is-active' : '');
+            chip.textContent = label;
+            if (title) chip.title = title;
+            chip.setAttribute('aria-pressed', filter.type === 'all' ? 'true' : 'false');
             chip.addEventListener('click', () => {
-                activeCategory = name;
-                box.querySelectorAll('.pos-chip').forEach(c => c.classList.toggle('is-active', c === chip));
+                activeFilter = filter;
+                box.querySelectorAll('.pos-chip').forEach(c => {
+                    c.classList.toggle('is-active', c === chip);
+                    c.setAttribute('aria-pressed', c === chip ? 'true' : 'false');
+                });
                 applyFilter();
                 refocusScanner();
             });
             box.append(chip);
-        });
+        }
+
+        addChip('Todos', { type: 'all', value: '' });
+        if (topCount) addChip(`🔥 Más Vendidos (${topCount})`, { type: 'top', value: '' }, 'is-quick', 'Los más vendidos de los últimos 30 días, del más vendido al menos');
+        if (promoCount) addChip(`🏷️ Promociones Activas (${promoCount})`, { type: 'promo', value: '' }, 'is-quick', 'Productos con una promoción vigente hoy');
+        if (names.length >= 2) {
+            const sep = document.createElement('span');
+            sep.className = 'pos-chip-sep';
+            sep.setAttribute('aria-hidden', 'true');
+            box.append(sep);
+            names.forEach(name => addChip(name, { type: 'cat', value: name }));
+        }
     })();
 
     // Etiquetas de balanza (EAN-13 que empieza con 20-29): suman el peso exacto de la etiqueta a la
@@ -652,6 +731,8 @@
         currentTotal = Math.max(0, ImpulsoPricing.centsToNumber(totalCents));
         document.getElementById('total-amount').innerText = currentTotal.toFixed(2);
         document.getElementById('total-display').innerText = fmtMoney(currentTotal);
+        document.getElementById('total-value').style.setProperty('--total-chars', fmtMoney(currentTotal).length);
+        renderExtrasChips(discount, surcharge);
 
         // Desglose solo cuando hay algo que explicar
         const breakdown = document.getElementById('pos-breakdown');
@@ -665,7 +746,6 @@
         breakdown.classList.toggle('d-none', !parts.length);
 
         const units = cart.length;
-        confirmBtn.disabled = !units;
         document.getElementById('mobile-cart-text').textContent = units ? `${units} ítem${units > 1 ? 's' : ''} · ${fmtMoney(currentTotal)}` : 'Carrito vacío';
 
         renderPayments();
@@ -683,6 +763,7 @@
     let currentTotal = 0;
     let saleMode = 'COMPLETED';
     let payments = [];
+    let paymentsMismatch = false;
 
     function newPayment(methodId) {
         return { method_id: methodId || (paymentMethods[0] && paymentMethods[0].id), amount: 0, reference: '', manual: false };
@@ -711,16 +792,49 @@
         document.getElementById('form-sale-status').value = saleMode;
     }
 
+    // SPEC-POS-UI-29 §29.1: el nombre del medio define ícono y fila. Frecuentes (efectivo, transferencia,
+    // billeteras/QR) van en la grilla de 3; tarjetas y cuenta corriente, en la fila de abajo.
+    // Un medio que no se reconoce entra en la grilla si queda lugar.
+    const PAY_KINDS = [
+        { test: /efectivo|contado/, icon: 'bi-cash-stack', tier: 1 },
+        { test: /transfer|cbu|alias/, icon: 'bi-bank', tier: 1 },
+        { test: /mercado ?pago|\bmp\b|\bqr\b|billetera|modo|uala/, icon: 'bi-qr-code-scan', tier: 1 },
+        { test: /debito|credito|tarjeta|posnet|visa|master/, icon: 'bi-credit-card-2-front', tier: 2 },
+        { test: /cuenta corriente|cta\.? ?cte|fiado/, icon: 'bi-journal-text', tier: 2 },
+    ];
+    const payLayout = (function () {
+        const primary = [];
+        const secondary = [];
+        paymentMethods.forEach(m => {
+            const name = normalize(m.name);
+            const index = PAY_KINDS.findIndex(k => k.test.test(name));
+            const kind = PAY_KINDS[index] || { icon: 'bi-wallet2', tier: 0 };
+            const entry = { ...m, icon: kind.icon, rank: index < 0 ? PAY_KINDS.length : index };
+            (kind.tier === 2 ? secondary : primary).push(entry);
+        });
+        primary.sort((a, b) => a.rank - b.rank);
+        secondary.unshift(...primary.splice(3));   // la grilla de arriba es de 3
+        return { primary, secondary };
+    })();
+    // Entero ya resuelto: repeat() no acepta min()/var() calculados como cantidad de columnas
+    quickPayEl.style.setProperty('--pay-cols', String(Math.min(3, Math.max(1, payLayout.primary.length))));
+    const quickPaySecondaryEl = document.getElementById('quick-pay-secondary');
+    const payCurrentEl = document.getElementById('pay-current');
+
     // Botones de pago rápido: con un solo medio eligen el medio; en pago mixto agregan una fila
     function renderQuickPay() {
         const used = new Set(payments.map(p => String(p.method_id)));
         quickPayEl.innerHTML = '';
-        paymentMethods.forEach(m => {
+        quickPaySecondaryEl.innerHTML = '';
+        const addButton = (m, box) => {
+            const active = used.has(String(m.id));
             const btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'pay-btn' + (used.has(String(m.id)) ? ' is-active' : '');
-            btn.textContent = m.name;
-            btn.setAttribute('aria-pressed', used.has(String(m.id)) ? 'true' : 'false');
+            btn.className = 'pay-btn' + (active ? ' is-active' : '');
+            btn.title = m.name;
+            btn.innerHTML = `<i class="bi ${m.icon} pay-icon" aria-hidden="true"></i><span class="pay-name">${escapeHtml(m.name).replace(/\//g, '/<wbr>')}</span>`
+                + '<i class="bi bi-check-circle-fill pay-check" aria-hidden="true"></i>';
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
             btn.addEventListener('click', () => {
                 if (payments.length <= 1) {
                     payments = [newPayment(m.id)];
@@ -732,8 +846,19 @@
                 renderPayments();
                 refocusScanner();
             });
-            quickPayEl.append(btn);
-        });
+            box.append(btn);
+        };
+        payLayout.primary.forEach(m => addButton(m, quickPayEl));
+        payLayout.secondary.forEach(m => addButton(m, quickPaySecondaryEl));
+        quickPaySecondaryEl.hidden = !payLayout.secondary.length;
+        // Pago mixto queda marcado mientras haya más de un medio
+        const mixed = payments.length > 1;
+        const mixedBtn = document.getElementById('add-payment');
+        mixedBtn.classList.toggle('is-active', mixed);
+        mixedBtn.setAttribute('aria-pressed', mixed ? 'true' : 'false');
+        // Medio activo en texto, para leerlo de un vistazo antes de F9
+        const names = payments.map(p => (paymentMethods.find(m => String(m.id) === String(p.method_id)) || {}).name).filter(Boolean);
+        payCurrentEl.textContent = names.length ? (mixed ? `Mixto: ${names.join(' + ')}` : names[0]) : '';
     }
 
     function renderPayments() {
@@ -750,7 +875,7 @@
             select.addEventListener('change', () => { p.method_id = select.value; serializePayments(); renderQuickPay(); });
             const amount = document.createElement('input');
             amount.type = 'number'; amount.step = '0.01'; amount.min = '0';
-            amount.className = 'form-control num text-end';
+            amount.className = 'form-control num text-end pay-amount';
             amount.value = (parseFloat(p.amount) || 0).toFixed(2);
             amount.title = 'Monto';
             amount.setAttribute('aria-label', 'Monto');
@@ -778,21 +903,35 @@
         serializePayments();
     }
 
+    // SPEC-POS-UX-27 §27.3.2: si el pago mixto no cuadra con el total (o la seña lo supera), los montos
+    // se marcan en rojo y Confirmar queda bloqueado hasta corregirlo.
     function updatePaymentsStatus() {
         const paid = paymentsSum();
         const diff = Math.round((currentTotal - paid) * 100) / 100;
+        paymentsMismatch = false;
         if (saleMode === 'RESERVED') {
-            paymentsStatus.className = 'small mt-1 text-warn';
-            paymentsStatus.textContent = `Seña: ${fmtMoney(paid)} — Saldo a cobrar al entregar: ${fmtMoney(Math.max(0, diff))}`;
+            paymentsMismatch = diff < 0;
+            paymentsStatus.className = 'small mt-1 ' + (paymentsMismatch ? 'payments-mismatch' : 'text-warn');
+            paymentsStatus.textContent = paymentsMismatch
+                ? `La seña supera el total en ${fmtMoney(Math.abs(diff))}`
+                : `Seña: ${fmtMoney(paid)} — Saldo a cobrar al entregar: ${fmtMoney(Math.max(0, diff))}`;
         } else if (payments.length > 1 && diff !== 0) {
-            paymentsStatus.className = 'small mt-1 text-danger-soft fw-bold';
+            paymentsMismatch = true;
+            paymentsStatus.className = 'small mt-1 payments-mismatch';
             paymentsStatus.textContent = diff > 0 ? `Falta asignar ${fmtMoney(diff)}` : `Excede el total en ${fmtMoney(Math.abs(diff))}`;
         } else if (payments.length > 1) {
             paymentsStatus.className = 'small mt-1 text-ok';
             paymentsStatus.textContent = 'Los pagos cubren el total.';
         } else {
+            paymentsStatus.className = 'small mt-1';
             paymentsStatus.textContent = '';
         }
+        paymentRowsEl.querySelectorAll('.pay-amount').forEach(input => {
+            input.classList.toggle('is-mismatch', paymentsMismatch);
+            input.setAttribute('aria-invalid', paymentsMismatch ? 'true' : 'false');
+        });
+        confirmBtn.disabled = !cart.length || paymentsMismatch;
+        confirmBtn.title = paymentsMismatch ? 'Los montos del cobro no coinciden con el total' : '';
     }
 
     document.getElementById('add-payment').addEventListener('click', () => {
@@ -829,10 +968,21 @@
         }
     });
 
+    // SPEC-POS-UI-29 §29.2: el acordeón cerrado muestra lo que tiene cargado
+    function renderExtrasChips(discount, surcharge) {
+        const chips = [];
+        if (discount) chips.push(`<span class="chip is-ok num">−${fmtMoney(discount)}</span>`);
+        if (surcharge) chips.push(`<span class="chip is-warn num">+${fmtMoney(surcharge)}</span>`);
+        const width = document.getElementById('ticket-width');
+        if (width) chips.push(`<span class="chip">${escapeHtml(width.value)}mm</span>`);
+        document.getElementById('extras-chips').innerHTML = chips.join('');
+    }
+
     const ticketWidth = document.getElementById('ticket-width');
     try { ticketWidth.value = localStorage.getItem('pos_ticket_width') || '80'; } catch (e) { /* sin storage */ }
     ticketWidth.addEventListener('change', () => {
         try { localStorage.setItem('pos_ticket_width', ticketWidth.value); } catch (e) { /* sin storage */ }
+        updateCart();
     });
 
     payments = [newPayment()];
@@ -851,6 +1001,51 @@
         clearSearch();
         refocusScanner();
     };
+
+    // ---------- SPEC-POS-UX-27 §27.3.4: Modo Kiosko / Vista Compacta ----------
+    (function kioskMode() {
+        const toggle = document.getElementById('pos-kiosk-toggle');
+        if (!toggle) return;
+        const root = document.documentElement;
+        const isOn = () => root.classList.contains('pos-kiosk');
+        const sync = () => toggle.setAttribute('aria-pressed', isOn() ? 'true' : 'false');
+        let ownFullscreen = false;  // la pantalla completa la pidió el kiosko (no el usuario con F11)
+        function setKiosk(on) {
+            root.classList.toggle('pos-kiosk', on);
+            try { localStorage.setItem('impulso-pos-kiosk', on ? '1' : '0'); } catch (e) { /* sin storage */ }
+            // Pantalla completa: el navegador solo la permite tras un clic; si la rechaza, igual queda el modo compacto
+            try {
+                if (on && !document.fullscreenElement && root.requestFullscreen) root.requestFullscreen().catch(() => {});
+                else if (!on && document.fullscreenElement && ownFullscreen) document.exitFullscreen().catch(() => {});
+            } catch (e) { /* sin Fullscreen API */ }
+            sync();
+            refocusScanner();
+        }
+        toggle.addEventListener('click', () => setKiosk(!isOn()));
+        // SPEC-BLIND-28 §28.1.2: Esc sale del kiosko. Con texto en el buscador, el primer Esc solo lo limpia
+        // (se mira en fase de captura, antes de que el buscador lo borre).
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || !isOn() || document.querySelector('.modal.show')) return;
+            if (e.target === skuScanner && skuScanner.value) return;
+            setKiosk(false);
+        }, true);
+        // En pantalla completa el navegador usa Esc para salir de ella y la página no recibe la tecla:
+        // al salir de la pantalla completa del kiosko, se sale también del kiosko.
+        document.addEventListener('fullscreenchange', () => {
+            if (document.fullscreenElement) { ownFullscreen = isOn(); return; }
+            if (ownFullscreen && isOn()) setKiosk(false);
+            ownFullscreen = false;
+        });
+        sync();
+    })();
+
+    // Celular: el botón flotante del carrito se oculta cuando el pie de cobro ya está a la vista
+    (function mobileCartLink() {
+        const link = document.getElementById('mobile-cart-link');
+        const foot = document.querySelector('.pos-cart-foot');
+        if (!link || !foot || !('IntersectionObserver' in window)) return;
+        new IntersectionObserver(([entry]) => link.classList.toggle('invisible', entry.isIntersecting)).observe(foot);
+    })();
 
     // Inicializar
     document.getElementById('form-customer-id').value = customerSelect.value;
