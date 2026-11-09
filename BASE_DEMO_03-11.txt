@@ -1,0 +1,84 @@
+BASE DE DATOS DE DEMOSTRACIÓN - 03-11-2026
+==========================================
+
+PEDIDO
+------
+Armar una base con todo lo del programa: clientes (uno que sea PedidosYa y que se pueda saber
+cuánto lleva en productos por día), inventario lo más real posible (~500 productos de diversas
+categorías), categorías, proveedores, compras simuladas y algunas ventas. Guardarla y no borrarla.
+
+
+DÓNDE QUEDÓ
+-----------
+Base (fuera del repositorio, no toca db.sqlite3):
+  ~/impulso-demo/impulso_demo.sqlite3                      la que se usa
+  ~/impulso-demo/impulso_demo_ORIGINAL_2026-11-03.sqlite3  copia intacta, solo lectura
+  ~/impulso-demo/LEEME.txt                                 instructivo completo
+  ~/impulso-demo/log_generacion.txt                        resultado de la generación
+
+Scripts nuevos en el proyecto (carpeta demo/, SIN COMMIT todavía):
+  demo/catalogo_demo.py           catálogo: 532 productos con marcas reales, 17 proveedores, clientes
+  demo/generar_base_demo.py       generador (45 días, pasa por las vistas reales del sistema;
+                                  reutiliza el reloj simulado y el motor de stress/generate_dataset.py)
+  demo/reporte_cliente_por_dia.py reporte: cuánto se lleva un cliente por día y qué productos
+
+
+CÓMO ABRIR EL SISTEMA CON LA BASE DEMO (desde la carpeta del proyecto)
+---------------------------------------------------------------------
+  STRESS_DB_PATH=~/impulso-demo/impulso_demo.sqlite3 STRESS_DEBUG=1 \
+  DJANGO_SETTINGS_MODULE=stress.settings_stress .venv/bin/python manage.py runserver
+
+Usuarios (contraseña de todos: Demo-2026!)
+  dueno (Administrador + superusuario), encargada (Encargado), cajero1 y cajera2 (Cajero)
+
+Volver a la base original:
+  cp ~/impulso-demo/impulso_demo_ORIGINAL_2026-11-03.sqlite3 ~/impulso-demo/impulso_demo.sqlite3
+  chmod 644 ~/impulso-demo/impulso_demo.sqlite3
+
+
+CONTENIDO (19-09-2026 al 02-11-2026)
+------------------------------------
+- 532 productos, 14 categorías (Almacén, Bebidas sin/con Alcohol, Lácteos, Fiambrería, Carnicería
+  y Pollería, Verdulería y Frutas, Panadería, Golosinas y Snacks, Limpieza, Perfumería e Higiene,
+  Congelados, Mascotas, Bazar y Descartables). SKU, EAN-13 779..., PLU en pesables, IVA 21/10,5,
+  vencimientos (26 vencen en 7 días), 16 agotados, 30 bajo mínimo.
+- 17 proveedores con teléfono, email, dirección y saldo en cuenta corriente.
+- 192 órdenes de compra (stock inicial + reposición): 131 pagadas, 54 recibidas, 7 pedidas. ~$63 M.
+- 42 clientes: Consumidor Final, 36 particulares (14 con fiado), 4 comercios con lista de precios,
+  y PedidosYa.
+- 2.391 ventas (2.370 completadas, 17 anuladas, 4 apartados pendientes): efectivo, digitales,
+  mixtas, cuenta corriente, apartados con seña.
+- 45 turnos de caja con arqueo ciego, alivios y gastos. Caja Grande con aportes, sueldos, alquiler,
+  servicios y pagos a proveedores. 11 bajas de stock.
+- 3 listas de precios (Mayorista, Comercios/Gastronómico, Convenio PedidosYa -7%).
+- 3 promociones (2x1 Guaymallén, Miércoles de Lácteos -15%, Limpieza -10%).
+
+PedidosYa: retira 2 a 5 veces por día a cuenta corriente; paga los lunes por transferencia.
+  138 retiros, 6.160 unidades, $16,2 M en total.
+  python3 demo/reporte_cliente_por_dia.py ~/impulso-demo/impulso_demo.sqlite3
+  python3 demo/reporte_cliente_por_dia.py ~/impulso-demo/impulso_demo.sqlite3 --dia 2026-11-02
+  python3 demo/reporte_cliente_por_dia.py ~/impulso-demo/impulso_demo.sqlite3 --cliente "Bar El Trébol"
+
+
+VERIFICADO
+----------
+Abren OK (HTTP 200) con la base demo: inicio, productos, categorías, proveedores, clientes, detalle
+de PedidosYa, historial de ventas (/pos/history/), órdenes de compra, BI, asistente de pedidos,
+Caja Grande, POS, historial de inventario.
+En la generación el sistema rechazó 2 de 2.393 ventas intentadas (descuento mayor al total;
+diferencia de 1 centavo entre pagos y total). Es el sistema validando, no un error de datos.
+
+
+NOTAS TÉCNICAS
+--------------
+- 04-11: corregido server_total() en stress/generate_dataset.py (usa load_active_promotions,
+  igual que sales/services.py). demo/ ya no lo sobrescribe. Test: stress/tests.py.
+- La base demo ya está migrada al código actual (incluye las migraciones de SPEC-25).
+
+
+PENDIENTE / PARA SEGUIR
+-----------------------
+1. Decidir si se hace commit de la carpeta demo/ y de este txt (rama de prueba -> main sin merge).
+2. Opcional: pantalla en el sistema con "cuánto lleva el cliente por día" (hoy solo existe el
+   detalle de cuenta corriente con cada retiro; el total diario está en el script de reporte).
+3. HECHO 04-11: server_total() corregido en stress/generate_dataset.py.

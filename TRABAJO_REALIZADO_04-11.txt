@@ -1,0 +1,157 @@
+TRABAJO REALIZADO - 04-11-2026
+==============================
+
+Continúa lo de BASE_DEMO_03-11.txt (base de demostración con PedidosYa).
+Todo lo de programa quedó en main y en GitHub (push 04-11, commit fac1e5f).
+Tests: 271 OK (suite completa en paralelo).
+
+
+1. PANTALLA "CONSUMO POR DÍA" DEL CLIENTE                         commit cf2fbf2
+----------------------------------------------------------------------------
+Pedido: saber cuánto se lleva un cliente (PedidosYa) por día, dentro del sistema.
+
+Dónde: Clientes -> (cliente) -> botón "Consumo por día"   /customers/<id>/por-dia/
+
+Muestra:
+- Arriba: total del período, promedio por día, pedidos y unidades, saldo actual de cuenta corriente.
+- Tabla día por día: pedidos, unidades, importe y una barrita para comparar días; total al pie.
+- Al tocar un día: productos que se llevó ese día, ordenados por importe, con total del día.
+- Filtro Desde / Hasta (sin filtro: últimos 30 días).
+- No cuenta ventas anuladas. Agrupa por hora de Argentina (un retiro a las 23:30 queda en ese día).
+- Sirve para cualquier cliente.
+
+Verificado: el total de PedidosYa en la pantalla ($16.186.671,19) coincide con
+demo/reporte_cliente_por_dia.py.
+
+Archivos: customers/views.py (customer_daily), customers/urls.py,
+templates/customers/customer_daily.html (nuevo), templates/customers/customer_detail.html,
+customers/tests.py (4 tests).
+
+
+2. CORRECCIÓN DE server_total() EN LA PRUEBA DE ESTRÉS            commit aa03839
+----------------------------------------------------------------------------
+Error: stress/generate_dataset.py se rompía con cualquier promoción vigente
+('Promotion' object has no attribute 'target_product_ids'). Desde SPEC-25 el cálculo de precios
+espera las promociones de load_active_promotions().
+
+Arreglo: usa load_active_promotions(), igual que el POS. El generador de la demo ya no
+necesita su copia propia de la función.
+Test nuevo: stress/tests.py (2 tests).
+
+Dato que apareció: un 2x1 con 3 unidades de $800 cobra $1.599,99 y no $1.600, porque el sistema
+redondea el precio unitario promocional ($533,33) antes de multiplicar. Es como cobra el POS hoy.
+-> Si se quiere que cobre $1.600, es un arreglo aparte (PENDIENTE, a decidir).
+
+
+3. MARCA: "IMPULSO SMART" PRIMERO Y EL NEGOCIO DEBAJO             commit 1761180
+----------------------------------------------------------------------------
+Regla pedida: en cualquier prueba o pantalla debe estar Impulso Smart primero y el nombre
+del negocio debajo.
+
+- Login: "Impulso Smart" como título, debajo el nombre del negocio y "Gestión de Ventas e Inventario".
+- Menú lateral: "Impulso Smart", debajo el nombre del negocio.
+- Pestaña del navegador: "Acceso | Impulso Smart" y "POS | Impulso Smart".
+- App instalada en el celular: "Impulso Smart - <negocio>".
+- Si el negocio se llama "Impulso Smart" no se repite (debajo dice "Punto de venta").
+- Sin logo, el cuadradito del menú muestra la letra "I".
+- Tickets, PDF y mensajes de WhatsApp ya decían IMPULSO SMART: no se tocaron.
+Test nuevo: core/tests_marca.py (4 tests).
+
+
+4. MANUAL DE USO                                                  commit fac1e5f
+----------------------------------------------------------------------------
+MANUAL_DE_USO.txt quedó en el repositorio.
+
+
+5. BASE DEMO (FUERA DE LOS COMMITS, A PEDIDO)
+----------------------------------------------------------------------------
+- demo/ y BASE_DEMO_03-11.txt quedan en la carpeta SIN commit, a propósito.
+- La base demo (~/impulso-demo/impulso_demo.sqlite3) ahora se llama "Impulso Smart"
+  (antes "Autoservicio Demo"). El generador demo/generar_base_demo.py también.
+- La copia ORIGINAL_2026-11-03 sigue diciendo "Autoservicio Demo": si se reinicia la base,
+  después hay que ponerle el nombre Impulso Smart.
+
+Regla acordada: es una prueba. Si se pide "borrá todo lo de la base y dejalo como estaba",
+se restaura la copia ORIGINAL (con nombre Impulso Smart) sin preguntar. Los cambios del
+programa NO se deshacen, y cualquier cambio de programa se consulta antes.
+
+
+6. ABRIR LA DEMO DESDE EL CELULAR
+----------------------------------------------------------------------------
+Configuración para túnel (fuera del repo): ~/impulso-demo/settings_demo_tunel.py
+(acepta el login desde los túneles de VS Code, localhost.run y Cloudflare).
+
+Levantar el servidor (desde la carpeta del proyecto, en la terminal de VS Code):
+  PYTHONPATH=~/impulso-demo STRESS_DB_PATH=~/impulso-demo/impulso_demo.sqlite3 STRESS_DEBUG=1 \
+  DJANGO_SETTINGS_MODULE=settings_demo_tunel .venv/bin/python manage.py runserver 127.0.0.1:8000
+
+Túnel opción A (VS Code): pestaña Puertos -> Reenviar un puerto -> 8000 -> iniciar sesión con
+  GitHub -> clic derecho -> Visibilidad del puerto -> PÚBLICO. Abrir en el celular la dirección
+  que termina en -8000.brs.devtunnels.ms (con el "-8000").
+Túnel opción B (sin cuenta): ssh -R 80:127.0.0.1:8000 nokey@localhost.run  (la dirección cambia
+  cada vez).
+Usuarios: dueno / encargada / cajero1 / cajera2, contraseña Demo-2026!
+Cerrar: Ctrl+C en el servidor; en Puertos "Detener reenvío de puerto". Mientras está abierto,
+  cualquiera con el link llega al login.
+
+Problemas encontrados y su causa:
+- Error 403 / 404 en el celular: el puerto 8000 estaba en "Privado" en VS Code (el túnel pedía
+  GitHub). Se arregla poniéndolo en Público.
+- El usuario distingue mayúsculas y la ñ: "dueno" entra; "Dueno" o "dueño" (corrector del
+  celular) no. -> PENDIENTE (propuesto, sin hacer): desactivar el corrector en el campo usuario
+  y aceptar el usuario sin importar mayúsculas.
+- No se pudo instalar cloudflared (descarga bloqueada); se usaron localhost.run y VS Code.
+
+
+7. SPEC-AUDIT-26: AUDITOR DE BUGS            rama spec-26-audit, SIN COMMIT
+----------------------------------------------------------------------------
+Pedido: protocolo de auditoría de 5 capas + comando ejecutable + informe por severidad.
+
+Entregables (todo en la rama spec-26-audit; main no se tocó):
+- Comando: python manage.py audit_system_bugs   (~10 s, las 5 capas)
+    --layers 1,2       solo algunas capas
+    --no-sandbox       sin pruebas dinámicas (sirve para producción: solo lee)
+    --markdown X.md / --json X.json   guardar el informe
+    --fail-on MEDIO    severidad mínima que devuelve código 1 (por defecto ALTO)
+  Código de salida: 0 sin hallazgos, 1 con hallazgos, 2 si falló el auditor.
+- Código: core/audit/ (una pieza por capa) y core/management/commands/audit_system_bugs.py
+- Informe: REPORTE_CAZA_DE_BUGS.md (resumen arriba + tablas con archivo:línea, cómo
+  reproducir y corrección; matriz de acceso de 92 rutas x 4 perfiles).
+- Tests: core/tests_audit26.py (13; rompen datos a propósito y verifican que el auditor
+  los detecte). Suite completa: 284 OK.
+- Sobre los datos reales SOLO LEE. Las pruebas que escriben (roles, sync offline, stock,
+  Ganancia Neta) corren en una base temporal que se borra al terminar.
+
+Resultado: 0 CRÍTICOS, 6 ALTOS, 9 MEDIOS, 9 BAJOS.
+- Bien: el Cajero no entra a Caja Grande / Usuarios / Ganancia Neta / Reportes Fiscales ni
+  cambia precios; ninguna ruta da 500; reenviar 3 veces un lote offline no duplica nada.
+- Datos sanos: db.sqlite3 y copia de la base demo (2.391 ventas, 45 turnos) sin descuadres.
+- Los 6 ALTOS son bugs de código (NINGUNO CORREGIDO TODAVÍA):
+  a) El POS calcula el total sin las promos por categoría, por día ni 2x1 (el servidor sí):
+     con un medio de pago el arqueo da sobrante; con pago mixto o seña la venta se rechaza
+     y, si era offline, queda trabada en la cola.  (L1-PROMO-PARIDAD, L5-PROMO-RECHAZO)
+  b) El POS solo trata 'kg' como pesable: litros y metros se redondean a enteros; etiqueta de
+     balanza en gramos sobre un producto en litros carga 500 unidades. En el servidor falta
+     'm' en _item_quantity.  (L2-UNIDADES-JS, L2-BALANZA-PARIDAD, L2-UNIDADES)
+  c) Las devoluciones en efectivo no restan de la caja (el cierre da faltante); además
+     reintegran el precio sin el descuento, pueden dejar negativa la deuda del cliente y no
+     descuentan puntos.  (L1-DEVOLUCION-CAJA y relacionados)
+
+
+PENDIENTES
+----------
+1. Login desde celular: corrector desactivado y usuario sin distinguir mayúsculas (propuesto).
+2. 2x1 con cantidad impar: decidir si debe cobrar $1.600 en vez de $1.599,99.
+3. Color de la demo: celeste #0ea5e9 (por defecto) vs azul #1c71d8 de la base real. Sin definir.
+4. Confirmar en el panel de Render que el despliegue del push del 04-11 terminó bien
+   (no trae migraciones).
+5. SPEC-26: decidir si se hace commit y se pasa la rama spec-26-audit a main.
+6. SPEC-26: corregir los 6 ALTOS (promos del POS, litros/metros, devoluciones en caja).
+7. SPEC-26, decisiones del dueño:
+   - 14 pantallas con @staff_member_required (Categorías, BI, Backup, Órdenes de compra...)
+     solo las abre el superusuario; Administrador/Encargado van al login del admin de Django.
+     ¿Pasan a manager_required / admin_required?
+   - El Cajero puede dar de alta un producto con precio desde el escáner.
+   - El Cajero abre ajuste de stock, compras y exportaciones. ¿Está bien?
+   - Ventas de productos desactivados: se aceptan (bien offline, dudoso en el POS online).
+   - Devoluciones: ¿se reintegra en efectivo, al medio original o como saldo a favor?
