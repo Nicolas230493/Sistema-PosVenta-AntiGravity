@@ -7,7 +7,7 @@
         <h2>Registro de transacciones</h2>
         <p>Comprobantes, anulaciones y devoluciones de cada venta.</p>
     </div>
-    {% if not mask_amounts %}
+    {% if can_export_sales %}
     <a href="{% url 'sales:export_consolidated_report' %}" class="btn btn-primary">
         <i class="bi bi-file-earmark-pdf me-2"></i>Reporte de recaudación
     </a>

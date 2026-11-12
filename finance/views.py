@@ -14,6 +14,7 @@ from products.models import Purchase
 
 from django.http import HttpResponse
 from core.decorators import es_administrador, es_arqueo_ciego, es_encargado_o_admin
+from core.exports import safe_dataframe
 from .services import (
     CashError, close_session, devices_with_pending_sales, difference_label, net_profit, payment_method_summary,
     refresh_session_totals, session_customer_payments, session_forced_adjustments,
@@ -334,6 +335,11 @@ def profit_report(request):
 
 @manager_required
 def fiscal_reports(request):
+    # Auditoría 12-11 §9: el libro IVA Ventas lista cada venta con su importe; con arqueo ciego
+    # solo lo ve el Administrador
+    if es_arqueo_ciego(request.user):
+        messages.error(request, "Arqueo ciego: los reportes fiscales solo los ve el Administrador.")
+        return redirect('dashboard')
     today = timezone.localdate()
     try:
         month = int(request.GET.get('month', today.month))
@@ -374,7 +380,7 @@ def fiscal_reports(request):
                     'IVA Liquidado': s.tax_amount,
                     'Total': s.total_amount
                 })
-            pd.DataFrame(sales_data).to_excel(writer, sheet_name='IVA Ventas', index=False)
+            safe_dataframe(pd.DataFrame(sales_data)).to_excel(writer, sheet_name='IVA Ventas', index=False)
             
             purchases_data = []
             for p in purchases:
@@ -389,7 +395,7 @@ def fiscal_reports(request):
                     'IVA Crédito': iva,
                     'Total': total
                 })
-            pd.DataFrame(purchases_data).to_excel(writer, sheet_name='IVA Compras', index=False)
+            safe_dataframe(pd.DataFrame(purchases_data)).to_excel(writer, sheet_name='IVA Compras', index=False)
         return response
 
     return render(request, 'finance/fiscal_reports.html', {

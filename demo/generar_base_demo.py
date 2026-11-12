@@ -13,6 +13,7 @@ import json
 import math
 import os
 import random
+import secrets
 import sys
 import uuid
 from collections import Counter
@@ -49,7 +50,9 @@ import catalogo_demo as cat  # noqa: E402
 
 SEED = 2026
 DAYS = 45
-PASSWORD = 'Demo-2026!'
+# Auditoría 12-11 §11: nada de contraseña fija en el repositorio (el usuario "dueno" es superusuario).
+# DEMO_PASSWORD en el entorno, o una aleatoria que se imprime al generar la base.
+PASSWORD = os.getenv('DEMO_PASSWORD') or secrets.token_urlsafe(12)
 FLOAT = Decimal('50000.00')
 FRACTIONAL = ('kg', 'litro', 'lt', 'm')
 PEDIDOSYA_NAME = 'PedidosYa'
@@ -80,6 +83,8 @@ def bootstrap(rng, day0):
                                 first_name=first, last_name=last)
         u.groups.add(ensure_role_group(group))
         users[role].append(u)
+    print(f"Usuarios dueno / encargada / cajero1 / cajera2 - contraseña: {PASSWORD}"
+          f"{'' if os.getenv('DEMO_PASSWORD') else '  (aleatoria: anotala, no se vuelve a mostrar)'}")
     # Sim usa dos encargados / dos cajeros por rotación
     users['manager'].append(users['manager'][0])
 

@@ -1,10 +1,24 @@
 from django import forms
-from django.contrib.auth.models import User
-from django.contrib.auth.forms import UserCreationForm, UserChangeForm
-
 from django.contrib.auth.models import User, Permission
+from django.contrib.auth.password_validation import validate_password
 
 from core.decorators import ROLE_ADMIN, ROLE_CASHIER, ROLE_MANAGER, set_user_role, user_role
+
+
+def _validated_password(form, password, instance):
+    """
+    Auditoría 12-11 §5: las contraseñas que pone el Administrador pasan por los mismos validadores
+    que settings.AUTH_PASSWORD_VALIDATORS (largo mínimo, comunes, solo números, parecida al usuario).
+    """
+    data = form.data
+    probe = User(
+        username=data.get('username') or instance.username,
+        first_name=data.get('first_name') or instance.first_name,
+        last_name=data.get('last_name') or instance.last_name,
+        email=data.get('email') or instance.email,
+    )
+    validate_password(password, probe)
+    return password
 
 ROLE_CHOICES = [
     (ROLE_CASHIER, 'Cajero/a — vende en el POS y cierra su caja a ciegas'),
@@ -51,6 +65,14 @@ class UserForm(forms.ModelForm):
             raise forms.ValidationError("Ya existe un usuario con ese nombre (sin importar mayúsculas).")
         return username
 
+    def clean_password(self):
+        password = self.cleaned_data.get('password')
+        if not password:
+            if not self.instance.pk:
+                raise forms.ValidationError("Ingresá una contraseña para el usuario nuevo.")
+            return password  # edición sin cambiar la contraseña
+        return _validated_password(self, password, self.instance)
+
     def clean_role(self):
         role = self.cleaned_data.get('role', '')
         actor = self.actor
@@ -75,6 +97,9 @@ class UserPasswordForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ['password']
+
+    def clean_password(self):
+        return _validated_password(self, self.cleaned_data.get('password'), self.instance)
 
     def save(self, commit=True):
         user = super().save(commit=False)

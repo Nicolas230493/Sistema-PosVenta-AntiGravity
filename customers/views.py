@@ -1,6 +1,6 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
-from core.decorators import manager_required
+from core.decorators import arqueo_ciego_activo, es_encargado_o_admin, manager_required
 from django.contrib import messages
 from datetime import date, timedelta
 from django.db.models import Q, Count, Sum, F
@@ -123,13 +123,13 @@ def customer_list(request):
 @login_required
 def customer_create(request):
     if request.method == 'POST':
-        form = CustomerForm(request.POST)
+        form = CustomerForm(request.POST, user=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, "Cliente creado correctamente.")
             return redirect('customers:customer_list')
     else:
-        form = CustomerForm()
+        form = CustomerForm(user=request.user)
     return render(request, 'customers/customer_form.html', {'form': form, 'title': 'Nuevo Cliente'})
 
 @login_required
@@ -137,13 +137,13 @@ def customer_update(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     # Evitar edición del Consumidor Final si es necesario (opcional)
     if request.method == 'POST':
-        form = CustomerForm(request.POST, instance=customer)
+        form = CustomerForm(request.POST, instance=customer, user=request.user)
         if form.is_valid():
             form.save()
             messages.success(request, "Cliente actualizado.")
             return redirect('customers:customer_list')
     else:
-        form = CustomerForm(instance=customer)
+        form = CustomerForm(instance=customer, user=request.user)
     return render(request, 'customers/customer_form.html', {'form': form, 'title': 'Editar Cliente'})
 
 @login_required
@@ -214,6 +214,8 @@ def customer_daily(request, pk):
             p['nombre'] = p['nombre'] or 'Producto eliminado'
 
     return render(request, 'customers/customer_daily.html', {
+        # Auditoría 12-11 §9: con arqueo ciego el Cajero ve cantidades, no importes (misma regla que el historial)
+        'mask_amounts': arqueo_ciego_activo() and not es_encargado_o_admin(request.user),
         'customer': customer,
         'desde': desde,
         'hasta': hasta,

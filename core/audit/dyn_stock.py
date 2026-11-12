@@ -151,6 +151,8 @@ def check_returns(report, fx):
     # Devolución de una venta fiada que el cliente ya pagó: el saldo no puede quedar negativo
     with isolated():
         c = fx.customer
+        # Auditoría 12-11 §3: el Cajero solo fía a clientes con límite de crédito fijado
+        Customer.objects.filter(pk=c.pk).update(limite_credito=D('1000000'))
         sale, _ = create_sale(user=fx.cashier, cart=[{'id': fx.unit_product.id, 'qty': 1}], customer_id=c.id,
                               payment_method_id=fx.current_account.id)
         Customer.objects.filter(pk=c.pk).update(balance=D('0'))  # el cliente canceló su deuda

@@ -4,7 +4,7 @@ from io import BytesIO
 
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from openpyxl import load_workbook
@@ -57,6 +57,8 @@ class CashValidationTests(TestCase):
         self.assertEqual(response['Content-Type'], 'application/pdf')
         self.assertTrue(bytes(response.content).startswith(b'%PDF'))
 
+    # Auditoría 12-11 §9: con arqueo ciego el reporte fiscal es solo del Administrador
+    @override_settings(CASHIER_BLIND_MODE=False)
     def test_fiscal_report_exports_valid_excel(self):
         supplier = Supplier.objects.create(name='Proveedor Fiscal')
         Purchase.objects.create(supplier=supplier, total_amount=Decimal('121.00'), user=self.user)
@@ -87,10 +89,17 @@ class CashRoleAndTotalsTests(TestCase):
         self.client.post(reverse('finance:add_expense'), {'amount': '10', 'description': 'x'})
         self.assertEqual(CashExpense.objects.count(), 0)
 
+    @override_settings(CASHIER_BLIND_MODE=False)
     def test_manager_group_can_access_fiscal_reports(self):
         self.client.force_login(self.encargado)
 
         self.assertEqual(self.client.get(reverse('finance:fiscal_reports')).status_code, 200)
+
+    def test_blind_manager_cannot_access_fiscal_reports(self):
+        # Auditoría 12-11 §9 (CASHIER_BLIND_MODE=True por defecto)
+        self.client.force_login(self.encargado)
+
+        self.assertEqual(self.client.get(reverse('finance:fiscal_reports')).status_code, 302)
 
     def test_close_cash_recomputes_expected_amount(self):
         session = CashSession.objects.create(user=self.cajero, initial_amount=Decimal('100'))

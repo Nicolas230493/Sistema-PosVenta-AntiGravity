@@ -21,7 +21,10 @@ from pos_system.settings import *  # noqa: E402,F401,F403
 from pos_system.settings import BASE_DIR  # noqa: E402
 
 DEBUG = os.getenv('STRESS_DEBUG') == '1'
-ALLOWED_HOSTS = ['*']
+# Auditoría 12-11 §11: solo local ('testserver' es el host del cliente de pruebas de Django)
+ALLOWED_HOSTS = ['127.0.0.1', 'localhost', '[::1]', 'testserver']
+# Los datasets simulan descuentos de cajero por montos fijos ($50-600) también en tickets chicos
+POS_CASHIER_MAX_DISCOUNT_PERCENT = os.getenv('POS_CASHIER_MAX_DISCOUNT_PERCENT', '100')
 CSRF_TRUSTED_ORIGINS = ['http://127.0.0.1', 'http://localhost']
 SECURE_SSL_REDIRECT = False
 SESSION_COOKIE_SECURE = False

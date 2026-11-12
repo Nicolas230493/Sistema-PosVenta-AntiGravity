@@ -63,11 +63,20 @@ if IS_PRODUCTION:
 ENABLE_TRIAL_EXPIRATION = os.getenv('ENABLE_TRIAL_EXPIRATION', 'False').lower() in ('true', '1')
 
 # SPEC-PROD-30 §30.2.2: freno de fuerza bruta en el login (core/throttle.py)
+# Auditoría 12-11 §6: el bloqueo corto es por usuario + IP (un tercero no puede dejar afuera al dueño
+# desde otra IP); el contador global por usuario frena el ataque repartido entre muchas IPs.
 LOGIN_MAX_FAILURES = int(os.getenv('LOGIN_MAX_FAILURES', '5'))
+LOGIN_USER_MAX_FAILURES = int(os.getenv('LOGIN_USER_MAX_FAILURES', '50'))
 LOGIN_IP_MAX_FAILURES = int(os.getenv('LOGIN_IP_MAX_FAILURES', '20'))
 LOGIN_LOCK_MINUTES = int(os.getenv('LOGIN_LOCK_MINUTES', '15'))
 # Detrás del proxy de Render la IP real llega en X-Forwarded-For; en local no se confía en esa cabecera
 LOGIN_TRUST_X_FORWARDED_FOR = os.getenv('LOGIN_TRUST_X_FORWARDED_FOR', str(IS_PRODUCTION)).lower() in ('true', '1', 'yes')
+# Cantidad de proxies propios delante de la app (cada uno agrega una IP al final de X-Forwarded-For).
+# La IP del cliente es la N-ésima contando desde el final. Render: 1. Con Cloudflare delante de Render: 2.
+LOGIN_TRUSTED_PROXIES = max(1, int(os.getenv('LOGIN_TRUSTED_PROXIES', '1')))
+
+# Auditoría 12-11 §1: descuento manual máximo (en % del subtotal) para quien no es Encargado/Administrador
+POS_CASHIER_MAX_DISCOUNT_PERCENT = os.getenv('POS_CASHIER_MAX_DISCOUNT_PERCENT', '10')
 
 # SPEC-PROD-30 §30.2.3: sesión de 12 h (un turno largo) en lugar de 2 semanas: en una PC de mostrador
 # compartida, quien llega al día siguiente tiene que entrar con su usuario.
@@ -101,6 +110,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Auditoría 12-11 §10: cabecera Content-Security-Policy (ver SECURE_CSP)
+    'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -227,3 +238,51 @@ if EMAIL_HOST_USER:
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
+
+# Auditoría 12-11 §10: Content-Security-Policy. Solo se cargan recursos propios y del CDN jsDelivr
+# (Bootstrap, Bootstrap Icons, Chart.js y ZXing, todos con integridad SRI en las plantillas).
+# Los scripts y estilos en línea siguen permitidos porque las pantallas los usan; lo que la política
+# corta es cargar código de otros dominios, enviar datos afuera (connect-src) y embeber el sistema
+# en un iframe ajeno (frame-ancestors).
+from django.utils.csp import CSP  # noqa: E402
+
+CSP_CDN = 'https://cdn.jsdelivr.net'
+SECURE_CSP = {
+    'default-src': [CSP.SELF],
+    'script-src': [CSP.SELF, CSP.UNSAFE_INLINE, CSP_CDN],
+    'style-src': [CSP.SELF, CSP.UNSAFE_INLINE, CSP_CDN],
+    'font-src': [CSP.SELF, CSP_CDN, 'data:'],
+    'img-src': [CSP.SELF, 'data:', 'blob:'],
+    # El Service Worker del POS descarga y cachea los recursos del CDN con fetch()
+    'connect-src': [CSP.SELF, CSP_CDN],
+    'media-src': [CSP.SELF, 'blob:'],
+    'worker-src': [CSP.SELF],
+    'manifest-src': [CSP.SELF],
+    'object-src': [CSP.NONE],
+    'base-uri': [CSP.SELF],
+    'frame-ancestors': [CSP.NONE],
+}
+
+
+# Auditoría 12-11 §12: los errores van a la salida estándar (Render los guarda en Logs).
+# Sin esto, con DEBUG=False los errores 500 no quedaban registrados en ningún lado.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'simple': {'format': '{asctime} {levelname} {name}: {message}', 'style': '{'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'simple'},
+    },
+    'root': {
+        'handlers': ['console'],
+        # En los tests no se ensucia la salida con los errores que se provocan a propósito
+        'level': 'CRITICAL' if IS_TESTING else os.getenv('LOG_LEVEL', 'WARNING'),
+    },
+    'loggers': {
+        'django.request': {'handlers': ['console'], 'level': 'CRITICAL' if IS_TESTING else 'ERROR', 'propagate': False},
+        'django.security': {'handlers': ['console'], 'level': 'CRITICAL' if IS_TESTING else 'WARNING', 'propagate': False},
+    },
+}

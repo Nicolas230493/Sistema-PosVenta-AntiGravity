@@ -38,7 +38,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'stress.settings_stress')
 
-PASSWORD = 'Stress-2026!'
+# Auditoría 12-11 §11: la misma que se usó en generate_dataset.py, por entorno (nunca fija en el repo)
+PASSWORD = os.getenv('STRESS_PASSWORD', '')
 REQUEST_TIMEOUT = 30.0  # Render corta el request a los 30 s (y gunicorn mata el worker a los 30 s)
 
 PROFILES = {
@@ -579,6 +580,8 @@ def main():
     p2.add_argument('--scratch', required=True)
     p2.add_argument('--quick', action='store_true')
     args = parser.parse_args()
+    if not PASSWORD:
+        parser.error("Definí STRESS_PASSWORD en el entorno (la que se usó al generar el dataset).")
     run_inprocess(args) if args.mode == 'inprocess' else run_server(args)
 
 

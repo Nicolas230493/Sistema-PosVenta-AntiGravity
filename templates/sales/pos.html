@@ -127,7 +127,10 @@
                 <i class="bi bi-exclamation-triangle me-1"></i> Este cliente tiene saldo deudor.
             </div>
             <div class="pos-head-row">
-                <select id="price-list-select" class="form-select" aria-label="Lista de precios" title="Lista de precios">
+                {# Auditoría 12-11 §1: el Cajero cobra con la lista del cliente (se elige sola al elegir el cliente) #}
+                <select id="price-list-select" class="form-select" aria-label="Lista de precios"
+                        title="{% if can_override_prices %}Lista de precios{% else %}Lista del cliente (solo Encargado o Administrador la cambian){% endif %}"
+                        {% if not can_override_prices %}disabled{% endif %}>
                     <option value="default">Lista: General</option>
                     {% for pl in price_lists %}
                         <option value="{{ pl.id }}">Lista: {{ pl.name }}</option>
@@ -170,7 +173,7 @@
                 </summary>
                 <div class="pos-extras-body">
                     <div>
-                        <label for="discount-input">Descuento $</label>
+                        <label for="discount-input">Descuento ${% if not can_override_prices %} <span class="text-muted small">(máx. {{ max_discount_percent|floatformat:"-2" }}%)</span>{% endif %}</label>
                         <input type="number" name="discount_amount" id="discount-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0" inputmode="decimal">
                     </div>
                     <div>

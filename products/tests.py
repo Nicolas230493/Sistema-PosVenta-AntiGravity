@@ -3,7 +3,7 @@ from decimal import Decimal
 from io import BytesIO
 
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from openpyxl import load_workbook
 
@@ -60,6 +60,8 @@ class ProductStockValidationTests(TestCase):
         self.assertIn('sku', headers)
         self.assertIn('barcode', headers)
 
+    # Auditoría 12-11 §9: con arqueo ciego el Excel de ventas es solo del Administrador
+    @override_settings(CASHIER_BLIND_MODE=False)
     def test_advanced_excel_exports_valid_workbook_even_without_data(self):
         Product.objects.all().delete()
 

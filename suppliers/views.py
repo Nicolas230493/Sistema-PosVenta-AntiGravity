@@ -7,7 +7,7 @@ from .forms import SupplierForm, SupplierRemitoEntryForm
 from decimal import Decimal, InvalidOperation
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from core.decorators import es_administrador, manager_required
+from core.decorators import es_administrador, es_encargado_o_admin, manager_required
 from .models import SupplierAccountMovement
 from .services import SupplierError, receive_stock, register_supplier_payment
 
@@ -56,9 +56,14 @@ def supplier_remito_entry(request, pk=None):
     if pk:
         supplier = get_object_or_404(Supplier, pk=pk)
         initial['supplier'] = supplier
+    # Auditoría 12-11 §7: el costo informado recalcula el costo promedio (y con él la ganancia):
+    # solo lo carga Encargado o Administrador; el Cajero ingresa la mercadería al costo vigente.
+    can_set_cost = es_encargado_o_admin(request.user)
 
     if request.method == 'POST':
         form = SupplierRemitoEntryForm(request.POST)
+        if not can_set_cost:
+            form.fields.pop('cost_price')
         if form.is_valid():
             supplier = form.cleaned_data['supplier']
             product = form.cleaned_data['product']
@@ -85,6 +90,8 @@ def supplier_remito_entry(request, pk=None):
             return redirect('suppliers:supplier_list')
     else:
         form = SupplierRemitoEntryForm(initial=initial)
+        if not can_set_cost:
+            form.fields.pop('cost_price')
 
     return render(request, 'suppliers/supplier_remito_entry.html', {'form': form, 'title': 'Carga de Remito / Mercadería'})
 

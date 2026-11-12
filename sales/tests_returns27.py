@@ -14,7 +14,8 @@ from .services import SaleError, create_sale, process_return
 
 class ReturnRefundTests(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username='enc27', password='x')
+        # Auditoría 12-11 §3: "enc27" es Encargado (fía sin tope a clientes con límite 0)
+        self.user = User.objects.create_user(username='enc27', password='x', is_staff=True)
         self.session = CashSession.objects.create(user=self.user, initial_amount=Decimal('0'))
         self.cash, _ = PaymentMethod.objects.get_or_create(name='Efectivo')
         self.card, _ = PaymentMethod.objects.get_or_create(name='Débito', defaults={'is_digital': True})

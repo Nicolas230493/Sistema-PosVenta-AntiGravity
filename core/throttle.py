@@ -1,10 +1,15 @@
 """
 SPEC-PROD-30 §30.2.2: freno de fuerza bruta en el login.
 
-- Por usuario: LOGIN_MAX_FAILURES (5) fallos seguidos lo bloquean LOGIN_LOCK_MINUTES (15) minutos,
-  aunque después se escriba bien la contraseña. Un login correcto pone el contador en cero.
+- Por usuario desde una IP ("user:<nombre>@<ip>"): LOGIN_MAX_FAILURES (5) fallos seguidos lo bloquean
+  LOGIN_LOCK_MINUTES (15) minutos, aunque después se escriba bien la contraseña.
+  Auditoría 12-11 §6: antes el bloqueo era solo por usuario, y cualquiera que supiera el nombre
+  "admin" podía dejar afuera al dueño con 5 intentos. Ahora quien falla desde otra IP no lo bloquea.
+- Por usuario en total ("user:<nombre>"): LOGIN_USER_MAX_FAILURES (50) fallos, sumando todas las IPs,
+  frenan el ataque repartido entre muchas direcciones.
 - Por IP: LOGIN_IP_MAX_FAILURES (20) fallos dentro de la ventana bloquean la IP (frena a quien prueba
   muchos usuarios distintos). Un login correcto no la limpia: la ventana vence sola.
+Un login correcto pone en cero los contadores del usuario.
 El bloqueo lo aplica core.backends (cubre el login del sistema y el de /admin/).
 """
 import ipaddress
@@ -20,18 +25,27 @@ def _setting(name, default):
 
 
 def _user_key(username):
-    return f"user:{(username or '').strip().lower()}"[:190]
+    return f"user:{(username or '').strip().lower()}"[:140]
+
+
+def _user_ip_key(username, request):
+    return f"{_user_key(username)}@{client_ip(request) or '?'}"[:190]
 
 
 def client_ip(request):
-    """IP del cliente. Detrás del proxy de Render se toma la última de X-Forwarded-For (la que vio el proxy)."""
+    """
+    IP del cliente. Detrás de proxies propios se toma de X-Forwarded-For la N-ésima desde el final
+    (N = LOGIN_TRUSTED_PROXIES): esas entradas las agregan nuestros proxies y no se pueden falsificar;
+    las de más a la izquierda las escribe el cliente.
+    """
     if request is None:
         return ''
     value = request.META.get('REMOTE_ADDR') or ''
     if _setting('LOGIN_TRUST_X_FORWARDED_FOR', False):
-        forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
+        forwarded = [part.strip() for part in request.META.get('HTTP_X_FORWARDED_FOR', '').split(',') if part.strip()]
         if forwarded:
-            value = forwarded.split(',')[-1].strip()
+            proxies = max(1, int(_setting('LOGIN_TRUSTED_PROXIES', 1)))
+            value = forwarded[-proxies] if len(forwarded) >= proxies else forwarded[0]
     # Solo direcciones válidas: en PostgreSQL ActivityLog.ip_address es de tipo inet
     try:
         return str(ipaddress.ip_address(value))
@@ -48,7 +62,7 @@ def seconds_locked(username, request):
     """Segundos que faltan para poder intentar de nuevo (0 = no hay bloqueo)."""
     from .models import LoginThrottle
 
-    keys = [_user_key(username)]
+    keys = [_user_ip_key(username, request), _user_key(username)]
     ip_key = _ip_key(request)
     if ip_key:
         keys.append(ip_key)
@@ -63,7 +77,10 @@ def register_failure(username, request):
 
     window = timedelta(minutes=_setting('LOGIN_LOCK_MINUTES', 15))
     now = timezone.now()
-    targets = [(_user_key(username), _setting('LOGIN_MAX_FAILURES', 5))]
+    targets = [
+        (_user_ip_key(username, request), _setting('LOGIN_MAX_FAILURES', 5)),
+        (_user_key(username), _setting('LOGIN_USER_MAX_FAILURES', 50)),
+    ]
     ip_key = _ip_key(request)
     if ip_key:
         targets.append((ip_key, _setting('LOGIN_IP_MAX_FAILURES', 20)))
@@ -83,10 +100,11 @@ def register_failure(username, request):
             row.save()
 
 
-def reset_user(username):
+def reset_user(username, request=None):
+    """Login correcto: limpia el contador global del usuario y el de su IP (no el de otras IPs)."""
     from .models import LoginThrottle
 
-    LoginThrottle.objects.filter(key=_user_key(username)).delete()
+    LoginThrottle.objects.filter(key__in=[_user_key(username), _user_ip_key(username, request)]).delete()
 
 
 def lock_message(seconds):

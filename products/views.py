@@ -31,7 +31,8 @@ from suppliers.services import SupplierError, receive_purchase_order, receive_st
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 from pos_system.settings import BASE_DIR
-from core.decorators import admin_required, es_encargado_o_admin, manager_required
+from core.decorators import admin_required, es_arqueo_ciego, es_encargado_o_admin, manager_required
+from core.exports import safe_dataframe, safe_row
 
 @manager_required
 def category_list(request):
@@ -123,7 +124,11 @@ def product_list(request):
         'inactive_count': Product.objects.filter(active=False).count(),
     })
 
-@login_required
+# Auditoría 12-11 §2: alta y edición completas solo para Encargado o Administrador. Un Cajero podía
+# crear un duplicado barato de un producto (el precio del alta no estaba protegido), cambiarle el
+# código de barras o el PLU, o tocar el stock. El Cajero sigue teniendo el alta rápida por escáner,
+# que deja el producto desactivado y sin precio hasta que el dueño lo revise.
+@manager_required
 def product_create(request):
     if request.method == 'POST':
         form = ProductForm(request.POST, user=request.user)
@@ -135,7 +140,7 @@ def product_create(request):
         form = ProductForm(user=request.user)
     return render(request, 'products/product_form.html', {'form': form, 'title': 'Nuevo Producto'})
 
-@login_required
+@manager_required
 def product_update(request, pk):
     product = get_object_or_404(Product, pk=pk)
     if request.method == 'POST':
@@ -282,7 +287,8 @@ def bulk_price_update(request):
     categories = Category.objects.all()
     return render(request, 'products/admin_tools.html', {'categories': categories})
 
-@login_required
+# Auditoría 12-11 §7: una baja descuenta stock sin venta; solo Encargado o Administrador
+@manager_required
 def stock_loss_create(request):
     if request.method == 'POST':
         try:
@@ -412,6 +418,10 @@ def business_intelligence(request):
 @manager_required
 def export_advanced_excel(request):
     """Genera un Excel complejo con múltiples hojas: Ventas Mensuales y Stock Crítico"""
+    # Auditoría 12-11 §9: cada venta con su medio de pago deja reconstruir el efectivo del turno
+    if es_arqueo_ciego(request.user):
+        messages.error(request, "Arqueo ciego: el detalle de ventas en Excel solo lo descarga el Administrador.")
+        return redirect('dashboard')
     today = timezone.localdate()
     first_day_month = today.replace(day=1)
 
@@ -431,10 +441,10 @@ def export_advanced_excel(request):
     with pd.ExcelWriter(response, engine='openpyxl') as writer:
         wrote_sheet = False
         if not df_sales.empty:
-            df_sales.to_excel(writer, sheet_name='Ventas del Mes', index=False)
+            safe_dataframe(df_sales).to_excel(writer, sheet_name='Ventas del Mes', index=False)
             wrote_sheet = True
         if not df_critical.empty:
-            df_critical.to_excel(writer, sheet_name='Stock Crítico', index=False)
+            safe_dataframe(df_critical).to_excel(writer, sheet_name='Stock Crítico', index=False)
             wrote_sheet = True
         if not wrote_sheet:
             pd.DataFrame([{'Estado': 'Sin datos para el período'}]).to_excel(writer, sheet_name='Resumen', index=False)
@@ -669,7 +679,7 @@ def export_inventory_excel(request):
     filename = "Inventario_Stock_Bajo.xlsx" if is_low else "Inventario_Completo.xlsx"
     response['Content-Disposition'] = f'attachment; filename={filename}'
     with pd.ExcelWriter(response, engine='openpyxl') as writer:
-        df.to_excel(writer, index=False)
+        safe_dataframe(df).to_excel(writer, index=False)
     return response
 
 @manager_required
@@ -692,7 +702,7 @@ def export_inventory_csv(request):
     for p in products:
         val_cost = (p.stock * p.cost_price).quantize(Decimal('0.01'))
         val_sale = (p.stock * p.price).quantize(Decimal('0.01'))
-        writer.writerow([
+        writer.writerow(safe_row([
             p.sku or '',
             p.barcode or '',
             p.name,
@@ -705,7 +715,7 @@ def export_inventory_csv(request):
             p.price,
             val_cost,
             val_sale
-        ])
+        ]))
 
     return response
 
@@ -837,10 +847,14 @@ class PurchaseInputError(Exception):
     """Datos de compra inválidos (mensaje apto para mostrar)."""
 
 
-def register_purchase(*, user, supplier_id, invoice_number, items_data):
+def register_purchase(*, user, supplier_id, invoice_number, items_data, allow_cost=True):
     """
     Registra una compra: suma stock, recalcula el costo promedio y deja los movimientos.
     La usan la carga manual (purchase_create) y la Recepción por escáner. Lanza PurchaseInputError.
+    Auditoría 12-11 §7: con `allow_cost=False` (recepción hecha por un Cajero) se ignora el costo
+    informado y se ingresa al costo vigente: el Cajero no puede mover el costo promedio.
+    Excepción: si el producto todavía no tiene costo (0, p. ej. recién dado de alta por escáner),
+    se toma el de la recepción; si no, quedaría con costo 0 y la ganancia saldría inflada.
     """
     try:
         items = json.loads(items_data or '[]')
@@ -851,7 +865,11 @@ def register_purchase(*, user, supplier_id, invoice_number, items_data):
             total = Decimal('0.00')
             for item in items:
                 product = Product.objects.select_for_update().get(id=item['product_id'])
-                qty, cost = Decimal(str(item['qty'])), Decimal(str(item['cost']))
+                qty = Decimal(str(item['qty']))
+                if allow_cost or product.cost_price == 0:
+                    cost = Decimal(str(item['cost']))
+                else:
+                    cost = product.cost_price
                 if qty <= 0 or cost < 0:
                     raise PurchaseInputError("Las cantidades deben ser mayores a cero y los costos no pueden ser negativos.")
                 if product.is_discrete and (qty % Decimal('1')) != Decimal('0'):
@@ -1030,7 +1048,8 @@ def stock_reception(request):
         try:
             purchase = register_purchase(user=request.user, supplier_id=request.POST.get('supplier_id'),
                                          invoice_number=request.POST.get('invoice_number'),
-                                         items_data=request.POST.get('items_data'))
+                                         items_data=request.POST.get('items_data'),
+                                         allow_cost=es_encargado_o_admin(request.user))
         except PurchaseInputError as e:
             return JsonResponse({'error': str(e)}, status=400)
         except Exception:

@@ -81,6 +81,9 @@ class CustomerStatementTests(TestCase):
         self.assertTrue(bytes(response.content).startswith(b'%PDF'))
 
     def test_customer_form_saves_price_list_segment(self):
+        # Auditoría 12-11 §1: la lista de precios del cliente la asigna Encargado o Administrador
+        from core.decorators import ROLE_MANAGER, set_user_role
+        set_user_role(self.user, ROLE_MANAGER)
         self.client.post(reverse('customers:customer_update', args=[self.customer.id]), {
             'full_name': 'Doña Rosa', 'dni_cuit': '27111222', 'price_list': self.mayorista.id,
         })

@@ -9,6 +9,8 @@
     'use strict';
 
     const ZXING_URL = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+    // Auditoría 12-11 §10: integridad SRI; si el CDN sirve otro archivo, el navegador no lo ejecuta
+    const ZXING_SRI = 'sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkMYXOg9+n6sB';
     const NATIVE_FORMATS = ['ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e'];
     const REPEAT_WINDOW_MS = 1500;
 
@@ -53,6 +55,10 @@
             if (existing && window.ZXing) return resolve();
             const script = document.createElement('script');
             script.src = src;
+            if (src === ZXING_URL) {
+                script.integrity = ZXING_SRI;
+                script.crossOrigin = 'anonymous';
+            }
             script.onload = () => resolve();
             script.onerror = () => reject(new Error('No se pudo descargar el lector de códigos.'));
             document.head.appendChild(script);

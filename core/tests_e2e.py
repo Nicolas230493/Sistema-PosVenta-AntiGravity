@@ -69,8 +69,11 @@ class DiaCompletoEnPolleriaE2ETests(TestCase):
         self.assertEqual(session.initial_amount, Decimal('10000.00'))
 
         # 2. Compra de mercadería: 10 kg a $2.000 + 10 kg a $2.500 -> CPP $2.250/kg, stock 20.000
+        # Auditoría 12-11 §7: el costo lo carga el dueño; el Cajero recibe al costo vigente
+        self.client.force_login(self.duenio)
         self._comprar('10', '2000', 'A-0001')
         self._comprar('10', '2500', 'A-0002')
+        self.client.force_login(self.cajero)
         self.pollo.refresh_from_db()
         self.assertEqual(self.pollo.cost_price, Decimal('2250.00'))
         self.assertEqual(self.pollo.stock, Decimal('20.000'))

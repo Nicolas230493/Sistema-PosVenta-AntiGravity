@@ -230,9 +230,29 @@ class LoginThrottleTests(TestCase):
     def test_lock_expires_and_success_resets_the_counter(self):
         for _ in range(5):
             self.login(password='mal')
-        LoginThrottle.objects.filter(key='user:cajera_lt').update(locked_until=timezone.now() - timedelta(seconds=1))
+        LoginThrottle.objects.filter(key__startswith='user:cajera_lt').update(locked_until=timezone.now() - timedelta(seconds=1))
         self.assertEqual(self.login().status_code, 302)
-        self.assertFalse(LoginThrottle.objects.filter(key='user:cajera_lt').exists())
+        self.assertFalse(LoginThrottle.objects.filter(key__startswith='user:cajera_lt').exists())
+
+    def test_failures_from_another_ip_do_not_lock_out_the_owner(self):
+        """Auditoría 12-11 §6: quien sabe el nombre de usuario no puede dejar afuera al dueño desde otra IP."""
+        for _ in range(5):
+            self.login(password='mal', REMOTE_ADDR='203.0.113.7')
+        self.assertContains(self.login(REMOTE_ADDR='203.0.113.7'), 'Demasiados intentos fallidos')
+        self.assertEqual(self.login(REMOTE_ADDR='10.0.0.9').status_code, 302)
+
+    @override_settings(LOGIN_USER_MAX_FAILURES=8)
+    def test_distributed_attack_locks_the_user_everywhere(self):
+        for i in range(8):
+            self.login(password='mal', REMOTE_ADDR=f'198.51.100.{i + 1}')
+        self.assertContains(self.login(REMOTE_ADDR='10.0.0.9'), 'Demasiados intentos fallidos')
+
+    @override_settings(LOGIN_TRUST_X_FORWARDED_FOR=True, LOGIN_TRUSTED_PROXIES=2)
+    def test_client_ip_skips_our_own_proxies(self):
+        from core.throttle import client_ip
+        from django.test import RequestFactory
+        request = RequestFactory().get('/', HTTP_X_FORWARDED_FOR='1.1.1.1, 203.0.113.5, 10.1.1.1')
+        self.assertEqual(client_ip(request), '203.0.113.5')
 
     def test_four_failures_then_success_do_not_lock(self):
         for _ in range(4):

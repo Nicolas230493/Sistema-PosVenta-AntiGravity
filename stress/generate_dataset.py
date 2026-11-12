@@ -77,7 +77,8 @@ PURCHASE_ORDERS = 300
 CUSTOMERS = 200
 FORCED_ADJUST_RATE = 0.17
 FLOAT = Decimal('30000.00')
-PASSWORD = 'Stress-2026!'
+# Auditoría 12-11 §11: por entorno (STRESS_PASSWORD), nunca fija en el repo. benchmark.py usa la misma.
+PASSWORD = os.getenv('STRESS_PASSWORD', '')
 Q3 = Decimal('0.001')
 Q2 = Decimal('0.01')
 TZ = None
@@ -154,6 +155,8 @@ def bootstrap(rng, day0):
     TreasuryAccount.get()
     Customer.objects.get_or_create(dni_cuit='00000000', defaults={'full_name': 'Consumidor Final'})
 
+    if not PASSWORD:
+        raise SystemExit("Definí STRESS_PASSWORD en el entorno (la misma la usa stress/benchmark.py para entrar).")
     pw = make_password(PASSWORD)
     users = {'admin': [], 'manager': [], 'cashier': []}
     for role, group, count, staff in (('admin', ROLE_ADMIN, 2, True), ('manager', ROLE_MANAGER, 2, False),
@@ -277,7 +280,8 @@ def build_customers(rng, mayorista, gastronomico):
         if i < 120:
             kind, plist = 'minorista', None
             name = f'{rng.choice(catalog.FIRST_NAMES)} {rng.choice(catalog.LAST_NAMES)}'
-            limit = Decimal(rng.choice([0, 0, 80000, 150000])) if i < 60 else Decimal('0')
+            # Auditoría 12-11 §3: un Cajero solo fía a clientes con límite fijado (0 = solo Encargado/Admin)
+            limit = Decimal(rng.choice([50000, 80000, 80000, 150000])) if i < 60 else Decimal('0')
         elif i < 170:
             kind, plist = 'mayorista', mayorista
             name = f'{rng.choice(catalog.LAST_NAMES)} Hnos. (mayorista)'

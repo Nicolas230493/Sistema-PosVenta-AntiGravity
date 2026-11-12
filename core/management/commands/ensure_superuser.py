@@ -17,7 +17,12 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
-DEFAULT_WEAK_PASSWORDS = ('admin',)
+# Auditoría 12-11 §4: el db.sqlite3 que quedó en el historial de git trae al superusuario "admin" con
+# una clave trivial. Cualquiera de estas (o el propio nombre de usuario) se reemplaza en el próximo deploy.
+DEFAULT_WEAK_PASSWORDS = (
+    'admin', 'admin123', 'admin1234', 'administrador', 'password', 'contraseña', 'clave',
+    '1234', '12345', '123456', '12345678', '123456789', 'qwerty', 'pos', 'impulso', 'impulsosmart',
+)
 
 
 class Command(BaseCommand):
@@ -40,7 +45,7 @@ class Command(BaseCommand):
                 "defecto: definila en las variables de entorno (Render > Environment) y volvé a desplegar.")
 
         if user is not None:
-            if any(user.check_password(weak) for weak in DEFAULT_WEAK_PASSWORDS):
+            if any(user.check_password(weak) for weak in DEFAULT_WEAK_PASSWORDS + (username,)):
                 if not password:
                     password = self._random_password()
                 user.set_password(password)
@@ -57,8 +62,9 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Superusuario '{username}' creado."))
 
     def _validate(self, password, username, production):
-        if password in DEFAULT_WEAK_PASSWORDS:
-            raise CommandError("DJANGO_SUPERUSER_PASSWORD no puede ser 'admin'.")
+        if password.lower() in DEFAULT_WEAK_PASSWORDS or password.lower() == username.lower():
+            raise CommandError("DJANGO_SUPERUSER_PASSWORD es una contraseña conocida (admin, 123456, el nombre "
+                               "de usuario...): elegí otra.")
         if not production:
             return
         try:

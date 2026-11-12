@@ -38,12 +38,13 @@
 <div class="kpi-grid">
     <div class="kpi is-hero">
         <div class="kpi-label"><i class="bi bi-cash-stack"></i>Total del período</div>
-        <div class="kpi-value num">${{ totales.importe|floatformat:"2g" }}</div>
+        {# Auditoría 12-11 §9: con arqueo ciego el Cajero no ve importes (mask_amounts) #}
+        <div class="kpi-value num">{% if mask_amounts %}—{% else %}${{ totales.importe|floatformat:"2g" }}{% endif %}</div>
         <div class="kpi-foot">{{ desde|date:"d/m/Y" }} al {{ hasta|date:"d/m/Y" }}</div>
     </div>
     <div class="kpi is-accent">
         <div class="kpi-label"><i class="bi bi-graph-up"></i>Promedio por día</div>
-        <div class="kpi-value num">${{ totales.promedio|floatformat:"2g" }}</div>
+        <div class="kpi-value num">{% if mask_amounts %}—{% else %}${{ totales.promedio|floatformat:"2g" }}{% endif %}</div>
         <div class="kpi-foot">{{ dias|length }} día{{ dias|length|pluralize }} con retiros</div>
     </div>
     <div class="kpi">
@@ -89,10 +90,12 @@
                                 <td class="num text-end">{{ d.unidades|floatformat:"-3g" }}</td>
                                 <td class="text-end">
                                     <div class="d-flex align-items-center justify-content-end gap-2">
+                                        {% if mask_amounts %}<span class="num text-muted">—</span>{% else %}
                                         <span class="num fw-bold">${{ d.importe|floatformat:"2g" }}</span>
                                         <div class="progress meter d-none d-sm-flex" role="presentation">
                                             <div class="progress-bar" style="width: {{ d.barra|unlocalize }}%"></div>
                                         </div>
+                                        {% endif %}
                                     </div>
                                 </td>
                             </tr>
@@ -108,7 +111,7 @@
                             <td>Total</td>
                             <td class="num text-end">{{ totales.pedidos }}</td>
                             <td class="num text-end">{{ totales.unidades|floatformat:"-3g" }}</td>
-                            <td class="num text-end">${{ totales.importe|floatformat:"2g" }}</td>
+                            <td class="num text-end">{% if mask_amounts %}—{% else %}${{ totales.importe|floatformat:"2g" }}{% endif %}</td>
                         </tr>
                     </tfoot>
                     {% endif %}
@@ -139,7 +142,7 @@
                             <tr>
                                 <td>{{ p.nombre }}</td>
                                 <td class="num text-end text-nowrap">{{ p.cantidad|floatformat:"-3g" }} <span class="small text-muted">{{ p.unidad|default:"" }}</span></td>
-                                <td class="num text-end fw-bold">${{ p.importe|floatformat:"2g" }}</td>
+                                <td class="num text-end fw-bold">{% if mask_amounts %}—{% else %}${{ p.importe|floatformat:"2g" }}{% endif %}</td>
                             </tr>
                         {% empty %}
                             <tr>
@@ -151,7 +154,7 @@
                     <tfoot>
                         <tr class="fw-bold">
                             <td colspan="2">Total del día</td>
-                            <td class="num text-end">${{ total_dia|floatformat:"2g" }}</td>
+                            <td class="num text-end">{% if mask_amounts %}—{% else %}${{ total_dia|floatformat:"2g" }}{% endif %}</td>
                         </tr>
                     </tfoot>
                     {% endif %}

@@ -4,11 +4,13 @@ import uuid
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import F, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from core.decorators import es_encargado_o_admin
 from core.models import ActivityLog
 from customers.models import CurrentAccount, Customer
 from finance.models import CashExpense, CashSession, PaymentMethod
@@ -229,10 +231,49 @@ def _add_points(customer_id, points):
         customer.save(update_fields=['points'])
 
 
-def _check_current_account(customer, amount):
+def can_override_prices(user):
+    """Auditoría 12-11 §1: Encargado y Administrador aplican cualquier descuento o lista de precios."""
+    return user is not None and es_encargado_o_admin(user)
+
+
+def cashier_max_discount_percent():
+    try:
+        return Decimal(str(getattr(settings, 'POS_CASHIER_MAX_DISCOUNT_PERCENT', '10')))
+    except InvalidOperation:
+        return Decimal('10')
+
+
+def _check_price_list(user, customer, price_list_id):
+    """Un Cajero cobra con la lista General o con la del cliente, no con otra más barata."""
+    if can_override_prices(user) or price_list_id in (None, '', 'default'):
+        return
+    if not customer or str(price_list_id) != str(customer.price_list_id):
+        raise SaleError("Solo un Encargado o Administrador puede cobrar con una lista de precios distinta "
+                        "a la del cliente.")
+
+
+def _check_manual_discount(user, discount_amount, items_total):
+    """El descuento manual de un Cajero no supera POS_CASHIER_MAX_DISCOUNT_PERCENT del subtotal."""
+    if discount_amount <= 0 or can_override_prices(user):
+        return
+    percent = cashier_max_discount_percent()
+    limit = (items_total * percent / Decimal('100')).quantize(MONEY, rounding=ROUND_HALF_UP)
+    if discount_amount > limit:
+        raise SaleError(f"El descuento manual (${discount_amount}) supera el máximo de tu rol "
+                        f"({percent.normalize()}% = ${limit}). Pedile a un Encargado que cobre la venta.")
+
+
+def _check_current_account(customer, amount, user=None):
     if not customer or customer.dni_cuit == DEFAULT_CUSTOMER_DNI:
         raise SaleError("No se puede fiar al Consumidor Final.")
-    if customer.limite_credito > 0 and (customer.balance + amount) > customer.limite_credito:
+    if customer.limite_credito <= 0:
+        # Auditoría 12-11 §3: límite 0 significa "sin tope", así que solo Encargado o Administrador
+        # pueden fiar sin límite. Un Cajero necesita que le hayan fijado el límite al cliente.
+        if user is not None and not es_encargado_o_admin(user):
+            raise SaleError(f"{customer.full_name} no tiene límite de crédito: un Encargado o Administrador "
+                            "tiene que fijarlo en la ficha del cliente para poder fiarle.")
+        return
+    if (customer.balance + amount) > customer.limite_credito:
         raise SaleError(f"Límite de crédito excedido. Saldo actual: ${customer.balance}, Límite: ${customer.limite_credito}")
 
 
@@ -245,7 +286,7 @@ def _register_payments(sale, payments, session, user):
         )
         if method.name == CURRENT_ACCOUNT_METHOD:
             customer = Customer.objects.select_for_update().get(pk=sale.customer_id)
-            _check_current_account(customer, amount)
+            _check_current_account(customer, amount, user)
             customer.balance += amount
             customer.save(update_fields=['balance'])
             CurrentAccount.objects.create(
@@ -677,6 +718,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
     # SPEC-CRM-10 §10.1: sin lista explícita se aplica la del segmento del cliente
     if price_list_id in (None, '') and customer and customer.price_list_id:
         price_list_id = customer.price_list_id
+    _check_price_list(user, customer, price_list_id)
 
     points_discount = Decimal(points_redeemed)
     if points_redeemed > 0:
@@ -725,6 +767,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 total_promo_disc += promo_savings
                 sale_items.append((product, qty, price, tax_rate, tax_item, subtotal))
 
+            _check_manual_discount(user, discount_amount, total_items)
             final_total = total_items - discount_amount - points_discount + surcharge_amount
             if final_total < 0:
                 raise SaleError("El total de la venta no puede ser negativo.")
@@ -734,7 +777,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
             _validate_payments_total(parsed_payments, final_total, status)
             for method, amount, _ in parsed_payments:
                 if method.name == CURRENT_ACCOUNT_METHOD:
-                    _check_current_account(customer, amount)
+                    _check_current_account(customer, amount, user)
             # Método principal: el de mayor monto (compatibilidad con reportes por Sale.payment_method)
             main_method = max(parsed_payments, key=lambda p: p[1])[0] if parsed_payments else (
                 PaymentMethod.objects.filter(id=payment_method_id).first() if payment_method_id else None
@@ -759,6 +802,15 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
             if created_at:
                 Sale.objects.filter(pk=sale.pk).update(fecha_hora=created_at)
                 sale.fecha_hora = created_at
+
+            if discount_amount > 0:
+                # Auditoría 12-11 §1: todo descuento manual queda en la auditoría con quién lo hizo
+                ActivityLog.objects.create(
+                    user=user,
+                    action=f"Descuento manual ${discount_amount} - Venta #{sale.id}",
+                    module="Ventas",
+                    details=f"Subtotal ${total_items.quantize(MONEY)} | Total cobrado ${final_total}",
+                )
 
             if status == Sale.STATUS_COMPLETED:
                 _add_points(customer.id if customer else None, points_earned(sale))

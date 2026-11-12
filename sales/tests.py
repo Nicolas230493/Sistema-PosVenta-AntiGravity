@@ -509,7 +509,9 @@ class MixedPaymentAndReservationTests(TestCase):
         self.transfer = PaymentMethod.objects.create(name='Transferencia', is_digital=True)
         self.current_account = PaymentMethod.objects.create(name='Cuenta Corriente')
         self.session = CashSession.objects.create(user=self.user, initial_amount=Decimal('0'))
-        self.customer = Customer.objects.create(full_name='Cliente Mix', dni_cuit='30111222')
+        # Auditoría 12-11 §3: un Cajero solo fía a clientes con límite de crédito fijado
+        self.customer = Customer.objects.create(full_name='Cliente Mix', dni_cuit='30111222',
+                                                limite_credito=Decimal('100000'))
         self.product = Product.objects.create(
             sku='PECHU', name='Pechuga', unit='kg', price=Decimal('5000.00'),
             cost_price=Decimal('3000.00'), stock=Decimal('10.000'),

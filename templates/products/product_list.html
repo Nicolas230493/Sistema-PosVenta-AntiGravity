@@ -36,10 +36,11 @@
         <a href="{% url 'products:stock_adjust' %}" class="btn btn-outline-warning" title="Ajuste manual auditable">
             <i class="bi bi-sliders me-1"></i>Ajustar
         </a>
-        {% endif %}
+        {# Auditoría 12-11 §2: alta y edición completas solo Encargado/Administrador (el Cajero usa el alta por escáner) #}
         <a href="{% url 'products:product_create' %}" class="btn btn-primary">
             <i class="bi bi-plus-lg me-1"></i>Nuevo
         </a>
+        {% endif %}
     </div>
 </div>
 
@@ -192,9 +193,11 @@
                         <a href="{% url 'products:product_kardex' pk=product.pk %}" class="btn btn-outline-primary" title="Ver Kardex / Historial">
                             <i class="bi bi-journal-text"></i>
                         </a>
+                        {% if es_encargado %}
                         <a href="{% url 'products:product_update' pk=product.pk %}" class="btn btn-outline-secondary" title="Editar">
                             <i class="bi bi-pencil"></i>
                         </a>
+                        {% endif %}
                         {% if product.active %}
                         <a href="{% url 'products:product_delete' pk=product.pk %}" class="btn btn-outline-danger" title="Eliminar o desactivar">
                             <i class="bi bi-trash"></i>

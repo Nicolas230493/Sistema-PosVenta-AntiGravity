@@ -1,0 +1,93 @@
+AUDITORÍA DE SEGURIDAD 12-11: CORRECCIONES
+Fecha: 12-11-2026            Rama: main (sin commit)
+==========================================================================
+
+Tests: 394 OK (antes 362). Nuevos: core/tests_sec_audit.py (28) + 3 en core/tests_prod30.py + 1 en finance/tests.py.
+check --deploy (DEBUG=False): sin problemas.
+
+!! CAMBIOS DE COMPORTAMIENTO QUE NOTA EL PERSONAL
+   - Un Cajero ya no puede fiarle a un cliente con "Límite de crédito" en 0. Antes de desplegar,
+     un Encargado o Administrador tiene que cargar el límite en la ficha de cada cliente que fía.
+   - Un Cajero no elige lista de precios en el POS (se usa la del cliente) y su descuento manual
+     tiene tope (10% por defecto, POS_CASHIER_MAX_DISCOUNT_PERCENT).
+   - Un Cajero ya no crea ni edita productos desde Inventario (sigue teniendo el alta rápida por
+     escáner, que deja el producto desactivado y sin precio), ni registra bajas de stock.
+   - En remitos y recepción por escáner, el Cajero ingresa la mercadería al costo vigente
+     (en la recepción puede cargar el primer costo de un producto que no tiene).
+   - Ventas offline de un Cajero que no cumplan estas reglas quedan con error en la cola del
+     equipo; las cobra un Encargado.
+
+
+1. DESCUENTO MANUAL Y LISTA DE PRECIOS (§1)
+--------------------------------------------------------------------------
+- sales/services.py: _check_manual_discount y _check_price_list dentro de create_sale (cubre POS
+  online y sincronización offline). Encargado y Administrador sin restricción.
+- Todo descuento manual queda en ActivityLog ("Descuento manual $X - Venta #N").
+- POS: el selector de lista queda deshabilitado para el Cajero; la etiqueta muestra el tope.
+- Ficha de cliente: lista de precios y límite de crédito solo los ve/edita Encargado o Admin
+  (si no, el Cajero se asignaba la lista mayorista a un cliente y la usaba).
+
+2. PRODUCTOS (§2) Y BAJAS / COSTOS (§7)
+--------------------------------------------------------------------------
+- product_create, product_update y stock_loss_create: @manager_required.
+- supplier_remito_entry: sin campo de costo para el Cajero.
+- register_purchase(allow_cost=...): la recepción por escáner de un Cajero ignora el costo,
+  salvo que el producto todavía no tenga costo (0, p. ej. alta por escáner): ahí carga el inicial
+  (SPEC-27 lo pedía así; si no, el producto quedaba con costo 0 y la ganancia inflada).
+- Tests ajustados a las reglas nuevas: e2e (las compras las carga el dueño), fiado con límite,
+  Encargado con rol en la ficha de cliente, reportes del Encargado en Modo Visible.
+
+3. FIADO (§3)
+--------------------------------------------------------------------------
+- _check_current_account: límite 0 = sin tope solo para Encargado/Admin. El campo
+  limite_credito ahora está en el formulario de clientes (antes solo por /admin/).
+
+4. SUPERUSUARIO CON CLAVE CONOCIDA (§4)
+--------------------------------------------------------------------------
+- ensure_superuser reemplaza la clave del superusuario si es una de una lista de claves
+  conocidas (admin, 123456, el propio usuario...) y las rechaza como DJANGO_SUPERUSER_PASSWORD.
+- PENDIENTE (no se hizo): el db.sqlite3 sigue en el historial de git (commits 7a63381 a 27f76e2).
+  Sacarlo exige reescribir el historial (git filter-repo) y forzar el push.
+
+5. CONTRASEÑAS DE USUARIOS (§5)
+--------------------------------------------------------------------------
+- users/forms.py: alta y cambio de contraseña pasan AUTH_PASSWORD_VALIDATORS. El alta exige
+  contraseña (antes se podía crear un usuario sin ninguna).
+
+6. FRENO DE LOGIN (§6)
+--------------------------------------------------------------------------
+- Claves: "user:<nombre>@<ip>" (5 fallos), "user:<nombre>" (50, LOGIN_USER_MAX_FAILURES) e
+  "ip:<ip>" (20). Un tercero ya no deja afuera al dueño desde otra IP.
+- LOGIN_TRUSTED_PROXIES (1 por defecto): cuántas IPs de X-Forwarded-For agregan nuestros proxies.
+  ! Verificar en Render: tras un bloqueo, la IP que muestra el ActivityLog tiene que ser la del
+    cliente y no la de un proxy. Si es la de un proxy, subir LOGIN_TRUSTED_PROXIES a 2.
+
+7. EXPORTACIONES SIN FÓRMULAS (§8)
+--------------------------------------------------------------------------
+- core/exports.py (safe_cell / safe_row / safe_dataframe): apóstrofo delante de textos que
+  empiezan con = + - @ tab. Aplicado a reporte fiscal, Excel avanzado, inventario Excel y CSV.
+
+8. ARQUEO CIEGO EN REPORTES (§9)
+--------------------------------------------------------------------------
+- Reporte fiscal, Excel avanzado y reporte consolidado de ventas: solo Administrador cuando el
+  arqueo ciego está activo. Consumo por día del cliente: importes ocultos para el Cajero.
+- Riesgo aceptado: el Cajero sigue viendo el total de cada ticket (lo cobró él mismo).
+
+9. CDN Y CSP (§10)
+--------------------------------------------------------------------------
+- integrity (SRI sha384) + crossorigin en Bootstrap, Bootstrap Icons, Chart.js y ZXing.
+- Service Worker v12: cachea el CDN en modo cors (las copias opacas no pasan SRI).
+- Content-Security-Policy con el middleware de Django 6 (SECURE_CSP en settings): solo propio
+  + cdn.jsdelivr.net, sin iframes ajenos (frame-ancestors 'none'), sin <object>.
+  Se mantiene 'unsafe-inline' porque las pantallas usan scripts en línea.
+
+10. CONTRASEÑAS DE DEMO Y ESTRÉS (§11)
+--------------------------------------------------------------------------
+- demo/generar_base_demo.py: DEMO_PASSWORD o una aleatoria que se imprime.
+- stress/: STRESS_PASSWORD obligatoria; ALLOWED_HOSTS solo locales.
+- Las bases ya generadas siguen con Demo-2026! / Stress-2026!: si alguna está publicada,
+  regenerarla o cambiarle las claves.
+
+11. LOGS (§12)
+--------------------------------------------------------------------------
+- LOGGING a la salida estándar (Render > Logs). LOG_LEVEL en el entorno (WARNING por defecto).

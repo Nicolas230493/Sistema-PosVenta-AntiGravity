@@ -17,7 +17,7 @@ class CoreConfig(AppConfig):
             throttle.register_failure(credentials.get('username', ''), request)
 
         def on_success(sender, request, user, **kwargs):
-            throttle.reset_user(user.get_username())
+            throttle.reset_user(user.get_username(), request)
 
         user_login_failed.connect(on_failure, dispatch_uid='core.throttle.failure')
         user_logged_in.connect(on_success, dispatch_uid='core.throttle.success')

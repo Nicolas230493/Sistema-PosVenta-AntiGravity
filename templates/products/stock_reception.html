@@ -139,6 +139,8 @@
         confirm: "{% url 'products:stock_reception' %}",
     };
     const CSRF = "{{ csrf_token }}";
+    // Auditoría 12-11 §7: el Cajero recibe al costo vigente (el servidor ignora el costo que mande)
+    const CAN_SET_COST = {{ es_encargado|yesno:"true,false" }};
     const DRAFT_KEY = 'impulso_recepcion_borrador';
     const money = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' });
     const $ = (id) => document.getElementById(id);
@@ -207,6 +209,10 @@
             cost.min = '0';
             cost.step = '0.01';
             cost.value = row.cost;
+            if (!CAN_SET_COST) {
+                cost.readOnly = true;
+                cost.title = 'El costo lo cargan Encargado o Administrador';
+            }
             cost.setAttribute('aria-label', `Costo unitario de ${row.product.name}`);
             cost.addEventListener('change', () => { row.cost = Number(cost.value); render(); });
             costCell.append(cost);

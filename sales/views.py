@@ -8,11 +8,14 @@ from products.models import Product, PriceList, ProductPrice, InventoryMovement
 from customers.models import Customer, CurrentAccount
 from customers.phones import whatsapp_number
 from finance.models import CashSession, PaymentMethod
-from core.decorators import arqueo_ciego_activo, cash_session_required, es_encargado_o_admin, manager_required
+from core.decorators import (
+    arqueo_ciego_activo, cash_session_required, es_arqueo_ciego, es_encargado_o_admin, manager_required,
+)
 from .models import Sale, SaleDetail, SaleReturn, SaleReturnDetail, Promotion
 from .services import (
     SaleError, create_sale, DEFAULT_CUSTOMER_DNI, cancel_sale, complete_reservation,
     sale_current_account_amount, load_active_promotions, process_return,
+    can_override_prices, cashier_max_discount_percent,
 )
 from django.conf import settings
 from django.middleware.csrf import get_token
@@ -67,6 +70,11 @@ def export_thermal_ticket(request, pk):
 
 @manager_required
 def export_consolidated_report(request):
+    # Auditoría 12-11 §9: con arqueo ciego, el listado de todas las ventas con su medio de pago
+    # permitiría reconstruir el efectivo esperado del turno
+    if es_arqueo_ciego(request.user):
+        messages.error(request, "Arqueo ciego: el reporte consolidado de ventas solo lo descarga el Administrador.")
+        return redirect('sales:sale_list')
     sales = Sale.objects.select_related('user').order_by('-fecha_hora')
     buffer = generate_total_sales_report(sales)
     return FileResponse(buffer, as_attachment=True, filename="Reporte_Ventas_ImpulsoSmart.pdf")
@@ -158,6 +166,9 @@ def pos_view(request):
         'last_sale_id': last_sale_id,
         'active_session': active_session,
         'session_from_previous_day': timezone.localtime(active_session.start_date).date() < today,
+        # Auditoría 12-11 §1: el Cajero no elige lista de precios y tiene tope de descuento manual
+        'can_override_prices': can_override_prices(request.user),
+        'max_discount_percent': cashier_max_discount_percent(),
         # '<' escapado: los nombres de promociones no pueden cerrar el <script> donde se vuelcan
         'product_prices_json': json.dumps(product_prices).replace('<', '\\u003c'),
         'promotions_json': json.dumps(promos_data).replace('<', '\\u003c')
@@ -399,6 +410,8 @@ def sale_list(request):
         # SPEC-PROD-30 §30.3.2: con arqueo ciego, el Cajero no ve los importes (sumándolos se deduce lo
         # recaudado). Encargado y Administrador los ven siempre.
         'mask_amounts': arqueo_ciego_activo() and not es_encargado_o_admin(request.user),
+        # Auditoría 12-11 §9: el reporte consolidado respeta el arqueo ciego también para el Encargado
+        'can_export_sales': es_encargado_o_admin(request.user) and not es_arqueo_ciego(request.user),
         'sales': page_obj.object_list,
         'page_obj': page_obj,
         'query_string': query_string,

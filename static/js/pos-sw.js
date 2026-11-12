@@ -11,7 +11,8 @@
  * El resto de las páginas del sistema no usan la caché del POS.
  */
 const DEV_MODE = false;  // la vista sales.views.service_worker lo pone en true con DEBUG=True
-const CACHE_NAME = 'impulso-pos-v11';  // v11: SPEC-PROD-30 (aviso de ventas offline pendientes)
+// v12: auditoría 12-11 (SRI en el CDN: las copias opacas "no-cors" de v11 no pasan la verificación)
+const CACHE_NAME = 'impulso-pos-v12';
 const POS_PATH = '/pos/';
 const CATALOG_PATH = `${POS_PATH}api/catalog/`;
 const PAGE_NETWORK_TIMEOUT_MS = 4000;
@@ -124,7 +125,8 @@ self.addEventListener('message', (event) => {
             try {
                 if (await cache.match(asset)) continue;
                 const sameOrigin = new URL(asset).origin === self.location.origin;
-                const response = await fetch(asset, { mode: sameOrigin ? 'same-origin' : 'no-cors' });
+                // CDN con CORS (no "no-cors"): una respuesta opaca no sirve para <link/script integrity crossorigin>
+                const response = await fetch(asset, { mode: sameOrigin ? 'same-origin' : 'cors' });
                 if (response.ok || response.type === 'opaque') await cache.put(asset, response);
             } catch (e) { /* recurso no disponible */ }
         }
