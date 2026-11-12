@@ -1,5 +1,5 @@
 AUDITORÍA DE SEGURIDAD 12-11: CORRECCIONES
-Fecha: 12-11-2026            Rama: main (sin commit)
+Fecha: 12-11-2026            Rama: main (commit 5cf2ea2)
 ==========================================================================
 
 Tests: 394 OK (antes 362). Nuevos: core/tests_sec_audit.py (28) + 3 en core/tests_prod30.py + 1 en finance/tests.py.
