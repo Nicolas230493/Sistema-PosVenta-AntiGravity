@@ -171,3 +171,18 @@ class PosPaymentPanelTests(TestCase):
         confirm = html[html.index('id="confirm-sale-btn"'):]
         self.assertIn('pos-confirm-key', confirm[:confirm.index('</button>')])
         self.assertIn('id="extras-chips"', html)
+
+    def test_payment_panel_lives_outside_the_cart(self):
+        """SPEC-POS-UI-31: el carrito queda con total y Cobrar; el cobro va en un modal fuera de .pos-cart."""
+        html = self.client.get(reverse('sales:pos')).content.decode()
+        start = html.index('id="pos-cart"')
+        cart = html[start:html.index('</aside>', start)]
+        modal = html[html.index('id="payModal"'):html.index('id="newCustomerModal"')]
+        self.assertIn('id="charge-btn"', cart)
+        self.assertIn('id="total-amount" hidden', cart)
+        for marker in ('id="quick-pay"', 'id="pos-form"', 'id="confirm-sale-btn"', 'id="discount-input"', 'id="payment-rows"'):
+            self.assertNotIn(marker, cart)
+            self.assertIn(marker, modal)
+        # Los campos que quedaron fuera del <form> siguen viajando con la venta
+        self.assertIn('name="discount_amount" id="discount-input" form="pos-form"', modal)
+        self.assertIn('name="customer_id" id="customer-select" form="pos-form"', cart)

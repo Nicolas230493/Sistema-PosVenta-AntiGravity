@@ -278,6 +278,9 @@ AGREGAR PRODUCTOS
   - Cámara del celular/tablet como lector (ver sección 13).
 
 CARRITO
+  ★ Ocupa un tercio de la pantalla y muestra solo la venta: cada producto
+    en un renglón (cantidad, nombre, subtotal, quitar). Abajo quedan la
+    cantidad de ítems, el medio de pago elegido, el total y COBRAR.
   - Botones + / − y cantidad editable. Acepta coma: 1,250 kg.
   - Si la cantidad supera el stock cargado, la línea se marca en ámbar
     "auto-ajuste": la venta sigue (ver Ajustes Forzosos, sección 12).
@@ -290,10 +293,13 @@ CLIENTE Y LISTA DE PRECIOS
   - Canje de puntos (solo clientes identificados; 1 punto = $1).
 
 COBRO
+  ★ El cobro se hace en un panel aparte: F9 (o el botón COBRAR) lo abre
+    y F9 de nuevo confirma la venta. Esc o "Volver" regresan a la venta
+    sin perder nada. Con ← y → se cambia el medio de pago sin el mouse.
   ★ Botones de pago rápido con ícono: arriba los 3 más usados (Efectivo,
     Transferencia, Mercado Pago); abajo los demás (Débito/Crédito,
     Cuenta Corriente) y "Pago mixto". El medio elegido se marca en azul
-    con un tilde, y al lado de "Cobro" se lee cuál es antes de apretar F9.
+    con un tilde, y al lado de "Cobro" se lee cuál es antes de confirmar.
   ★ "Pago mixto": varias filas de medio + monto + N° de comprobante. Si
     la suma no coincide con el total, los montos se marcan en ROJO y
     CONFIRMAR queda bloqueado hasta que cuadre.
@@ -311,8 +317,9 @@ TICKET
 
 ATAJOS DE TECLADO
     F2  → ir al buscador
-    F9  → cobrar
-    Esc → limpiar búsqueda
+    F9  → abrir el cobro; con el cobro abierto, confirmar la venta
+    ← → → en el cobro, cambiar el medio de pago
+    Esc → limpiar búsqueda; en el cobro, volver a la venta
 
 En celular aparece un botón flotante de "carrito".
 ! Para vender debe haber una caja abierta; si no, el POS lleva a la

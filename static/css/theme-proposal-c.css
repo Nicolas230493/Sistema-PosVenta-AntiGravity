@@ -946,3 +946,72 @@ html.pos-kiosk .kiosk-btn .kiosk-off { display: none; }
     .pay-btn { font-size: .78rem; }
     .pos-extras > summary { min-height: 32px; }
 }
+
+/* =====================================================================================
+ * SPEC-POS-UI-31 — Carrito protagonista: la venta en curso ocupa el panel y el cobro
+ * (medios de pago, descuento, Confirmar) pasa a un panel aparte que se abre con F9.
+ * ===================================================================================== */
+
+/* El carrito se lleva un tercio de la pantalla (antes 360-430 px fijos) */
+@media (min-width: 992px) {
+    .pos-layout { grid-template-columns: minmax(0, 1fr) clamp(360px, 34vw, 520px); }
+}
+/* El renglón se acomoda según el ancho real del carrito, no el de la ventana (menú abierto o
+   contraído, kiosko, celular). Ojo: al ser contenedor, nada con position: fixed puede vivir adentro. */
+.pos-cart { container: cart / inline-size; }
+
+/* Renglón angosto (celular, carrito < 430 px): nombre y subtotal arriba, cantidad y quitar abajo */
+.pos-line { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "info total" "ctrl remove"; }
+.pos-line-info { grid-area: info; }
+.pos-line-total { grid-area: total; }
+.pos-line-ctrl { grid-area: ctrl; }
+.pos-line > .is-remove { grid-area: remove; margin-left: 0; justify-self: end; }
+.pos-line-sub { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .35rem; }
+.pos-line-sub .promo-flag, .pos-line-sub .adjust-flag { margin-left: 0; }
+
+/* Renglón de una sola línea: cantidad · producto · subtotal · quitar */
+@container cart (min-width: 430px) {
+    .pos-line { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "ctrl info total remove"; align-items: center; gap: .5rem; padding: .3rem 0; }
+    .pos-line-ctrl { gap: .25rem; }
+    .pos-line .qty-unit { display: none; }   /* la unidad ya se lee en el precio ("/ kg", "c/u") */
+    .pos-line .qty-input { width: 68px; padding-inline: .25rem; }
+    .pos-line-name { font-size: .88rem; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
+
+/* Pie del carrito: resumen, total y Cobrar */
+.cart-meta { display: flex; align-items: baseline; gap: .6rem; min-width: 0; font-size: .76rem; font-weight: 650; color: var(--muted); }
+.cart-count { white-space: nowrap; }
+.cart-adjust { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ok-text); }
+.cart-adjust.is-surcharge { color: var(--warn-text); }
+.cart-meta .pay-current { margin-left: auto; flex-shrink: 0; max-width: 60%; }
+
+/* Panel de cobro */
+@media (min-width: 576px) { .pos-pay .modal-dialog { max-width: 580px; } }
+.pos-pay .modal-header { padding: .7rem 1rem; gap: .75rem; border-bottom: 1px solid var(--line); }
+.pos-pay .pay-head { flex: 1 1 auto; margin-bottom: 0; align-items: baseline; }
+.pos-pay .pay-current { font-size: .9rem; }
+.pos-pay .modal-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .75rem; padding: .85rem 1rem; }
+.pos-pay-total { container-type: inline-size; display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+.pos-pay-total-value {
+    font-family: "JetBrains Mono", var(--font-mono);
+    font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1;
+    font-weight: 800; letter-spacing: -.02em; line-height: 1.1; color: var(--text-strong);
+    white-space: nowrap; overflow: hidden;
+    font-size: 2rem;
+    font-size: clamp(1.2rem, calc((100cqi - 9rem) / (var(--total-chars, 5) * .62)), 2.6rem);
+}
+.pos-pay .pay-grid, .pos-pay .pay-secondary, .pos-pay .pay-secondary-methods { gap: .5rem; }
+.pos-pay .pay-secondary { margin-top: .5rem; }
+.pos-pay .pay-grid .pay-btn { min-height: 68px; padding-block: .4rem; gap: .25rem; font-size: .95rem; }
+.pos-pay .pay-grid .pay-icon { font-size: 1.45rem; }
+.pos-pay .pay-secondary .pay-btn { min-height: 52px; font-size: .88rem; }
+/* El nombre del medio nunca se corta: en pantallas angostas pasa a dos líneas */
+.pos-pay .pay-grid .pay-name { white-space: normal; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (max-width: 575.98px) {
+    .pos-pay .pay-grid .pay-btn { font-size: .84rem; }
+    .pos-pay .pay-secondary .pay-btn { font-size: .8rem; }
+}
+.pos-pay .modal-footer { padding: .7rem 1rem; border-top: 1px solid var(--line); }
+.pos-pay .modal-footer > form { display: flex; align-items: stretch; gap: .6rem; width: 100%; margin: 0; }
+.pos-pay .pos-pay-back { flex: 0 0 auto; white-space: nowrap; }
+.pos-pay .pos-confirm.btn { flex: 1 1 auto; position: relative; min-height: clamp(52px, 7vh, 60px); padding-inline: 3.25rem; line-height: 1.15; }

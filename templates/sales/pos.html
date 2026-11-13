@@ -165,73 +165,22 @@
         <div class="pos-lines" id="cart-items" aria-live="polite"></div>
 
         <div class="pos-cart-foot">
-            <!-- SPEC-POS-UI-29 §29.2: acordeón compacto; cerrado muestra lo cargado (descuento, recargo, ticket) -->
-            <details class="pos-extras">
-                <summary>
-                    <i class="bi bi-sliders"></i><span>Descuento, recargo y ticket</span>
-                    <span class="pos-extras-chips" id="extras-chips" aria-live="polite"></span>
-                </summary>
-                <div class="pos-extras-body">
-                    <div>
-                        <label for="discount-input">Descuento ${% if not can_override_prices %} <span class="text-muted small">(máx. {{ max_discount_percent|floatformat:"-2" }}%)</span>{% endif %}</label>
-                        <input type="number" name="discount_amount" id="discount-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0" inputmode="decimal">
-                    </div>
-                    <div>
-                        <label for="surcharge-input">Recargo $</label>
-                        <input type="number" name="surcharge_amount" id="surcharge-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0" inputmode="decimal">
-                    </div>
-                    <div>
-                        <label for="ticket-width">Ticket</label>
-                        <select id="ticket-width" class="form-select">
-                            <option value="80">80mm</option>
-                            <option value="58">58mm</option>
-                        </select>
-                    </div>
-                </div>
-            </details>
-
-            <!-- Cobro (SPEC-POS-08 §8.1). SPEC-POS-UI-29 §29.1: fila de 3 medios frecuentes + fila de secundarios y Pago mixto -->
-            <div>
-                <div class="pay-head">
-                    <span class="small fw-bold text-muted text-uppercase" id="payments-label">Cobro</span>
-                    <span class="pay-current" id="pay-current" aria-live="polite"></span>
-                </div>
-                <div class="pay-grid" id="quick-pay" role="group" aria-label="Medios de pago frecuentes"></div>
-                <div class="pay-secondary" role="group" aria-label="Otros medios de pago">
-                    <div class="pay-secondary-methods" id="quick-pay-secondary"></div>
-                    <button type="button" class="pay-btn is-mixed" id="add-payment" title="Cobrar con más de un medio de pago">
-                        <i class="bi bi-intersect pay-icon" aria-hidden="true"></i><span class="pay-name">Pago mixto</span>
-                    </button>
-                </div>
-                <div id="payment-rows" class="mt-2"></div>
-                <div id="payments-status" class="small mt-1"></div>
+            <!-- SPEC-POS-UI-31: el carrito muestra solo el resumen, el total y Cobrar; medios de pago,
+                 descuento y Confirmar están en el panel de cobro (#payModal), que se abre con F9 -->
+            <div class="cart-meta">
+                <span class="cart-count num" id="cart-count"></span>
+                <span class="cart-adjust num" id="cart-adjust"></span>
+                <span class="pay-current" id="cart-pay-current"></span>
             </div>
-
-            <div>
-                <div class="pos-breakdown d-none" id="pos-breakdown"></div>
-                <div class="pos-total">
-                    <span class="pos-total-label">Total</span>
-                    <!-- #total-amount guarda el número sin formato: lo lee pos-offline.js.
-                         SPEC-POS-UI-29 §29.2: monoespaciado; --total-chars ajusta el tamaño para que no se corte -->
-                    <span class="pos-total-value num" id="total-value"><span id="total-display">$0,00</span><span id="total-amount" hidden>0.00</span></span>
-                </div>
+            <div class="pos-total">
+                <span class="pos-total-label">Total</span>
+                <!-- #total-amount guarda el número sin formato: lo lee pos-offline.js.
+                     SPEC-POS-UI-29 §29.2: monoespaciado; --total-chars ajusta el tamaño para que no se corte -->
+                <span class="pos-total-value num" id="total-value"><span id="total-display">$0,00</span><span id="total-amount" hidden>0.00</span></span>
             </div>
-
-            <form method="post" id="pos-form">
-                {% csrf_token %}
-                <input type="hidden" name="cart_data" id="cart-data">
-                <input type="hidden" name="client_uuid" id="client-uuid">
-                <input type="hidden" name="price_list" id="form-price-list" value="default">
-                <input type="hidden" name="customer_id" id="form-customer-id">
-                <input type="hidden" name="points_redeemed" id="form-points-redeemed">
-                <input type="hidden" name="points_discount" id="form-points-discount">
-                <input type="hidden" name="payment_method" id="form-payment-method">
-                <input type="hidden" name="payments_data" id="form-payments-data">
-                <input type="hidden" name="sale_status" id="form-sale-status" value="COMPLETED">
-                <button type="submit" class="btn btn-success w-100 fw-bold pos-confirm" id="confirm-sale-btn" disabled>
-                    <i class="bi bi-check2-circle me-2"></i><span id="confirm-sale-label">CONFIRMAR VENTA</span><span class="kbd pos-confirm-key d-none d-md-inline" aria-label="Atajo F9">F9</span>
-                </button>
-            </form>
+            <button type="button" class="btn btn-success w-100 fw-bold pos-confirm pos-charge" id="charge-btn" disabled aria-haspopup="dialog" aria-controls="payModal">
+                <i class="bi bi-cash-coin me-2"></i><span id="charge-label">COBRAR</span><span class="kbd pos-confirm-key d-none d-md-inline" aria-label="Atajo F9">F9</span>
+            </button>
         </div>
     </aside>
 </div>
@@ -242,6 +191,86 @@
 </a>
 
 <div class="pos-feedback" id="pos-feedback" role="status" aria-live="assertive"></div>
+
+<!-- SPEC-POS-UI-31: panel de cobro. Va fuera de .pos-cart (que es contenedor de consultas y recorta) -->
+<div class="modal fade pos-pay" id="payModal" tabindex="-1" aria-labelledby="payments-label" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="pay-head">
+                    <h5 class="modal-title fw-bold" id="payments-label">Cobro</h5>
+                    <span class="pay-current" id="pay-current" aria-live="polite"></span>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Volver a la venta"></button>
+            </div>
+            <div class="modal-body">
+                <div class="pos-pay-total">
+                    <span class="pos-total-label">Total a cobrar</span>
+                    <span class="pos-pay-total-value num" id="pay-total-display">$0,00</span>
+                </div>
+                <div class="pos-breakdown d-none" id="pos-breakdown"></div>
+
+                <!-- Cobro (SPEC-POS-08 §8.1). SPEC-POS-UI-29 §29.1: fila de 3 medios frecuentes + fila de secundarios y Pago mixto -->
+                <div>
+                    <div class="pay-grid" id="quick-pay" role="group" aria-label="Medios de pago frecuentes"></div>
+                    <div class="pay-secondary" role="group" aria-label="Otros medios de pago">
+                        <div class="pay-secondary-methods" id="quick-pay-secondary"></div>
+                        <button type="button" class="pay-btn is-mixed" id="add-payment" title="Cobrar con más de un medio de pago">
+                            <i class="bi bi-intersect pay-icon" aria-hidden="true"></i><span class="pay-name">Pago mixto</span>
+                        </button>
+                    </div>
+                    <div id="payment-rows" class="mt-2"></div>
+                    <div id="payments-status" class="small mt-1"></div>
+                </div>
+
+                <!-- SPEC-POS-UI-29 §29.2: acordeón compacto; cerrado muestra lo cargado (descuento, recargo, ticket) -->
+                <details class="pos-extras">
+                    <summary>
+                        <i class="bi bi-sliders"></i><span>Descuento, recargo y ticket</span>
+                        <span class="pos-extras-chips" id="extras-chips" aria-live="polite"></span>
+                    </summary>
+                    <div class="pos-extras-body">
+                        <div>
+                            <label for="discount-input">Descuento ${% if not can_override_prices %} <span class="text-muted small">(máx. {{ max_discount_percent|floatformat:"-2" }}%)</span>{% endif %}</label>
+                            <input type="number" name="discount_amount" id="discount-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0" inputmode="decimal">
+                        </div>
+                        <div>
+                            <label for="surcharge-input">Recargo $</label>
+                            <input type="number" name="surcharge_amount" id="surcharge-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0" inputmode="decimal">
+                        </div>
+                        <div>
+                            <label for="ticket-width">Ticket</label>
+                            <select id="ticket-width" class="form-select">
+                                <option value="80">80mm</option>
+                                <option value="58">58mm</option>
+                            </select>
+                        </div>
+                    </div>
+                </details>
+            </div>
+            <div class="modal-footer">
+                <form method="post" id="pos-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="cart_data" id="cart-data">
+                    <input type="hidden" name="client_uuid" id="client-uuid">
+                    <input type="hidden" name="price_list" id="form-price-list" value="default">
+                    <input type="hidden" name="customer_id" id="form-customer-id">
+                    <input type="hidden" name="points_redeemed" id="form-points-redeemed">
+                    <input type="hidden" name="points_discount" id="form-points-discount">
+                    <input type="hidden" name="payment_method" id="form-payment-method">
+                    <input type="hidden" name="payments_data" id="form-payments-data">
+                    <input type="hidden" name="sale_status" id="form-sale-status" value="COMPLETED">
+                    <button type="button" class="btn btn-outline-secondary pos-pay-back" data-bs-dismiss="modal">
+                        <i class="bi bi-arrow-left me-1"></i>Volver<span class="kbd ms-2 d-none d-md-inline">Esc</span>
+                    </button>
+                    <button type="submit" class="btn btn-success fw-bold pos-confirm" id="confirm-sale-btn" disabled>
+                        <i class="bi bi-check2-circle me-2"></i><span id="confirm-sale-label">CONFIRMAR VENTA</span><span class="kbd pos-confirm-key d-none d-md-inline" aria-label="Atajo F9">F9</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
 
 <!-- Modal Nuevo Cliente Rápido -->
 <div class="modal fade" id="newCustomerModal" tabindex="-1">
@@ -289,6 +318,9 @@
     const skuScanner = document.getElementById('sku-scanner');
     const cartList = document.getElementById('cart-items');
     const confirmBtn = document.getElementById('confirm-sale-btn');
+    const chargeBtn = document.getElementById('charge-btn');
+    const payModalEl = document.getElementById('payModal');
+    let payOpen = false;  // SPEC-POS-UI-31: panel de cobro abierto
 
     // ---------- Formato (es-AR) ----------
     const moneyFmt = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -323,11 +355,25 @@
         if (!isTypingTarget(document.activeElement) || document.activeElement === skuScanner) skuScanner.focus({ preventScroll: true });
     }
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'F2') { e.preventDefault(); skuScanner.focus(); skuScanner.select(); return; }
+        if (e.key === 'F2') {
+            e.preventDefault();
+            if (payOpen) { closePay(); return; }  // al cerrarse el panel, el foco vuelve al buscador
+            skuScanner.focus(); skuScanner.select(); return;
+        }
+        // SPEC-POS-UI-31: F9 abre el panel de cobro; con el panel abierto, F9 confirma la venta.
+        // Se ignora la repetición por tecla mantenida: abrir y confirmar son dos pulsaciones.
         if (e.key === 'F9') {
             e.preventDefault();
+            if (e.repeat) return;
+            if (!payOpen) { if (!document.querySelector('.modal.show')) openPay(); return; }
             if (!confirmBtn.disabled) document.getElementById('pos-form').requestSubmit(confirmBtn);
             else if (paymentsMismatch) feedback(paymentsStatus.textContent || 'Revisá los montos del cobro.', 'error');
+            return;
+        }
+        // En el panel de cobro, ← y → cambian el medio de pago (un lector de códigos no manda flechas)
+        if (payOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !isTypingTarget(document.activeElement)) {
+            e.preventDefault();
+            stepPaymentMethod(e.key === 'ArrowRight' ? 1 : -1);
             return;
         }
         // Un lector de códigos "tipea": si el foco quedó en un botón o en la página, vuelve al buscador
@@ -691,20 +737,22 @@
                 : '';
             const qtyValue = isKg ? qtyFmt.format(quantity) : String(quantity);
 
+            // SPEC-POS-UI-31: el renglón va en una sola línea cuando el carrito es ancho y en dos pisos
+            // cuando es angosto; lo resuelve el CSS (áreas de grilla), el HTML es el mismo.
             rows.push(`
                 <div class="pos-line${String(item.id) === String(lastAddedId) ? ' is-new' : ''}">
-                    <div class="min-w-0">
-                        <div class="pos-line-name">${escapeHtml(item.name)}${promoApplied}${adjust}</div>
-                        <div class="pos-line-sub num">${fmtMoney(itemPrice)}${isKg ? ' / ' + unitShort(item) : ' c/u'}</div>
-                    </div>
-                    <div class="pos-line-total num">${fmtMoney(lineTotal)}</div>
                     <div class="pos-line-ctrl">
                         <button type="button" class="qty-btn" data-action="dec" data-index="${index}" aria-label="Restar"><i class="bi bi-dash-lg"></i></button>
                         <input type="text" inputmode="decimal" class="form-control qty-input" data-index="${index}" value="${qtyValue}" aria-label="Cantidad de ${escapeHtml(item.name)}">
                         <button type="button" class="qty-btn" data-action="inc" data-index="${index}" aria-label="Sumar"><i class="bi bi-plus-lg"></i></button>
                         <span class="qty-unit">${unitShort(item)}</span>
-                        <button type="button" class="qty-btn is-remove" data-action="remove" data-index="${index}" aria-label="Quitar ${escapeHtml(item.name)}"><i class="bi bi-trash3"></i></button>
                     </div>
+                    <div class="pos-line-info min-w-0">
+                        <div class="pos-line-name" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>
+                        <div class="pos-line-sub"><span class="num">${fmtMoney(itemPrice)}${isKg ? ' / ' + unitShort(item) : ' c/u'}</span>${promoApplied}${adjust}</div>
+                    </div>
+                    <div class="pos-line-total num">${fmtMoney(lineTotal)}</div>
+                    <button type="button" class="qty-btn is-remove" data-action="remove" data-index="${index}" aria-label="Quitar ${escapeHtml(item.name)}"><i class="bi bi-trash3"></i></button>
                 </div>
             `);
             item.discounted_price = itemPrice;
@@ -735,6 +783,9 @@
         document.getElementById('total-amount').innerText = currentTotal.toFixed(2);
         document.getElementById('total-display').innerText = fmtMoney(currentTotal);
         document.getElementById('total-value').style.setProperty('--total-chars', fmtMoney(currentTotal).length);
+        const payTotal = document.getElementById('pay-total-display');
+        payTotal.innerText = fmtMoney(currentTotal);
+        payTotal.style.setProperty('--total-chars', fmtMoney(currentTotal).length);
         renderExtrasChips(discount, surcharge);
 
         // Desglose solo cuando hay algo que explicar
@@ -748,7 +799,15 @@
         breakdown.innerHTML = parts.map(([label, value]) => `<div><span>${label}</span><span class="num">${value < 0 ? '−' : ''}${fmtMoney(Math.abs(value))}</span></div>`).join('');
         breakdown.classList.toggle('d-none', !parts.length);
 
+        // SPEC-POS-UI-31: resumen sobre el total del carrito (el detalle está en el panel de cobro)
         const units = cart.length;
+        document.getElementById('cart-count').textContent = units ? `${units} ítem${units > 1 ? 's' : ''}` : '';
+        const adjustCents = totalCents - itemsCents - promoCents;   // promociones + descuento + puntos − recargo
+        const adjustValue = ImpulsoPricing.centsToNumber(adjustCents < 0n ? -adjustCents : adjustCents);
+        const cartAdjust = document.getElementById('cart-adjust');
+        cartAdjust.textContent = !units || adjustCents === 0n ? ''
+            : (adjustCents < 0n ? `Ahorro −${fmtMoney(adjustValue)}` : `Recargo +${fmtMoney(adjustValue)}`);
+        cartAdjust.classList.toggle('is-surcharge', adjustCents > 0n);
         document.getElementById('mobile-cart-text').textContent = units ? `${units} ítem${units > 1 ? 's' : ''} · ${fmtMoney(currentTotal)}` : 'Carrito vacío';
 
         renderPayments();
@@ -862,6 +921,28 @@
         // Medio activo en texto, para leerlo de un vistazo antes de F9
         const names = payments.map(p => (paymentMethods.find(m => String(m.id) === String(p.method_id)) || {}).name).filter(Boolean);
         payCurrentEl.textContent = names.length ? (mixed ? `Mixto: ${names.join(' + ')}` : names[0]) : '';
+        document.getElementById('cart-pay-current').textContent = payCurrentEl.textContent;
+    }
+
+    // ---------- SPEC-POS-UI-31: panel de cobro ----------
+    function payModal() { return bootstrap.Modal.getOrCreateInstance(payModalEl); }
+    function openPay() {
+        if (!cart.length) { feedback('Agregá un producto para poder cobrar.', 'warn'); return; }
+        payModal().show();
+    }
+    function closePay() { if (payOpen) payModal().hide(); }
+    payModalEl.addEventListener('show.bs.modal', () => { payOpen = true; });
+    payModalEl.addEventListener('hide.bs.modal', () => { payOpen = false; });
+    payModalEl.addEventListener('hidden.bs.modal', () => refocusScanner());
+    chargeBtn.addEventListener('click', openPay);
+
+    // ← / →: con un solo medio, pasa al anterior o al siguiente sin tocar el monto
+    function stepPaymentMethod(direction) {
+        const order = [...payLayout.primary, ...payLayout.secondary];
+        if (payments.length !== 1 || order.length < 2) return;
+        const current = order.findIndex(m => String(m.id) === String(payments[0].method_id));
+        payments[0].method_id = order[(current + direction + order.length) % order.length].id;
+        renderPayments();
     }
 
     function renderPayments() {
@@ -934,6 +1015,7 @@
             input.setAttribute('aria-invalid', paymentsMismatch ? 'true' : 'false');
         });
         confirmBtn.disabled = !cart.length || paymentsMismatch;
+        chargeBtn.disabled = !cart.length;   // el descuadre del pago mixto se corrige dentro del panel
         confirmBtn.title = paymentsMismatch ? 'Los montos del cobro no coinciden con el total' : '';
     }
 
@@ -952,6 +1034,9 @@
             document.getElementById('confirm-sale-label').textContent = saleMode === 'RESERVED' ? 'REGISTRAR PEDIDO CON SEÑA' : 'CONFIRMAR VENTA';
             confirmBtn.classList.toggle('btn-success', saleMode !== 'RESERVED');
             confirmBtn.classList.toggle('btn-warning', saleMode === 'RESERVED');
+            document.getElementById('charge-label').textContent = saleMode === 'RESERVED' ? 'COBRAR SEÑA' : 'COBRAR';
+            chargeBtn.classList.toggle('btn-success', saleMode !== 'RESERVED');
+            chargeBtn.classList.toggle('btn-warning', saleMode === 'RESERVED');
             payments = [newPayment(payments.length ? payments[0].method_id : null)];
             if (saleMode === 'RESERVED') payments[0].manual = true;
             renderPayments();
@@ -1002,6 +1087,7 @@
         document.getElementById('surcharge-input').value = 0;
         resetPoints();
         clearSearch();
+        closePay();   // al cerrarse, el foco vuelve al buscador
         refocusScanner();
     };
 
