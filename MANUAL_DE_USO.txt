@@ -125,7 +125,7 @@ Módulos:
 ★ DISEÑO MODERNO (Propuesta C). Modo oscuro/claro, color de la marca
   configurable, números alineados, adaptable a PC, tablet y celular.
 
-★ RESPALDADO POR 261 PRUEBAS AUTOMÁTICAS, incluida una prueba de "día
+★ RESPALDADO POR 427 PRUEBAS AUTOMÁTICAS, incluida una prueba de "día
   completo en una pollería" de punta a punta.
 
 
@@ -490,6 +490,20 @@ FICHA DE PRODUCTO
   vencimiento, peso, IVA (21 % por defecto), descripción.
   ! Precio y costo de un producto existente: solo el Administrador.
 
+  SKU (CÓDIGO INTERNO)
+  → Formato BSA-0015: las siglas de la categoría (2 a 5 letras), un
+    guion y un número de 4 a 6 cifras. Ej. "Bebidas sin Alcohol" → BSA.
+  → Si se deja vacío en el alta (formulario, alta rápida por escáner o
+    importación), el sistema lo genera: usa el prefijo que ya tiene la
+    categoría (o sus siglas) y el número siguiente, sin reutilizar los de
+    productos desactivados. Sin categoría: GEN-0001.
+  → Se puede escribir en minúsculas: "bsa-0015" se guarda como BSA-0015.
+  ! El SKU no se modifica al editar el producto: se ve bloqueado.
+  → Un SKU antiguo fuera de formato sigue funcionando. Para listarlos:
+    .venv/bin/python manage.py reporte_sku_fuera_de_formato
+  → El POS, el escáner, Registrar entrada y el buscador (Ctrl+K)
+    encuentran el SKU sin importar mayúsculas.
+
 LISTADO
   Paginado de a 50, filtro por categoría, barras de stock por color:
     Rojo = agotado · Ámbar = bajo mínimo · Verde = OK
@@ -509,6 +523,85 @@ IMPORTAR / EXPORTAR
     se importa como 0 ni rompe la carga.
   - Si importa alguien que no es Administrador, se actualiza todo menos
     los precios, y se avisa cuántos quedaron sin cambiar.
+
+  CÓMO ARMAR EL ARCHIVO PARA IMPORTAR
+  → Dónde: Productos → botón "Importar" → elegir el archivo → "Iniciar
+    importación". Lo pueden usar el Encargado y el Administrador.
+  → Formato: Excel (.xlsx / .xls, se lee SOLO LA PRIMERA HOJA) o CSV
+    separado por coma o por punto y coma.
+  → La FILA 1 son los encabezados; cada fila siguiente es un producto.
+    Las filas vacías se saltean. El orden de las columnas no importa y
+    las columnas que el sistema no reconoce se ignoran.
+  → Única columna obligatoria: NOMBRE (o CODIGO/SKU si solo se quieren
+    actualizar productos que ya existen).
+
+  Columnas reconocidas (mayúsculas, acentos y espacios dan igual):
+    Columna         También se acepta como          Qué es
+    --------------  ------------------------------  -----------------------------
+    nombre          producto, articulo, name        Nombre del producto
+    codigo          sku, codigo_interno, cod        Formato BSA-0015 (2–5 letras,
+                                                    guion, 4–6 números). Si se
+                                                    deja vacío, el sistema lo
+                                                    genera con las siglas de la
+                                                    categoría. El SKU no se
+                                                    modifica al editar el
+                                                    producto.
+    codigo_barras   codigo_de_barras, ean, barcode  Código de barras (EAN)
+    precio          precio_venta, p_venta, pventa   Precio de venta
+    costo           precio_costo, p_costo, pcosto   Precio de costo
+    stock           existencia, cantidad,           Stock actual
+                    stock_actual
+    stock_minimo    stock_min, minimo               Stock mínimo para la alerta
+    categoria       rubro                           Categoría
+    proveedor       supplier                        Proveedor
+    unidad          unidad_de_medida                unidad / kg / litro / m /
+                                                    caja / paquete (ver abajo)
+    descripcion     detalle                         Texto libre
+
+  Ejemplo (así se ve la hoja de Excel):
+    nombre               | codigo  | codigo_barras | precio | costo | stock | stock_minimo | categoria | proveedor   | unidad
+    Coca Cola 1,5 L      | BEB-0015| 7790895000997 | 2500   | 1700  | 24    | 6            | Bebidas   | Distrib Sur | unidad
+    Pechuga de pollo     | POL-0001|               | 6800   | 4900  | 12,5  | 3            | Pollería  | Avícola X   | kg
+    Lavandina 1 L        |         |               | 1200   | 800   | 10    | 2            | Limpieza  |             | unidad
+
+  ¿CREA O ACTUALIZA?
+  → Busca primero por CODIGO; si no hay código, por NOMBRE (sin importar
+    mayúsculas). Si lo encuentra, ACTUALIZA ese producto (sin cambiarle
+    el SKU, aunque sea uno antiguo); si no, lo CREA.
+  → Un CODIGO que no existe y no tiene el formato BSA-0015 se OMITE con
+    aviso; las demás filas se cargan igual. La Lavandina del ejemplo,
+    sin código, recibe LIM-0001 (o el siguiente de su categoría).
+  → Al terminar muestra: "X creados, Y actualizados, Z filas omitidas", y
+    el motivo de cada fila omitida (hasta 20 avisos).
+
+  ! LO QUE HAY QUE TENER EN CUENTA
+  ! STOCK REEMPLAZA, NO SUMA: si el producto tiene 10 y el archivo dice 5,
+    queda en 5. Para sumar mercadería usar Compras (sección 14), que
+    además deja el movimiento en el Kardex.
+  ! CELDA VACÍA = 0: si la columna existe y la celda está vacía, en
+    precio, costo, stock o stock mínimo se guarda 0. Para actualizar solo
+    algunos datos, poner en el archivo SOLO esas columnas (ej. "codigo" y
+    "precio" para cambiar precios).
+  ! Categoría y proveedor se buscan por nombre exacto; si no existen se
+    CREAN. Un error de tipeo ("Bebida" en vez de "Bebidas") crea una
+    categoría nueva duplicada.
+  ! Unidad: "un/u/unid" = unidad, "kg/kilo" = kg, "l/lt/litro" = litro,
+    "m/metro" = metro, "caja", "paquete". Cualquier otra palabra se toma
+    como "unidad". Si no hay columna unidad, un producto nuevo queda
+    como unidad.
+  ! Montos: escribirlos SIN punto de miles: 4500 o 4500,50 (también se
+    acepta "$ 4.500,50"). OJO en CSV: "4.500" sin coma se lee como 4,5.
+    En Excel, si la celda es numérica, no hay problema.
+  ! Códigos de barras: en Excel poner la columna con formato TEXTO, para
+    que no los muestre como 7,79E+12 ni les borre ceros iniciales.
+  ! Una fila con un número inválido (texto en el precio, valor negativo)
+    se OMITE entera y se avisa; las demás se cargan igual.
+  ! No se importan por archivo: fechas de vencimiento, PLU de balanza ni
+    listas de precios. Eso se carga desde la ficha de cada producto.
+  → Consejo: antes de importar algo grande, exportar el inventario a
+    Excel (botón Exportar) como respaldo, y probar con un archivo de 3-5
+    filas.
+
   - Exportar inventario: Excel, CSV, PDF y Excel avanzado.
   - Etiquetas de productos con código de barras en PDF.
 
@@ -781,7 +874,7 @@ PRODUCCIÓN
 
 VERIFICACIÓN
   .venv/bin/python manage.py check
-  .venv/bin/python manage.py test        (362 pruebas)
+  .venv/bin/python manage.py test        (427 pruebas)
   .venv/bin/python manage.py audit_system_bugs   (auditor de 5 capas)
 
 

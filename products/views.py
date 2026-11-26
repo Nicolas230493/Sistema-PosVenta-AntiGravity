@@ -19,6 +19,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import csv
 from .models import Product, InventoryMovement, Category, StockLoss, Purchase, PurchaseDetail, PurchaseOrder, PurchaseOrderDetail, LOSS_REASONS, MOVEMENT_TYPES
 from .forms import ProductForm, InventoryMovementForm, CategoryForm, StockAdjustmentForm
+from .sku import save_with_auto_sku
 from django.core.exceptions import ValidationError
 from .barcodes import resolve_code
 from .importers import import_products, parse_decimal
@@ -923,7 +924,8 @@ def stock_entry_scanner(request):
             messages.error(request, "La cantidad debe ser mayor a cero.")
             return redirect('products:stock_entry_scanner')
         
-        product = Product.objects.filter(Q(barcode=barcode) | Q(sku=barcode), active=True).first()
+        barcode = (barcode or '').strip()
+        product = Product.objects.filter(Q(barcode=barcode) | Q(sku__iexact=barcode), active=True).first() if barcode else None
         
         if product:
             with transaction.atomic():
@@ -1025,7 +1027,8 @@ def product_quick_create(request):
         product.full_clean()
     except ValidationError as e:
         return JsonResponse({'error': '; '.join(m for msgs in e.message_dict.values() for m in msgs)}, status=400)
-    product.save()
+    # SPEC-32: SKU generado con las siglas de la categoría; el código escaneado queda en `barcode`
+    save_with_auto_sku(product)
     ActivityLog.objects.create(
         user=request.user,
         action=f"Alta rápida por escáner: {product.name} (código {barcode or 'sin código'})"

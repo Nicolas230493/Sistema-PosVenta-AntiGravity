@@ -4,7 +4,6 @@ import io
 import logging
 import re
 import unicodedata
-import uuid
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
@@ -14,6 +13,7 @@ from suppliers.models import Supplier
 
 from .models import Category, PriceLog, Product
 from .signals import can_change_prices, get_current_user, mark_system_price_update, price_change_reason
+from .sku import SKU_FORMAT_ERROR, is_valid_sku, normalize_sku, save_with_auto_sku
 
 logger = logging.getLogger(__name__)
 
@@ -145,13 +145,6 @@ def read_excel_rows(uploaded_file):
     return headers, data
 
 
-def _unique_sku():
-    while True:
-        sku = f"IMP{uuid.uuid4().hex[:8].upper()}"
-        if not Product.objects.filter(sku=sku).exists():
-            return sku
-
-
 def import_product_row(row, allow_price_changes=True):
     """
     Crea o actualiza un producto a partir de una fila ya mapeada. Lanza ValueError si es inválida.
@@ -159,7 +152,11 @@ def import_product_row(row, allow_price_changes=True):
     existente no se modifican y precios_omitidos es True si el archivo traía otros.
     """
     name = _clean_text(row.get('name'))
-    sku = re.sub(r'[^A-Za-z0-9]', '', _clean_text(row.get('sku')))
+    # SPEC-32: el código solo se normaliza (strip + mayúsculas); guiones y ceros se conservan
+    raw_sku = _clean_text(row.get('sku'))
+    if raw_sku.endswith('.0') and raw_sku[:-2].isdigit():  # Excel convierte códigos a float
+        raw_sku = raw_sku[:-2]
+    sku = normalize_sku(raw_sku)
     barcode = _clean_text(row.get('barcode'))
     if barcode.endswith('.0') and barcode[:-2].isdigit():  # Excel convierte códigos a float
         barcode = barcode[:-2]
@@ -195,7 +192,10 @@ def import_product_row(row, allow_price_changes=True):
         defaults['category'] = Category.objects.filter(name__iexact=category_name).first() \
             or Category.objects.create(name=category_name)
 
-    product = Product.objects.filter(sku=sku).first() if sku else None
+    # Un producto existente se actualiza aunque su SKU antiguo no tenga el formato oficial
+    product = Product.objects.filter(sku__iexact=sku).first() if sku else None
+    if product is None and sku and not is_valid_sku(sku):
+        raise ValueError(f"el código '{raw_sku}' no existe y no tiene el formato oficial. {SKU_FORMAT_ERROR}")
     if product is None and name:
         product = Product.objects.filter(name__iexact=name).first()
 
@@ -203,7 +203,8 @@ def import_product_row(row, allow_price_changes=True):
         if not name:
             raise ValueError(f"SKU '{sku}' no existe y la fila no tiene nombre para crearlo")
         defaults.setdefault('price', Decimal('0.00'))
-        return Product.objects.create(name=name, sku=sku or _unique_sku(), **defaults), True, False
+        # Sin código: el SKU se genera con las siglas de la categoría (R2)
+        return save_with_auto_sku(Product(name=name, sku=sku or None, **defaults)), True, False
 
     prices_skipped = False
     if not allow_price_changes:
@@ -213,8 +214,7 @@ def import_product_row(row, allow_price_changes=True):
 
     if name:
         product.name = name
-    if sku and product.sku != sku:
-        product.sku = sku
+    # El SKU de un producto existente nunca se cambia desde la importación
     old_cost = product.cost_price
     for field, value in defaults.items():
         setattr(product, field, value)

@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Upper
 from django.core.validators import MinValueValidator
 from suppliers.models import Supplier
 from decimal import Decimal, ROUND_HALF_UP
@@ -98,6 +99,10 @@ class Product(models.Model):
     class Meta:
         verbose_name = "Producto"
         verbose_name_plural = "Productos"
+        constraints = [
+            # SPEC-32: un SKU por producto sin distinguir mayúsculas (los NULL no chocan entre sí)
+            models.UniqueConstraint(Upper('sku'), name='product_sku_upper_unique'),
+        ]
 
 from django.contrib.auth.models import User
 

@@ -12,7 +12,6 @@ La misma lógica está en static/js/barcode-tools.js para que el POS la use sin 
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
-from django.db.models import Q
 
 from core.models import ConfiguracionSistema
 
@@ -67,7 +66,7 @@ def scale_quantity(product, label):
 def resolve_code(code, config=None, include_inactive=False):
     """
     Busca el producto de un código escaneado.
-    Orden: código de barras exacto → SKU → etiqueta de balanza (por PLU).
+    Orden: código de barras exacto → SKU (sin distinguir mayúsculas) → etiqueta de balanza (por PLU).
     Devuelve {'product', 'quantity', 'source'} o None. `quantity` es None salvo en etiquetas de balanza.
     Sin `include_inactive` solo busca productos activos.
     """
@@ -75,7 +74,7 @@ def resolve_code(code, config=None, include_inactive=False):
     if not code:
         return None
     products = Product.objects.all() if include_inactive else Product.objects.filter(active=True)
-    product = products.filter(Q(barcode=code) | Q(sku=code)).first()
+    product = products.filter(barcode=code).first() or products.filter(sku__iexact=code).first()
     if product:
         source = 'barcode' if product.barcode == code else 'sku'
         return {'product': product, 'quantity': None, 'source': source}

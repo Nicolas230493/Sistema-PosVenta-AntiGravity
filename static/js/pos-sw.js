@@ -13,7 +13,8 @@
 const DEV_MODE = false;  // la vista sales.views.service_worker lo pone en true con DEBUG=True
 // v12: auditoría 12-11 (SRI en el CDN: las copias opacas "no-cors" de v11 no pasan la verificación)
 // v13: SPEC-POS-UI-31 (panel de cobro aparte)
-const CACHE_NAME = 'impulso-pos-v13';
+// v14: SPEC-32 (SKU sin distinguir mayúsculas en el POS)
+const CACHE_NAME = 'impulso-pos-v14';
 const POS_PATH = '/pos/';
 const CATALOG_PATH = `${POS_PATH}api/catalog/`;
 const PAGE_NETWORK_TIMEOUT_MS = 4000;

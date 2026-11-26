@@ -14,6 +14,12 @@
     const NATIVE_FORMATS = ['ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e'];
     const REPEAT_WINDOW_MS = 1500;
 
+    // SPEC-32: un código escaneado coincide con un SKU sin distinguir mayúsculas (bsa-0015 = BSA-0015)
+    function sameCode(a, b) {
+        const left = String(a == null ? '' : a).trim().toUpperCase();
+        return left !== '' && left === String(b == null ? '' : b).trim().toUpperCase();
+    }
+
     // ---------- EAN-13 y etiquetas de balanza ----------
     function ean13CheckDigit(first12) {
         let total = 0;
@@ -186,5 +192,7 @@
         }
     }
 
-    window.ImpulsoBarcode = { ean13CheckDigit, isValidEan13, parseScale, scaleQuantity, openCamera };
+    const api = { ean13CheckDigit, isValidEan13, parseScale, scaleQuantity, sameCode, openCamera };
+    if (typeof window !== 'undefined') window.ImpulsoBarcode = api;
+    if (typeof module === 'object' && module.exports) module.exports = api;  // pruebas con Node
 })();

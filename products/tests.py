@@ -131,28 +131,28 @@ class CsvImporterTests(TestCase):
         """SPEC-QA-13 §13.2: latin-1, ';', '$ 4.500,50' y una fila con 'PRECIO_ROTO' en el medio."""
         csv_text = (
             "Código;Nombre;Precio Venta;Precio Costo;Stock;Unidad;Categoría\n"
-            "PECH1;Pechuga de Pollo Ñandú;$ 4.500,50;$ 3.100,25;12,750;kg;Pollería\n"
-            "ROTO1;Pata Muslo Señorial;PRECIO_ROTO;$ 2.000,00;5;kg;Pollería\n"
-            "ALIT1;Alitas Campiñas;$ 2.999,99;$ 1.800,10;0,000;kg;Pollería\n"
+            "POL-0001;Pechuga de Pollo Ñandú;$ 4.500,50;$ 3.100,25;12,750;kg;Pollería\n"
+            "POL-0002;Pata Muslo Señorial;PRECIO_ROTO;$ 2.000,00;5;kg;Pollería\n"
+            "POL-0003;Alitas Campiñas;$ 2.999,99;$ 1.800,10;0,000;kg;Pollería\n"
         )
         response = self._upload(csv_text, encoding='latin-1')
 
         # Post/Redirect/Get: el POST responde 302 al listado (nunca 500) y la página final 200
         self.assertEqual(response.redirect_chain, [(reverse('products:product_list'), 302)])
         self.assertEqual(response.status_code, 200)
-        pechuga = Product.objects.get(sku='PECH1')
+        pechuga = Product.objects.get(sku='POL-0001')
         self.assertEqual(pechuga.name, 'Pechuga de Pollo Ñandú')
         self.assertEqual(pechuga.price, Decimal('4500.50'))
         self.assertEqual(pechuga.cost_price, Decimal('3100.25'))
         self.assertEqual(pechuga.stock, Decimal('12.750'))
         self.assertEqual(pechuga.unit, 'kg')
         self.assertEqual(pechuga.category.name, 'Pollería')
-        alitas = Product.objects.get(sku='ALIT1')
+        alitas = Product.objects.get(sku='POL-0003')
         self.assertEqual(alitas.name, 'Alitas Campiñas')
         self.assertEqual(alitas.price, Decimal('2999.99'))
         self.assertEqual(alitas.stock, Decimal('0.000'))
 
-        self.assertFalse(Product.objects.filter(sku='ROTO1').exists())
+        self.assertFalse(Product.objects.filter(sku='POL-0002').exists())
         warnings = [str(m) for m in response.context['messages']]
         self.assertTrue(any(w.startswith('Fila 3 omitida') and 'PRECIO_ROTO' in w for w in warnings))
         self.assertEqual(sum(w.startswith('Fila') for w in warnings), 1)

@@ -2,6 +2,7 @@ from decimal import Decimal
 from django import forms
 from .models import Product, InventoryMovement, Category, PriceLog, ADJUSTMENT_REASONS
 from .signals import can_change_prices, price_change_reason
+from .sku import SKU_FORMAT_ERROR, SKU_LOCKED_HELP, duplicate_error, is_valid_sku, normalize_sku, save_with_auto_sku
 
 class CategoryForm(forms.ModelForm):
     class Meta:
@@ -31,6 +32,12 @@ class ProductForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields['sku'].required = False
         self.fields['barcode'].required = False
+        # SPEC-32: el SKU de un producto existente no se modifica; el campo deshabilitado ignora el POST
+        if self.instance.pk:
+            self.fields['sku'].disabled = True
+            self.fields['sku'].help_text = SKU_LOCKED_HELP
+        else:
+            self.fields['sku'].help_text = "Formato BSA-0015. Si lo dejás vacío, se genera con las siglas de la categoría."
         # Precio de venta y costo de un producto existente: solo superadministrador o dueño.
         # Un campo deshabilitado ignora lo que llegue en el POST y conserva el valor actual.
         if self.instance.pk and user is not None and not can_change_prices(user):
@@ -39,13 +46,18 @@ class ProductForm(forms.ModelForm):
                 self.fields[name].help_text = "Solo el superadministrador o el dueño del negocio pueden cambiar precios."
 
     def clean_sku(self):
-        sku = self.cleaned_data.get('sku')
-        if sku:
-            sku = sku.strip()
-            if not sku.isalnum():
-                raise forms.ValidationError("El SKU debe ser alfanumérico (solo letras y números) y no contener espacios.")
-            return sku
-        return None
+        # Edición: se conserva el SKU guardado tal cual, sin re-validar el formato (SKUs antiguos)
+        if self.instance.pk:
+            return self.instance.sku
+        sku = normalize_sku(self.cleaned_data.get('sku'))
+        if not sku:
+            return None  # se genera al guardar (R2)
+        if not is_valid_sku(sku):
+            raise forms.ValidationError(SKU_FORMAT_ERROR)
+        error = duplicate_error(sku)
+        if error:
+            raise forms.ValidationError(error)
+        return sku
 
     def clean_barcode(self):
         barcode = self.cleaned_data.get('barcode')
@@ -82,7 +94,12 @@ class ProductForm(forms.ModelForm):
         old_stock = self.instance.stock if is_update else None
         old_cost = Product.objects.filter(pk=self.instance.pk).values_list('cost_price', flat=True).first() if is_update else None
         with price_change_reason("Edición del producto"):
-            product = super().save(commit=commit)
+            if commit and not is_update:
+                product = super().save(commit=False)
+                save_with_auto_sku(product)
+                self._save_m2m()
+            else:
+                product = super().save(commit=commit)
 
         # El precio de venta lo registra la señal; el costo manual se registra acá
         # (el costo por compras ya lo registra receive_stock con el CPP)

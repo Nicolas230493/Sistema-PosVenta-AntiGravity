@@ -538,7 +538,8 @@
         const code = String(raw || '').trim();
         if (!code) return;
         let productBtn = document.querySelector(`.add-to-cart[data-barcode="${CSS.escape(code)}"]`);
-        if (!productBtn) productBtn = document.querySelector(`.add-to-cart[data-sku="${CSS.escape(code)}"]`);
+        // SKU sin distinguir mayúsculas (SPEC-32): bsa-0015 encuentra BSA-0015
+        if (!productBtn && window.ImpulsoBarcode) productBtn = Array.from(document.querySelectorAll('.add-to-cart[data-sku]')).find(btn => ImpulsoBarcode.sameCode(btn.dataset.sku, code)) || null;
 
         if (productBtn) {
             addProduct(productBtn);
