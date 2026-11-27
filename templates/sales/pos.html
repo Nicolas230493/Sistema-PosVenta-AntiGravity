@@ -4,7 +4,7 @@
 {% block body_class %}page-pos{% endblock %}
 {% block page_title %}Punto de Venta{% endblock %}
 {% block extra_css %}
-<script>
+<script nonce="{{ csp_nonce }}">
     // SPEC-POS-UX-27 §27.3.4: Modo Kiosko recordado por equipo; se aplica antes de pintar (sin parpadeo)
     (function () {
         try { if (localStorage.getItem('impulso-pos-kiosk') === '1') document.documentElement.classList.add('pos-kiosk'); } catch (e) { /* sin storage */ }
@@ -13,6 +13,15 @@
 {% endblock %}
 {% block topbar_status %}
 <!-- SPEC-PWA-11 §11.2: el semáforo y las ventas pendientes están en base.html; acá, sincronizar -->
+<span class="small text-muted" id="pos-offline-scope"></span>
+{% if secure_offline and es_admin %}
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'sales:offline_terminals' %}">Terminales</a>
+{% endif %}
+{% if secure_offline and es_encargado %}
+    {% if es_admin or perms.sales.view_offlineconflict %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'sales:offline_conflicts' %}">Conciliación</a>
+    {% endif %}
+{% endif %}
 <button type="button" id="pos-sync-now" class="btn btn-sm btn-outline-primary rounded-pill d-none">
     <i class="bi bi-arrow-repeat me-1"></i>Sincronizar ahora
 </button>
@@ -25,6 +34,12 @@
 {% endblock %}
 
 {% block content %}
+{% if offline_shell %}
+<div class="d-flex gap-2 align-items-center mb-2" role="status">
+    <span id="pos-net-badge" class="net-pill"><span id="pos-net-text">Sin conexión</span></span>
+    <span id="pos-offline-scope" class="text-muted small"></span>
+</div>
+{% endif %}
 <!-- SPEC-SYNC-05 / SPEC-PWA-11: ventas offline que el servidor rechazó al sincronizar -->
 <div id="offline-indicator" class="alert alert-danger fw-semibold d-none mb-2" role="alert">
     <i class="bi bi-exclamation-octagon me-2"></i><span id="offline-indicator-text"></span>
@@ -38,7 +53,7 @@
 </div>
 {% endif %}
 {% if last_sale_id %}
-    <script>
+    <script nonce="{{ csp_nonce }}">
         // SPEC-POS-08 §8.3: ticket térmico HTML con impresión automática
         (function () {
             let width = '80';
@@ -109,6 +124,7 @@
         <div class="pos-cart-head">
             <div class="d-flex gap-2">
                 <select name="customer_id" id="customer-select" form="pos-form" class="form-select" aria-label="Cliente">
+                    {% if offline_shell %}<option value="">Consumidor final</option>{% endif %}
                     {% for customer in customers %}
                         <option value="{{ customer.id }}"
                                 data-balance="{{ customer.balance|unlocalize }}"
@@ -304,7 +320,7 @@
 {% endblock %}
 {% block extra_js %}
 <script src="{% static 'js/pos-pricing.js' %}"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
     const productPrices = {{ product_prices_json|safe }};
     const promotions = {{ promotions_json|safe }};
     const priceListSelect = document.getElementById('price-list-select');
@@ -538,6 +554,8 @@
         const code = String(raw || '').trim();
         if (!code) return;
         let productBtn = document.querySelector(`.add-to-cart[data-barcode="${CSS.escape(code)}"]`);
+        // Lector en modo UPC-A: 12 dígitos del EAN-13 que empieza con 0
+        if (!productBtn && /^\d{12}$/.test(code)) productBtn = document.querySelector(`.add-to-cart[data-barcode="0${code}"]`);
         // SKU sin distinguir mayúsculas (SPEC-32): bsa-0015 encuentra BSA-0015
         if (!productBtn && window.ImpulsoBarcode) productBtn = Array.from(document.querySelectorAll('.add-to-cart[data-sku]')).find(btn => ImpulsoBarcode.sameCode(btn.dataset.sku, code)) || null;
 
@@ -1143,13 +1161,22 @@
     updateCart();
     refocusScanner();
 </script>
-<script>
+<script nonce="{{ csp_nonce }}">
     window.POS_SCALE_CONFIG = { pluDigits: {{ config.balanza_digitos_plu|default:5 }}, mode: "{{ config.balanza_formato|default:'peso' }}" };
     window.POS_OFFLINE_CONFIG = {
         posUrl: "{% url 'sales:pos' %}",
         swUrl: "{% url 'service_worker_root' %}",
         catalogUrl: "{% url 'sales:pos_catalog' %}",
-        syncUrl: "{% url 'sales_sync' %}"
+        syncUrl: "{% if secure_offline %}{% url 'secure_offline_sync' %}{% else %}{% url 'sales_sync' %}{% endif %}",
+        secure: {{ secure_offline|yesno:"true,false" }},
+        shell: {{ offline_shell|yesno:"true,false" }},
+        operatorId: {{ offline_operator_id|default:"null" }},
+        cashId: {{ offline_cash_id|default:"null" }},
+        liveUrl: "{% url 'sales:offline_live' %}",
+        contextUrl: "{% url 'sales:offline_context' %}",
+        statusUrl: "{% url 'sales:offline_status' %}",
+        heartbeatUrl: "{% url 'sales:offline_heartbeat' %}",
+        shellUrl: "{% url 'sales:offline_shell' %}"
     };
 </script>
 <script src="{% static 'js/barcode-tools.js' %}"></script>

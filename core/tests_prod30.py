@@ -11,6 +11,7 @@ import tempfile
 from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
+from ipaddress import ip_network
 from unittest import mock
 
 from django.conf import settings
@@ -29,6 +30,7 @@ from finance import escenarios_arqueo as esc
 from finance.models import CashSession, PaymentMethod, PosDevice
 from finance.services import CashError, close_session
 from products.models import Product
+from sales.models import Sale, SalePayment
 from sales.services import create_sale
 
 PASSWORD = 'Clave-Segura-2026!'
@@ -56,6 +58,10 @@ class BackupTests(TestCase):
         os.rmdir(self.dir)
 
     def test_sqlite_backup_is_a_consistent_gzipped_database(self):
+        if backup.connection.vendor != 'sqlite':
+            with self.assertRaises(ValueError):
+                backup.create_backup(self.dir, backup.FORMAT_SQLITE)
+            return
         path = backup.create_backup(self.dir, backup.FORMAT_SQLITE)
         self.assertTrue(path.endswith('.sqlite3.gz'))
         raw = os.path.join(self.dir, 'restaurada.sqlite3')
@@ -108,7 +114,8 @@ class BackupTests(TestCase):
         response = self.client.get(reverse('products:download_backup'))
         self.assertEqual(response.status_code, 200)
         self.assertIn('attachment', response['Content-Disposition'])
-        self.assertIn('.sqlite3.gz', response['Content-Disposition'])
+        extension = '.sqlite3.gz' if backup.connection.vendor == 'sqlite' else '.json.gz'
+        self.assertIn(extension, response['Content-Disposition'])
         content = b''.join(response.streaming_content)
         self.assertEqual(content[:2], b'\x1f\x8b')  # gzip
         self.assertTrue(ActivityLog.objects.filter(action='Descarga de backup').exists())
@@ -125,6 +132,10 @@ class BackupOutsideTransactionTests(TransactionTestCase):
     def test_sqlite_backup_api_path(self):
         Product.objects.create(sku='BK-2', name='Arroz respaldo', price=Decimal('800'), stock=2)
         with tempfile.TemporaryDirectory() as tmp:
+            if backup.connection.vendor != 'sqlite':
+                with self.assertRaises(ValueError):
+                    backup.create_backup(tmp, backup.FORMAT_SQLITE)
+                return
             path = backup.create_backup(tmp, backup.FORMAT_SQLITE)
             raw = os.path.join(tmp, 'r.sqlite3')
             with gzip.open(path, 'rb') as src, open(raw, 'wb') as dst:
@@ -141,9 +152,13 @@ class BackupRestoreRoundTripTests(TransactionTestCase):
     """El volcado JSON se restaura con loaddata en una base vacía."""
 
     def test_json_backup_restores_with_loaddata(self):
-        cajero = _user('cajero_rt', ROLE_CASHIER)
+        cajero = _user('cajero_rt', ROLE_CASHIER, id=500)
         Customer.objects.create(full_name='Cliente Restaurado', dni_cuit='30111222')
-        Product.objects.create(sku='RT-1', name='Fideos restaurados', price=Decimal('900'), stock=4)
+        product = Product.objects.create(sku='RT-1', name='Fideos restaurados', price=Decimal('900'), stock=4)
+        CashSession.objects.create(user=cajero, initial_amount=0)
+        method = PaymentMethod.objects.create(name='Efectivo')
+        sale, _ = create_sale(user=cajero, cart=[{'id': product.pk, 'qty': 1}], payment_method_id=method.pk)
+        log = list(ActivityLog.objects.order_by('pk').values_list('pk', 'action', 'module'))
         with tempfile.TemporaryDirectory() as tmp:
             path = backup.create_backup(tmp, backup.FORMAT_JSON)
             call_command('flush', interactive=False, verbosity=0)
@@ -152,8 +167,12 @@ class BackupRestoreRoundTripTests(TransactionTestCase):
         self.assertTrue(Product.objects.filter(sku='RT-1', name='Fideos restaurados').exists())
         self.assertTrue(Customer.objects.filter(dni_cuit='30111222').exists())
         restored = User.objects.get(username=cajero.username)
+        self.assertEqual(restored.pk, cajero.pk)
         self.assertTrue(restored.check_password(PASSWORD))
         self.assertTrue(restored.groups.filter(name=ROLE_CASHIER).exists())
+        self.assertEqual(Sale.objects.get(pk=sale.pk).total_amount, Decimal('900'))
+        self.assertEqual(SalePayment.objects.get(sale_id=sale.pk).amount, Decimal('900'))
+        self.assertEqual(list(ActivityLog.objects.order_by('pk').values_list('pk', 'action', 'module')), log)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -247,7 +266,10 @@ class LoginThrottleTests(TestCase):
             self.login(password='mal', REMOTE_ADDR=f'198.51.100.{i + 1}')
         self.assertContains(self.login(REMOTE_ADDR='10.0.0.9'), 'Demasiados intentos fallidos')
 
-    @override_settings(LOGIN_TRUST_X_FORWARDED_FOR=True, LOGIN_TRUSTED_PROXIES=2)
+    @override_settings(
+        LOGIN_TRUST_X_FORWARDED_FOR=True, LOGIN_TRUSTED_PROXIES=2,
+        LOGIN_TRUSTED_PROXY_NETWORKS=(ip_network('127.0.0.1/32'),),
+    )
     def test_client_ip_skips_our_own_proxies(self):
         from core.throttle import client_ip
         from django.test import RequestFactory
@@ -273,7 +295,10 @@ class LoginThrottleTests(TestCase):
         self.client.post(reverse('admin:login'), {'username': admin.username, 'password': PASSWORD})
         self.assertNotIn('_auth_user_id', self.client.session)
 
-    @override_settings(LOGIN_TRUST_X_FORWARDED_FOR=True)
+    @override_settings(
+        LOGIN_TRUST_X_FORWARDED_FOR=True,
+        LOGIN_TRUSTED_PROXY_NETWORKS=(ip_network('127.0.0.1/32'),),
+    )
     def test_garbage_forwarded_header_does_not_break_login(self):
         for _ in range(5):
             self.login(password='mal', HTTP_X_FORWARDED_FOR='<script>, no-es-ip')
@@ -406,12 +431,13 @@ class SaleListMaskTests(CashCloseBase):
         self.assertNotContains(page, '$10000')
         self.assertNotContains(page, reverse('sales:export_consolidated_report'))
 
-    def test_manager_and_admin_see_amounts(self):
-        for user in (self.encargado, self.dueno):
-            self.client.force_login(user)
-            page = self.client.get(reverse('sales:sale_list'))
-            self.assertNotContains(page, '$ •••••')
-            self.assertContains(page, '$10000')
+    def test_only_admin_sees_active_cash_amounts_in_blind_mode(self):
+        self.client.force_login(self.encargado)
+        self.assertContains(self.client.get(reverse('sales:sale_list')), '$ •••••')
+        self.client.force_login(self.dueno)
+        page = self.client.get(reverse('sales:sale_list'))
+        self.assertNotContains(page, '$ •••••')
+        self.assertContains(page, '$10000')
 
     def test_visible_mode_unmasks_for_cashier(self):
         config = ConfiguracionSistema.get_config()

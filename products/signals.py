@@ -49,13 +49,13 @@ def mark_system_price_update(product):
 
 
 @receiver(pre_save, sender=Product)
-def log_price_change(sender, instance, **kwargs):
+def log_price_change(sender, instance, raw=False, **kwargs):
     """
     Historial de precios de venta con usuario y motivo. Un cambio de precio o costo de un
     producto existente lo hace un administrador, o un flujo del sistema que lo marcó con
     mark_system_price_update(); sin ninguna de las dos cosas se rechaza.
     """
-    if not instance.pk:
+    if raw or not instance.pk:
         return
     update_fields = kwargs.get('update_fields')
     if update_fields is not None and not {'price', 'cost_price'} & set(update_fields):
@@ -89,8 +89,8 @@ def log_price_change(sender, instance, **kwargs):
     )
 
 @receiver(post_save, sender=StockLoss)
-def log_stock_loss(sender, instance, created, **kwargs):
-    if created:
+def log_stock_loss(sender, instance, created, raw=False, **kwargs):
+    if created and not raw:
         # El stock ya se descuenta en la vista stock_loss_create, 
         # junto con la creación del movimiento de inventario.
         

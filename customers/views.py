@@ -1,5 +1,5 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required
+from core.access import action_required, allows
 from core.decorators import arqueo_ciego_activo, es_encargado_o_admin, manager_required
 from django.contrib import messages
 from datetime import date, timedelta
@@ -27,7 +27,7 @@ def statement_entries(customer):
     return list(customer.account_ledger.order_by('date', 'id'))
 
 
-@login_required
+@action_required('view_customer_balance')
 def export_statement_pdf(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     response = HttpResponse(content_type='application/pdf')
@@ -36,7 +36,7 @@ def export_statement_pdf(request, pk):
     return response
 
 
-@login_required
+@action_required('view_customer_balance')
 def whatsapp_statement(request, pk):
     """Estado de cuenta resumido por WhatsApp con los últimos movimientos y el saldo actual."""
     customer = get_object_or_404(Customer, pk=pk)
@@ -64,7 +64,7 @@ def whatsapp_statement(request, pk):
     return redirect(f"https://wa.me/{phone}?text={urllib.parse.quote(chr(10).join(lines))}")
 
 
-@login_required
+@action_required('register_collection')
 def customer_payment(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     payment_methods = PaymentMethod.objects.filter(active=True).exclude(name='Cuenta Corriente')
@@ -109,7 +109,7 @@ def customer_payment(request, pk):
 
     return render(request, 'customers/customer_payment.html', {'customer': customer, 'payment_methods': payment_methods})
 
-@login_required
+@action_required('view_customer_balance')
 def customer_list(request):
     query = request.GET.get('q')
     customers = Customer.objects.all()
@@ -120,7 +120,7 @@ def customer_list(request):
         )
     return render(request, 'customers/customer_list.html', {'customers': customers})
 
-@login_required
+@action_required('manage_customer_contact')
 def customer_create(request):
     if request.method == 'POST':
         form = CustomerForm(request.POST, user=request.user)
@@ -132,7 +132,7 @@ def customer_create(request):
         form = CustomerForm(user=request.user)
     return render(request, 'customers/customer_form.html', {'form': form, 'title': 'Nuevo Cliente'})
 
-@login_required
+@action_required('manage_customer_contact')
 def customer_update(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     # Evitar edición del Consumidor Final si es necesario (opcional)
@@ -146,7 +146,7 @@ def customer_update(request, pk):
         form = CustomerForm(instance=customer, user=request.user)
     return render(request, 'customers/customer_form.html', {'form': form, 'title': 'Editar Cliente'})
 
-@login_required
+@action_required('view_customer_balance')
 def customer_detail(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     ledger = customer.account_ledger.all()
@@ -162,7 +162,7 @@ def _parse_day(value):
         return None
 
 
-@login_required
+@action_required('view_customer_balance')
 def customer_daily(request, pk):
     """
     Consumo por día de un cliente: pedidos, unidades e importe de cada día (hora local),
@@ -177,8 +177,13 @@ def customer_daily(request, pk):
     if desde > hasta:
         desde, hasta = hasta, desde
 
-    ventas = (Sale.objects.filter(customer=customer, fecha_hora__date__gte=desde, fecha_hora__date__lte=hasta)
-              .exclude(status=Sale.STATUS_CANCELLED))
+    visible_sales = Sale.objects.filter(customer=customer).exclude(status=Sale.STATUS_CANCELLED)
+    if not allows(request.user, 'view_other_sales'):
+        visible_sales = visible_sales.filter(user=request.user)
+    if arqueo_ciego_activo() and not allows(request.user, 'view_blind_results'):
+        if allows(request.user, 'view_other_sales'):
+            visible_sales = visible_sales.exclude(cash_session__is_open=True)
+    ventas = visible_sales.filter(fecha_hora__date__gte=desde, fecha_hora__date__lte=hasta)
     por_dia = {
         r['dia']: {'dia': r['dia'], 'pedidos': r['pedidos'], 'importe': r['importe'], 'unidades': Decimal('0')}
         for r in ventas.annotate(dia=TruncDate('fecha_hora')).values('dia')
@@ -204,8 +209,7 @@ def customer_daily(request, pk):
     productos = []
     if dia:
         productos = list(
-            SaleDetail.objects.filter(sale__customer=customer, sale__fecha_hora__date=dia)
-            .exclude(sale__status=Sale.STATUS_CANCELLED)
+            SaleDetail.objects.filter(sale__in=visible_sales.filter(fecha_hora__date=dia))
             .values('product_id', nombre=F('product__name'), unidad=F('product__unit'))
             .annotate(cantidad=Sum('quantity'), importe=Sum('subtotal'))
             .order_by('-importe')
@@ -227,7 +231,7 @@ def customer_daily(request, pk):
     })
 
 
-@login_required
+@action_required('view_customer_balance')
 def whatsapp_reminder(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     if customer.balance <= 0:

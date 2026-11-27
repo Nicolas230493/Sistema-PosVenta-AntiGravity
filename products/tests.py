@@ -568,8 +568,35 @@ class BarcodeLookupTests(TestCase):
 
         # Producto por unidad en modo peso: el valor son unidades
         self.assertEqual(resolve_code(_scale_code('21', '00007', '00003'))['quantity'], Decimal('3'))
+        # Auditoría 27-11: 500 g leídos como 500 unidades de un producto por unidad se rechaza
+        self.assertIsNone(resolve_code(_scale_code('21', '00007', '00500')))
         self.assertIsNone(resolve_code(_scale_code('21', '00099', '01250')))  # PLU sin producto
         self.assertIsNone(resolve_code('NOEXISTE'))
+
+    def test_upc_a_reader_finds_ean13_with_leading_zero(self):
+        from .barcodes import resolve_code
+        Product.objects.filter(pk=self.huevos.pk).update(barcode='0789000000011')
+        result = resolve_code('789000000011')
+        self.assertEqual((result['product'], result['source']), (self.huevos, 'barcode'))
+
+    def test_amount_label_on_unit_product_needs_whole_units(self):
+        from .barcodes import resolve_code
+        self.config.balanza_formato = 'importe'
+        self.config.balanza_digitos_plu = 4
+        self.config.save()
+        self.assertEqual(resolve_code(_scale_code('20', '0007', '012000'))['quantity'], Decimal('2'))  # 2 maples
+        self.assertIsNone(resolve_code(_scale_code('20', '0007', '009000')))  # 1,5 maples no existe
+
+    def test_pack_promotion_rejects_weighed_products(self):
+        from sales.admin import PromotionAdminForm
+        data = {'name': '2x1 pechuga', 'promo_type': 'FIXED_QTY', 'products': [self.pechuga.pk],
+                'discount_percentage': '0', 'fixed_qty': '2', 'fixed_price': '5200',
+                'start_date': '2026-11-01', 'end_date': '2026-11-30', 'active': 'on'}
+        form = PromotionAdminForm(data=data)
+        self.assertFalse(form.is_valid())
+        self.assertIn('Pechuga', str(form.errors))
+        form = PromotionAdminForm(data={**data, 'products': [self.huevos.pk]})
+        self.assertTrue(form.is_valid(), form.errors)
 
     def test_resolve_scale_amount_mode(self):
         from .barcodes import resolve_code

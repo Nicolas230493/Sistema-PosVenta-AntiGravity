@@ -51,6 +51,28 @@ ACCEPTED = [
         'reason': ('Falso positivo (revisado 05-11 y 09-11): el redondeo a entero es solo para productos por unidad; '
                    'los fraccionables (kg, l, m) redondean a 3 decimales en la misma línea.'),
     },
+    {
+        'code': 'L2-BALANZA-TOPE',
+        'file': 'products/barcodes.py',
+        'detail_contains': 'importe máximo $99.999',
+        'reason': ('Límite del formato EAN-13 de balanza (revisado 27-11): queda explicado en Configuración, '
+                   'junto al formato de etiqueta; las piezas caras se etiquetan por peso.'),
+    },
+    {
+        'code': 'L2-PACK-ENTERO',
+        'file': 'sales/models.py',
+        'detail_contains': 'Promotion.fixed_qty es IntegerField',
+        'reason': ('Revisado 27-11: el alta de promos (sales/admin.py) rechaza un pack con productos pesables y el '
+                   'campo indica que son unidades enteras. Para pesables se usa descuento porcentual.'),
+    },
+    {
+        'code': 'L5-CAJA-CERRADA-COLA',
+        'file': 'sales/services.py',
+        'detail_contains': 'No hay una caja abierta',
+        'reason': ('Revisado 27-11: el cierre de caja se bloquea mientras un equipo informa ventas sin sincronizar '
+                   '(solo el Administrador lo fuerza y queda auditado). Con el modo offline seguro, lo que llegue '
+                   'después queda en Conciliación offline, no en el turno siguiente.'),
+    },
 ]
 
 

@@ -10,6 +10,7 @@ from django.db.models import F, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from core.access import require_action
 from core.decorators import es_encargado_o_admin
 from core.models import ActivityLog
 from customers.models import CurrentAccount, Customer
@@ -31,6 +32,12 @@ MAX_OFFLINE_AGE = timedelta(days=7)
 
 class SaleError(Exception):
     """Error de validación de una venta (mensaje apto para mostrar al cajero)."""
+
+
+class OfflineSaleConflict(SaleError):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
 
 
 def _decimal(value, default='0'):
@@ -313,13 +320,16 @@ def complete_reservation(*, sale, user, payments):
     SPEC-POS-08 §8.2: cobra el saldo de un apartado (RESERVED -> COMPLETED).
     Los pagos impactan en el turno abierto actual.
     """
+    require_action(user, 'sell')
     with transaction.atomic():
-        sale = Sale.objects.select_for_update().get(pk=sale.pk)
-        if sale.status != Sale.STATUS_RESERVED:
-            raise SaleError(f"La venta #{sale.id} no es un pedido pendiente.")
-        session = CashSession.get_active()
+        session = CashSession.get_active(for_update=True)
         if not session:
             raise SaleError("No hay una caja abierta. Abra la caja para cobrar el pedido.")
+        sale = Sale.objects.select_for_update().get(pk=sale.pk)
+        if sale.user_id != user.pk:
+            require_action(user, 'view_other_sales')
+        if sale.status != Sale.STATUS_RESERVED:
+            raise SaleError(f"La venta #{sale.id} no es un pedido pendiente.")
 
         balance = sale.balance_due
         parsed = parse_payments(payments)
@@ -350,15 +360,16 @@ def cancel_sale(*, sale, user, reason, refund_deposit=True):
     turno actual deja de contarse en él). Sin `refund_deposit` el comercio retiene lo cobrado
     y no se toca ninguna caja.
     """
+    require_action(user, 'authorize_return')
     if not reason or not str(reason).strip():
         raise SaleError("Debe indicar el motivo de la anulación.")
     with transaction.atomic():
-        sale = Sale.objects.select_for_update().select_related('customer').get(pk=sale.pk)
+        session = CashSession.get_active(for_update=True)
+        sale = Sale.objects.select_for_update(of=('self',)).select_related('customer').get(pk=sale.pk)
         if sale.is_cancelled:
             raise SaleError("Esta venta ya fue anulada previamente.")
         was_completed = sale.status == Sale.STATUS_COMPLETED
 
-        session = CashSession.objects.select_for_update().filter(is_open=True).order_by('-id').first()
         earlier_cash = Decimal('0.00')
         earlier_digital = Decimal('0.00')
         if refund_deposit:
@@ -501,8 +512,10 @@ def process_return(*, sale, user, quantities, reason=''):
 
     from .models import SaleReturn, SaleReturnDetail
 
+    require_action(user, 'authorize_return')
     with transaction.atomic():
-        sale = Sale.objects.select_for_update().select_related('customer', 'payment_method').get(pk=sale.pk)
+        active_cash = CashSession.get_active(for_update=True)
+        sale = Sale.objects.select_for_update(of=('self',)).select_related('customer', 'payment_method').get(pk=sale.pk)
         if sale.is_cancelled:
             raise SaleError("No se pueden realizar devoluciones de una venta anulada.")
         if sale.status != Sale.STATUS_COMPLETED:
@@ -576,7 +589,7 @@ def process_return(*, sale, user, quantities, reason=''):
 
         session = None
         if split['cash'] > 0 or split['digital'] > 0 or split['other'] > 0:
-            session = CashSession.objects.select_for_update().filter(is_open=True).order_by('-id').first()
+            session = active_cash
             if not session:
                 raise SaleError("No hay una caja abierta: abrí la caja para reintegrarle el dinero al cliente.")
 
@@ -663,16 +676,27 @@ def parse_client_uuid(value):
 
 def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_id=None, price_list_id=None,
                 discount_amount=0, surcharge_amount=0, points_redeemed=0,
-                client_uuid=None, client_created_at=None, status=Sale.STATUS_COMPLETED):
+                client_uuid=None, client_created_at=None, status=Sale.STATUS_COMPLETED, offline=False,
+                verified_context=None, client_total=None, allow_stock_adjustment=False,
+                accept_declared_prices=False):
     """
     Registra una venta completa (o un apartado con seña). Idempotente por `client_uuid`.
     `payments` (SPEC-POS-08) tiene prioridad; si no llega, se cobra todo con `payment_method_id`.
     Devuelve (sale, created). Lanza SaleError ante datos inválidos.
+    `accept_declared_prices` (solo la conciliación offline, con el visto bueno de un Administrador):
+    usa el precio unitario con el que el equipo cobró en lugar del vigente.
     """
+    require_action(user, 'sell')
+    if verified_context is not None and verified_context.operator_id != user.pk:
+        raise OfflineSaleConflict('OPERATOR_MISMATCH')
     client_uuid = parse_client_uuid(client_uuid)
     if client_uuid:
         existing = Sale.objects.filter(client_uuid=client_uuid).first()
         if existing:
+            if verified_context is not None:
+                raise OfflineSaleConflict('IDEMPOTENCY_CONFLICT')
+            if existing.user_id != user.pk:
+                raise SaleError("La referencia de venta ya está en uso.")
             return existing, False
 
     if isinstance(cart, str):
@@ -734,7 +758,12 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
 
     try:
         with transaction.atomic():
-            session = CashSession.get_active()
+            session = (
+                CashSession.get_active(for_update=True) if verified_context is None
+                else CashSession.objects.select_for_update().filter(
+                    pk=verified_context.cash_session_id, is_open=True,
+                ).first()
+            )
             if not session:
                 raise SaleError("No hay una caja abierta. Abra la caja para registrar ventas.")
 
@@ -747,6 +776,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
             # (p. ej. una venta sincronizada desde el modo offline), cada descuento de stock parte
             # del stock ya descontado por la línea anterior en vez de una copia vieja.
             locked_products = {}
+            remaining_stock = {}
             for item in cart:
                 try:
                     product_id = int(item['id'])
@@ -756,8 +786,22 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 except (KeyError, ValueError, TypeError, Product.DoesNotExist):
                     raise SaleError(f"Producto inexistente en el carrito: {item.get('name') or item.get('id')}")
 
+                if not product.active and (not offline or product.price <= 0):
+                    if verified_context is not None:
+                        raise OfflineSaleConflict('PRODUCT_DISABLED')
+                    raise SaleError(f"El producto '{product.name}' no está habilitado para la venta.")
                 qty = _item_quantity(item, product)
                 original_price = _price_for_product(product, price_list_id)
+                if verified_context is not None:
+                    declared_price = Decimal(item['unit_price_snapshot'])
+                    if accept_declared_prices:
+                        original_price = declared_price
+                    elif declared_price != original_price:
+                        raise OfflineSaleConflict('PRICE_CONFLICT')
+                    remaining = remaining_stock.get(product_id, product.stock) - qty
+                    if remaining < 0 and not allow_stock_adjustment:
+                        raise OfflineSaleConflict('STOCK_CONFLICT')
+                    remaining_stock[product_id] = remaining
                 price, subtotal, promo_savings = price_line(product, qty, original_price, active_promos, promo_day)
                 tax_rate = product.tax_rate
                 tax_item = (subtotal - (subtotal / (1 + (tax_rate / 100)))).quantize(Decimal('0.01'))
@@ -773,7 +817,11 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 raise SaleError("El total de la venta no puede ser negativo.")
 
             final_total = final_total.quantize(MONEY)
+            if verified_context is not None and final_total != client_total:
+                raise OfflineSaleConflict('PRICE_CONFLICT')
             parsed_payments = parse_payments(payments, payment_method_id, default_amount=final_total) if has_payment_input else []
+            if verified_context is not None and any(not method.active for method, _, _ in parsed_payments):
+                raise OfflineSaleConflict('PAYMENT_CONFLICT')
             _validate_payments_total(parsed_payments, final_total, status)
             for method, amount, _ in parsed_payments:
                 if method.name == CURRENT_ACCOUNT_METHOD:
@@ -846,6 +894,10 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
         if client_uuid:
             existing = Sale.objects.filter(client_uuid=client_uuid).first()
             if existing:
+                if verified_context is not None:
+                    raise OfflineSaleConflict('IDEMPOTENCY_CONFLICT')
+                if existing.user_id != user.pk:
+                    raise SaleError("La referencia de venta ya está en uso.")
                 return existing, False
         raise
 

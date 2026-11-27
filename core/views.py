@@ -18,6 +18,7 @@ import urllib.parse
 import json
 from django.conf import settings
 
+from .access import action_required, allows
 from .decorators import admin_required, arqueo_ciego_activo, es_arqueo_ciego, es_encargado_o_admin, manager_required
 from .forms import ConfiguracionForm
 from .models import ActivityLog, ConfiguracionSistema
@@ -66,7 +67,7 @@ def cerrar_turno(request):
 def cuenta_expirada(request):
     return render(request, 'core/cuenta_expirada.html')
 
-@login_required
+@action_required('view_inventory')
 def global_search(request):
     q = request.GET.get('q', '')
     results = []
@@ -83,7 +84,10 @@ def global_search(request):
         
         # Ventas
         if q.isdigit():
-            sales = Sale.objects.filter(id__icontains=q)[:5]
+            sales = Sale.objects.filter(id__icontains=q)
+            if not allows(request.user, 'view_other_sales'):
+                sales = sales.filter(user=request.user)
+            sales = sales[:5]
             for s in sales:
                 results.append({
                     'title': f"Venta #{s.id}",
@@ -129,7 +133,7 @@ def _cash_status_widget(user, today):
     return widget
 
 
-@login_required
+@action_required('view_inventory')
 def dashboard_view(request):
     today = timezone.localdate()
     today_start, today_end = day_range(today)

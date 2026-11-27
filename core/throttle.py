@@ -37,20 +37,32 @@ def client_ip(request):
     IP del cliente. Detrás de proxies propios se toma de X-Forwarded-For la N-ésima desde el final
     (N = LOGIN_TRUSTED_PROXIES): esas entradas las agregan nuestros proxies y no se pueden falsificar;
     las de más a la izquierda las escribe el cliente.
+
+    Con LOGIN_TRUSTED_PROXY_CIDRS cargado, X-Forwarded-For solo se acepta si la conexión directa viene
+    de una de esas redes. Vacío (Render: sus proxies no tienen IPs publicadas y el servicio solo recibe
+    tráfico a través de ellos) se usa siempre X-Forwarded-For. Antes de este ajuste, vacío hacía que
+    todos los clientes compartieran la IP del proxy: 20 fallos de cualquiera bloqueaban a todo el local.
     """
     if request is None:
         return ''
     value = request.META.get('REMOTE_ADDR') or ''
-    if _setting('LOGIN_TRUST_X_FORWARDED_FOR', False):
-        forwarded = [part.strip() for part in request.META.get('HTTP_X_FORWARDED_FOR', '').split(',') if part.strip()]
-        if forwarded:
-            proxies = max(1, int(_setting('LOGIN_TRUSTED_PROXIES', 1)))
-            value = forwarded[-proxies] if len(forwarded) >= proxies else forwarded[0]
-    # Solo direcciones válidas: en PostgreSQL ActivityLog.ip_address es de tipo inet
     try:
-        return str(ipaddress.ip_address(value))
+        peer = ipaddress.ip_address(value)
     except ValueError:
         return ''
+    if _setting('LOGIN_TRUST_X_FORWARDED_FOR', False):
+        networks = _setting('LOGIN_TRUSTED_PROXY_NETWORKS', ())
+        if networks and not any(peer in network for network in networks):
+            return str(peer)
+        forwarded = [part.strip() for part in request.META.get('HTTP_X_FORWARDED_FOR', '').split(',') if part.strip()]
+        proxies = max(1, int(_setting('LOGIN_TRUSTED_PROXIES', 1)))
+        if len(forwarded) >= proxies:
+            try:
+                return str(ipaddress.ip_address(forwarded[-proxies]))
+            except ValueError:
+                pass
+    # Solo direcciones válidas: en PostgreSQL ActivityLog.ip_address es de tipo inet
+    return str(peer)
 
 
 def _ip_key(request):

@@ -97,7 +97,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce }}">
     let items = [];
 
     document.getElementById('add-item-btn').addEventListener('click', function() {
@@ -148,7 +148,7 @@
                     <td>$${item.cost.toFixed(2)}</td>
                     <td>$${subtotal.toFixed(2)}</td>
                     <td class="text-end">
-                        <button class="btn btn-sm btn-danger" onclick="removeItem(${index})"><i class="bi bi-x"></i></button>
+                        <button type="button" class="btn btn-sm btn-danger" data-remove-item="${index}" aria-label="Quitar"><i class="bi bi-x"></i></button>
                     </td>
                 </tr>
             `;
@@ -157,6 +157,11 @@
         document.getElementById('purchase-total').innerText = total.toFixed(2);
         document.getElementById('items-data').value = JSON.stringify(items);
     }
+
+    document.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-remove-item]');
+        if (button) window.removeItem(Number(button.dataset.removeItem));
+    });
 
     window.removeItem = function(index) {
         items.splice(index, 1);

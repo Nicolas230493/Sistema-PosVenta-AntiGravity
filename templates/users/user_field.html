@@ -1,0 +1,25 @@
+{% load widget_tweaks %}
+
+{% if field.widget_type == 'checkbox' %}
+<div class="form-check">
+    {% render_field field class="form-check-input" %}
+    <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+</div>
+{% else %}
+<label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+{% if field.widget_type == 'select' %}
+    {% render_field field class="form-select" %}
+{% elif required %}
+    {% render_field field class="form-control" required="required" %}
+{% else %}
+    {% render_field field class="form-control" %}
+{% endif %}
+{% endif %}
+
+{% if field.help_text or hint %}
+<div class="form-text" id="{{ field.auto_id }}_helptext">
+    {% if hint %}<p class="mb-1">{{ hint }}</p>{% endif %}
+    {{ field.help_text }}
+</div>
+{% endif %}
+{% if field.errors %}<div class="field-error">{{ field.errors }}</div>{% endif %}

@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#0f172a">
     <link rel="icon" type="image/svg+xml" href="{% static 'img/pos-icon.svg' %}">
     {% if user.is_authenticated %}<meta name="csrf-token" content="{{ csrf_token }}">{% endif %}
-    <script>
+    <script nonce="{{ csp_nonce }}">
         // SPEC-UX-18: el tema por defecto sale de Configuración; cada equipo puede cambiarlo (sin parpadeo).
         (function () {
             try {
@@ -21,7 +21,7 @@
 
     <!-- CSS Core -->
     {# Auditoría 12-11 §10: integridad SRI en todo recurso del CDN (si cambia el archivo, no se usa) #}
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-9ndCyUaIbzAi2FUVXJi0CjmCapSmO7SnpJef0486qhLnuZ2cdeRhO02iuK6FUUVM" crossorigin="anonymous">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" integrity="sha384-4LISF5TTJX/fLmGSxO53rV4miRxdg84mZsxmO8Rx5jGtp/LbrixFETvWa5a6sESd" crossorigin="anonymous">
     <link rel="stylesheet" href="{% static 'css/theme-proposal-c.css' %}">
     <style>
@@ -35,7 +35,7 @@
         }
     </style>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js" integrity="sha384-Emf5ZVIUiarAdhkgtqK+5/Z5qIvM6QoVrS+qAVtfyZVuD5lIHrac0me485+Antp0" crossorigin="anonymous"></script>
-    <script>
+    <script nonce="{{ csp_nonce }}">
         // Texto cargado por usuarios (nombres de productos/clientes) que se inserta como HTML: se escapa.
         // En el <head> para que exista antes de los scripts de cada pantalla (POS, compras, buscador).
         function escapeHtml(value) {
@@ -129,6 +129,10 @@
             <a class="nav-link {% if un == 'treasury_dashboard' %}active{% endif %}" href="{% url 'finance:treasury_dashboard' %}"><i class="bi bi-safe2"></i> Caja Grande</a>
             <a class="nav-link {% if un == 'profit_report' %}active{% endif %}" href="{% url 'finance:profit_report' %}"><i class="bi bi-calculator"></i> Ganancia Neta</a>
             <a class="nav-link {% if un == 'admin_tools' %}active{% endif %}" href="{% url 'products:admin_tools' %}"><i class="bi bi-shield-lock"></i> Herramientas</a>
+            {% if secure_offline_enabled %}
+            <a class="nav-link {% if un == 'offline_terminals' %}active{% endif %}" href="{% url 'sales:offline_terminals' %}"><i class="bi bi-pc-display"></i> Terminales POS</a>
+            <a class="nav-link {% if un == 'offline_conflicts' %}active{% endif %}" href="{% url 'sales:offline_conflicts' %}"><i class="bi bi-cloud-check"></i> Conciliación offline</a>
+            {% endif %}
             {% endif %}
         </nav>
         <div class="app-sidebar-foot">Impulso Smart v1.0</div>
@@ -179,10 +183,10 @@
                     </span>
                 {% endif %}
 
-                <button class="icon-btn d-none d-md-inline-grid topbar-secondary" type="button" onclick="openSearch()" title="Buscar (Ctrl+K)" aria-label="Buscar">
+                <button class="icon-btn d-none d-md-inline-grid topbar-secondary" type="button" data-action="open-search" title="Buscar (Ctrl+K)" aria-label="Buscar">
                     <i class="bi bi-search"></i>
                 </button>
-                <button class="icon-btn topbar-secondary" type="button" onclick="toggleDarkMode()" title="Cambiar tema claro / oscuro" aria-label="Cambiar tema">
+                <button class="icon-btn topbar-secondary" type="button" data-action="toggle-theme" title="Cambiar tema claro / oscuro" aria-label="Cambiar tema">
                     <i class="bi bi-moon-stars" id="themeIcon"></i>
                 </button>
 
@@ -206,9 +210,9 @@
                         {% if user.is_staff %}
                         <a class="dropdown-item rounded-2" href="/admin/"><i class="bi bi-database-gear me-2"></i>Administración Django</a>
                         {% endif %}
-                        <button class="dropdown-item rounded-2" type="button" onclick="openSearch()"><i class="bi bi-search me-2"></i>Buscar <span class="kbd float-end">Ctrl K</span></button>
+                        <button class="dropdown-item rounded-2" type="button" data-action="open-search"><i class="bi bi-search me-2"></i>Buscar <span class="kbd float-end">Ctrl K</span></button>
                         <div class="dropdown-divider"></div>
-                        <form action="{% url 'logout' %}" method="post">
+                        <form action="{% url 'logout' %}" method="post" data-pos-signout>
                             {% csrf_token %}
                             <button type="submit" class="dropdown-item rounded-2 text-danger-soft"><i class="bi bi-box-arrow-left me-2"></i>Cerrar Sesión</button>
                         </form>
@@ -264,14 +268,18 @@
     </div>
 
     <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js" integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js" integrity="sha384-WyOxWvTyr1QaMPfiPJSv76iReVthorl5uWlFtZPyK0IEB0hGzo9y5Bp9mYanr8Bu" crossorigin="anonymous"></script>
     <script src="{% static 'js/impulso-ui.js' %}"></script>
     {% if user.is_authenticated %}
     <!-- SPEC-PROD-30 §30.3.1: el equipo informa sus ventas offline pendientes -->
-    <script>window.IMPULSO_DEVICE_REPORT_URL = "{% url 'sales:device_status' %}";</script>
+    {% if secure_offline_enabled %}
+    <script nonce="{{ csp_nonce }}">window.IMPULSO_SECURE_OFFLINE = {operator: {{ request.user.pk|default:"null" }}};</script>
+    {% else %}
+    <script nonce="{{ csp_nonce }}">window.IMPULSO_DEVICE_REPORT_URL = "{% url 'sales:device_status' %}";</script>
     <script src="{% static 'js/device-report.js' %}"></script>
     {% endif %}
-    <script>
+    {% endif %}
+    <script nonce="{{ csp_nonce }}">
         // Reloj en tiempo real
         function updateClock() {
             const clock = document.getElementById('realtime-clock');
@@ -315,6 +323,24 @@
             setTheme(current === 'dark' ? 'light' : 'dark', true);
         }
         setTheme(document.documentElement.getAttribute('data-bs-theme'), false);
+
+        // CSP (auditoría 27-11): sin atributos onclick/onchange; las acciones se enganchan acá.
+        // data-confirm="texto": pide confirmación antes de enviar. data-autosubmit: envía el formulario al cambiar.
+        document.addEventListener('click', (event) => {
+            const confirmer = event.target.closest('[data-confirm]');
+            if (confirmer && !window.confirm(confirmer.dataset.confirm)) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                return;
+            }
+            const action = event.target.closest('[data-action]');
+            if (!action) return;
+            if (action.dataset.action === 'open-search') openSearch();
+            else if (action.dataset.action === 'toggle-theme') toggleDarkMode();
+        }, true);
+        document.addEventListener('change', (event) => {
+            if (event.target.matches('[data-autosubmit]') && event.target.form) event.target.form.submit();
+        });
 
         // Avisos del servidor: éxito / info se ocultan solos; errores y advertencias quedan hasta cerrarlos
         document.querySelectorAll('.app-toast').forEach((toast) => {
@@ -370,7 +396,8 @@
                 });
         });
     </script>
-    {% block extra_js %}{% endblock %}
+    <script src="{% static 'js/pos-offline-identity.js' %}"></script>
+{% block extra_js %}{% endblock %}
     {% if user.is_authenticated %}
     <!-- Semáforo de red fuera del POS (en el POS lo actualiza pos-offline.js) -->
     <script src="{% static 'js/net-status.js' %}"></script>

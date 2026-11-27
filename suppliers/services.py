@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.db import transaction
 from django.utils import timezone
 
+from core.access import allows, require_action
 from core.decorators import es_administrador
 from finance.models import CashExpense, CashSession, TreasuryMovement
 from finance.services import refresh_session_totals
@@ -44,8 +45,11 @@ def receive_stock(*, product, quantity, unit_cost, reference, reason, user):
     e InventoryMovement PURCHASE_IN. Debe llamarse dentro de transaction.atomic().
     Si `unit_cost` es None se ingresa al costo vigente (el CPP no cambia).
     """
+    require_action(user, 'receive_stock')
     product = Product.objects.select_for_update().get(pk=product.pk)
     old_cost = product.cost_price
+    if old_cost and not allows(user, 'view_product_cost'):
+        unit_cost = None
     if unit_cost is not None:
         new_cost = weighted_average_cost(product.stock, old_cost, quantity, unit_cost)
     else:
@@ -98,6 +102,7 @@ def receive_purchase_order(*, order, user, due_date=None):
     Recepción de una Orden de Compra: CPP por ítem, stock, PriceLog, PURCHASE_IN y deuda
     (DEBIT) en la cuenta corriente del proveedor. Todo en una única transacción.
     """
+    require_action(user, 'manage_current_account')
     from products.models import PurchaseOrder
 
     with transaction.atomic():

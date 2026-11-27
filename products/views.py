@@ -1,6 +1,5 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
-from django.contrib.auth.decorators import login_required
 from django.db.models import Q, F, Sum, Count, ProtectedError
 from django.db import transaction
 from django.utils import timezone
@@ -9,6 +8,7 @@ from django.contrib import messages
 from django.db.models.functions import ExtractHour
 from datetime import datetime, time, timedelta
 
+from core.access import action_required, allows, require_action
 from core.dates import day_start, paginate
 import os
 import json
@@ -85,7 +85,7 @@ def category_delete(request, pk):
         return redirect('products:category_list')
     return render(request, 'products/category_confirm_delete.html', {'category': category})
 
-@login_required
+@action_required('view_inventory')
 def product_list(request):
     query = request.GET.get('q')
     status_filter = request.GET.get('status')
@@ -123,6 +123,7 @@ def product_list(request):
         'today': timezone.localdate(),
         'show_inactive': show_inactive,
         'inactive_count': Product.objects.filter(active=False).count(),
+        'can_view_cost': allows(request.user, 'view_product_cost'),
     })
 
 # Auditoría 12-11 §2: alta y edición completas solo para Encargado o Administrador. Un Cajero podía
@@ -608,7 +609,7 @@ def supplier_ranking(request):
         'ranking_data': ranking_data
     })
 
-@login_required
+@action_required('view_inventory')
 def inventory_history(request):
     """Kardex general. SPEC-UI-12 §12.2: filtros por tipo (?movement_type=AUTO_ADJUST_IN) y día (?date=AAAA-MM-DD)."""
     movements = InventoryMovement.objects.select_related('product', 'user').order_by('-date')
@@ -734,7 +735,7 @@ def export_inventory_pdf(request):
     filename = "Inventario_Valorizado_Stock_Bajo.pdf" if is_low else "Inventario_Valorizado_Completo.pdf"
     return FileResponse(buffer, as_attachment=True, filename=filename)
 
-@login_required
+@action_required('view_inventory')
 def product_kardex(request, pk):
     """SPEC-AUD-STOCK-06 §6.3.9: Kardex cronológico por producto con saldo histórico."""
     product = get_object_or_404(Product, pk=pk)
@@ -762,11 +763,14 @@ def product_kardex(request, pk):
 
     kardex_rows.reverse()
 
+    price_history = product.price_logs.select_related('user').order_by('-date', '-id')
+    if not allows(request.user, 'view_product_cost'):
+        price_history = price_history.exclude(price_type='COST')
     return render(request, 'products/product_kardex.html', {
         'product': product,
         'kardex_rows': kardex_rows,
         'current_stock': product.stock,
-        'price_history': product.price_logs.select_related('user').order_by('-date', '-id')[:50],
+        'price_history': price_history[:50],
     })
 
 @manager_required
@@ -844,6 +848,14 @@ def purchase_list(request):
     purchases = Purchase.objects.select_related('supplier', 'user').all()
     return render(request, 'products/purchase_list.html', {'purchases': purchases})
 
+
+@manager_required
+def purchase_detail(request, pk):
+    purchase = get_object_or_404(Purchase.objects.select_related('supplier', 'user'), pk=pk)
+    items = purchase.details.select_related('product').order_by('pk')
+    return render(request, 'products/purchase_detail.html', {'purchase': purchase, 'items': items})
+
+
 class PurchaseInputError(Exception):
     """Datos de compra inválidos (mensaje apto para mostrar)."""
 
@@ -857,6 +869,8 @@ def register_purchase(*, user, supplier_id, invoice_number, items_data, allow_co
     Excepción: si el producto todavía no tiene costo (0, p. ej. recién dado de alta por escáner),
     se toma el de la recepción; si no, quedaría con costo 0 y la ganancia saldría inflada.
     """
+    require_action(user, 'receive_stock')
+    allow_cost = allow_cost and allows(user, 'view_product_cost')
     try:
         items = json.loads(items_data or '[]')
         with transaction.atomic():
@@ -955,8 +969,8 @@ def stock_entry_scanner(request):
 
 # ---------- Código de barras: búsqueda, alta rápida y recepción por escáner ----------
 
-def _product_payload(product):
-    return {
+def _product_payload(product, user):
+    payload = {
         'id': product.id,
         'name': product.name,
         'sku': product.sku or '',
@@ -966,12 +980,14 @@ def _product_payload(product):
         'unit_label': product.get_unit_display(),
         'is_discrete': product.is_discrete,
         'price': str(product.price),
-        'cost_price': str(product.cost_price),
         'stock': str(product.stock),
     }
+    if allows(user, 'view_product_cost'):
+        payload['cost_price'] = str(product.cost_price)
+    return payload
 
 
-@login_required
+@action_required('view_inventory')
 def barcode_lookup(request):
     """Resuelve un código escaneado (código de barras, SKU o etiqueta de balanza)."""
     code = (request.GET.get('code') or '').strip()
@@ -985,11 +1001,11 @@ def barcode_lookup(request):
         'code': code,
         'source': result['source'],
         'quantity': str(quantity) if quantity is not None else None,
-        'product': _product_payload(result['product']),
+        'product': _product_payload(result['product'], request.user),
     })
 
 
-@login_required
+@action_required('receive_stock')
 @require_POST
 def product_quick_create(request):
     """Alta rápida desde el escáner: crea el producto con el código leído ya cargado."""
@@ -1035,10 +1051,10 @@ def product_quick_create(request):
                f"{' - pendiente de precio, desactivado' if pending_price else ''}",
         module="Productos",
     )
-    return JsonResponse({'product': _product_payload(product), 'pending_price': pending_price}, status=201)
+    return JsonResponse({'product': _product_payload(product, request.user), 'pending_price': pending_price}, status=201)
 
 
-@login_required
+@action_required('receive_stock')
 def stock_reception(request):
     """
     Recepción de mercadería por escáner: se arma la lista leyendo códigos y se confirma
@@ -1058,7 +1074,8 @@ def stock_reception(request):
         except Exception:
             logger.exception("Error inesperado al confirmar una recepción")
             return JsonResponse({'error': 'Error inesperado al registrar la recepción. Quedó registrado para revisión.'}, status=500)
-        messages.success(request, f"Recepción registrada: compra #{purchase.id} por ${purchase.total_amount}.")
+        detail = f" por ${purchase.total_amount}" if allows(request.user, 'view_product_cost') else ''
+        messages.success(request, f"Recepción registrada: compra #{purchase.id}{detail}.")
         target = 'products:purchase_list' if es_encargado_o_admin(request.user) else 'products:stock_reception'
         return JsonResponse({'ok': True, 'redirect': reverse(target)})
     return render(request, 'products/stock_reception.html', {

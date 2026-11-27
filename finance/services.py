@@ -1,9 +1,11 @@
 """Lógica de caja y rentabilidad (SPEC-FIN-06)."""
 from decimal import Decimal, ROUND_HALF_UP
 
+from django.conf import settings
 from django.db import models, transaction
 from django.utils import timezone
 
+from core.access import require_action
 from customers.models import Payment
 from products.models import InventoryMovement, StockLoss
 from sales.models import Sale, SaleDetail, SalePayment, SaleReturn, SaleReturnDetail
@@ -180,16 +182,61 @@ def session_forced_adjustments(session):
     return rows, total_amount
 
 
-def devices_with_pending_sales():
+def devices_with_pending_sales(session=None):
     """Equipos que en las últimas PENDING_DEVICE_WINDOW_HOURS informaron ventas offline sin sincronizar."""
     from datetime import timedelta
     from .models import PosDevice
+
+    if settings.SECURE_OFFLINE_ENABLED:
+        if session is None:
+            return []
+        from types import SimpleNamespace
+        from sales.models import OfflineContext
+
+        now = timezone.now()
+        cutoff = now - timedelta(seconds=90)
+        contexts = OfflineContext.objects.filter(cash_session=session).select_related('terminal', 'operator').order_by('-issued_at')
+        issues = []
+        seen = set()
+        for context in contexts:
+            latest = context.terminal_id not in seen
+            seen.add(context.terminal_id)
+            if context.terminal.revoked_at:
+                state = 'Revocada'
+            elif context.announced_pending:
+                state = 'Pendientes conocidos'
+            elif context.last_seen_at is None:
+                state = 'Estado desconocido'
+            elif context.last_seen_at < cutoff or context.expires_at <= now:
+                state = 'Desconectada'
+            else:
+                continue
+            if latest or context.announced_pending:
+                issues.append(SimpleNamespace(
+                    pending_sales=context.announced_pending, label=context.terminal.name, user=context.operator,
+                    last_seen=context.last_seen_at or context.issued_at, state=state,
+                ))
+        # Ventas de esta caja que llegaron con conflicto: se concilian antes de cerrar (registrarlas
+        # después exigiría reabrir la caja). Las rechazadas o resueltas por otro circuito ya no cuentan.
+        from sales.models import OfflineConflict
+        in_review = OfflineConflict.objects.filter(
+            operation__context__cash_session=session, operation__sale__isnull=True, resolved_at__isnull=True,
+        ).values('operation').distinct().count()
+        if in_review:
+            issues.append(SimpleNamespace(
+                pending_sales=in_review, label='Conciliación offline', user=None, last_seen=now,
+                state='En revisión',
+            ))
+        return issues
 
     since = timezone.now() - timedelta(hours=PENDING_DEVICE_WINDOW_HOURS)
     return PosDevice.objects.filter(pending_sales__gt=0, last_seen__gte=since).select_related('user').order_by('-last_seen')
 
 
 def pending_sales_message(devices):
+    if settings.SECURE_OFFLINE_ENABLED:
+        detail = ', '.join(f'{device.label}: {device.state}' for device in devices)
+        return f'Hay terminales sin confirmar en esta caja ({detail}). Sincronizá o solicitá un cierre excepcional.'
     total = sum(d.pending_sales for d in devices)
     detail = '; '.join(
         f"{d.label or 'equipo'} ({d.user.username if d.user else 'sin usuario'}): {d.pending_sales}" for d in devices)
@@ -206,6 +253,9 @@ def close_session(*, user, declared_cash, declared_digital, notes='', next_shift
     menos el fondo que queda en el cajón (`next_shift_float`, por defecto el monto inicial)
     y los cobros digitales del turno.
     """
+    require_action(user, 'close_cash')
+    if force_pending:
+        require_action(user, 'resolve_sync_conflicts')
     if declared_cash is None or declared_digital is None:
         raise CashError("Debe informar el efectivo contado y el total de comprobantes digitales.")
     if declared_cash < 0 or declared_digital < 0:
@@ -220,14 +270,17 @@ def close_session(*, user, declared_cash, declared_digital, notes='', next_shift
 
     # SPEC-PROD-30 §30.3.1: con ventas offline en algún equipo, el cierre se bloquea.
     # Solo el Administrador puede forzarlo (ej. un equipo roto con la cola perdida); queda registrado.
-    pending = list(devices_with_pending_sales())
-    if pending and not force_pending:
-        raise CashError(pending_sales_message(pending))
-
     with transaction.atomic():
-        session = CashSession.objects.select_for_update().filter(is_open=True).order_by('-id').first()
+        session = CashSession.get_active(for_update=True)
         if not session:
             raise CashError("No se encontró una sesión activa para cerrar.")
+        pending = list(devices_with_pending_sales(session))
+        if pending and not force_pending:
+            if settings.SECURE_OFFLINE_ENABLED:
+                raise CashError('Hay terminales sin confirmar en esta caja. Sincronizá o solicitá un cierre excepcional.')
+            raise CashError(pending_sales_message(pending))
+        if settings.SECURE_OFFLINE_ENABLED and force_pending and not notes.strip():
+            raise CashError("Indicá un motivo para el cierre excepcional.")
 
         session.end_date = timezone.now()
         expected = refresh_session_totals(session)
@@ -243,10 +296,13 @@ def close_session(*, user, declared_cash, declared_digital, notes='', next_shift
         )
         session.is_open = False
         session.save()
-        if pending:
+        if pending or (settings.SECURE_OFFLINE_ENABLED and force_pending):
             ActivityLog.objects.create(
                 user=user, action=f"Cierre forzado de Caja #{session.id} con ventas offline pendientes",
-                module="Caja", details=pending_sales_message(pending))
+                module="Caja", details=(
+                    f'{pending_sales_message(pending)} Motivo: {notes}' if settings.SECURE_OFFLINE_ENABLED
+                    else pending_sales_message(pending)
+                ))
         try:
             transfers = transfer_session_close(session, user)
         except TreasuryError as e:

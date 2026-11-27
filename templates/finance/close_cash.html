@@ -10,13 +10,15 @@
         <!-- SPEC-PROD-30 §30.3.1: ventas offline sin sincronizar bloquean el cierre -->
         {% if pending_devices %}
         <div class="alert alert-danger" id="pending-offline-alert" role="alert">
-            <div class="fw-bold mb-1"><i class="bi bi-cloud-slash me-1"></i>Hay ventas sin conexión todavía sin sincronizar</div>
+            <div class="fw-bold mb-1"><i class="bi bi-cloud-slash me-1"></i>{% if secure_offline_enabled %}Hay terminales sin confirmar{% else %}Hay ventas sin conexión todavía sin sincronizar{% endif %}</div>
+            {% if can_force_pending or not secure_offline_enabled %}
             <ul class="mb-2 small">
                 {% for d in pending_devices %}
-                <li><strong>{{ d.pending_sales }}</strong> venta{{ d.pending_sales|pluralize }} en {{ d.label|default:"un equipo" }} ({{ d.user.username|default:"sin usuario" }}) · último aviso hace {{ d.last_seen|timesince }}</li>
+                <li>{% if d.state %}{{ d.state }} · {% endif %}<strong>{{ d.pending_sales }}</strong> venta{{ d.pending_sales|pluralize }} en {{ d.label|default:"un equipo" }} ({{ d.user.username|default:"sin usuario" }}) · último aviso hace {{ d.last_seen|timesince }}</li>
                 {% endfor %}
             </ul>
-            <div class="small">Abrí el POS en ese equipo con internet y tocá «Sincronizar ahora». Si se cierra igual, esas ventas entran al turno siguiente y el arqueo da un faltante que no es real.</div>
+            {% endif %}
+            <div class="small">Abrí el POS en ese equipo con internet y tocá «Sincronizar ahora». {% if secure_offline_enabled %}Las ventas en revisión se registran o rechazan en <a href="{% url 'sales:offline_conflicts' %}?state=open" class="alert-link">Conciliación offline</a>. Las que lleguen después del cierre irán a conciliación.{% else %}Si se cierra igual, esas ventas entran al turno siguiente y el arqueo da un faltante que no es real.{% endif %}</div>
         </div>
         {% endif %}
         <div class="alert alert-danger" id="local-pending-alert" role="alert" hidden>
@@ -106,13 +108,13 @@
                     {% if can_force_pending %}
                     <div class="form-check mb-3" id="force-pending-box"{% if not pending_devices %} hidden{% endif %}>
                         <input class="form-check-input" type="checkbox" name="force_pending" value="1" id="force-pending">
-                        <label class="form-check-label small" for="force-pending">Cerrar igual con ventas sin sincronizar (solo Administrador; queda registrado en la auditoría)</label>
+                        <label class="form-check-label small" for="force-pending">{% if secure_offline_enabled %}Cerrar de forma excepcional (solo Administrador, con motivo en Observaciones){% else %}Cerrar igual con ventas sin sincronizar (solo Administrador; queda registrado en la auditoría){% endif %}</label>
                     </div>
                     {% endif %}
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-outline-secondary btn-xl px-4 js-only" data-prev hidden><i class="bi bi-arrow-left"></i></button>
                         <button type="submit" id="close-submit" class="btn btn-danger btn-xl flex-grow-1 fw-bold"{% if pending_devices and not can_force_pending %} disabled{% endif %}
-                                onclick="return confirm('El cierre es irreversible. ¿Confirmás los montos contados?');">
+                                data-confirm="El cierre es irreversible. ¿Confirmás los montos contados?">
                             <i class="bi bi-lock me-2"></i>CERRAR CAJA (IRREVERSIBLE)
                         </button>
                     </div>
@@ -168,7 +170,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     const form = document.getElementById('close-cash-form');
     const panels = Array.from(form.querySelectorAll('.step-panel'));

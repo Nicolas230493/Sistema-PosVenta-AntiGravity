@@ -15,6 +15,7 @@ from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
+from core.decorators import ROLE_CASHIER, set_user_role
 from finance.models import CashSession, PaymentMethod
 from products.models import Category, Product
 
@@ -113,6 +114,7 @@ class PromotionsSaleTests(TestCase):
 
     def setUp(self):
         self.user = User.objects.create_user(username='cajero27', password='x')
+        set_user_role(self.user, ROLE_CASHIER)
         CashSession.objects.create(user=self.user, initial_amount=Decimal('0'))
         self.cash, _ = PaymentMethod.objects.get_or_create(name='Efectivo')
         self.card, _ = PaymentMethod.objects.get_or_create(name='Débito')

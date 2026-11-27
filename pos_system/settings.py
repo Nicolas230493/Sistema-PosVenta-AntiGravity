@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 import sys
+from ipaddress import ip_network
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -74,6 +75,10 @@ LOGIN_TRUST_X_FORWARDED_FOR = os.getenv('LOGIN_TRUST_X_FORWARDED_FOR', str(IS_PR
 # Cantidad de proxies propios delante de la app (cada uno agrega una IP al final de X-Forwarded-For).
 # La IP del cliente es la N-ésima contando desde el final. Render: 1. Con Cloudflare delante de Render: 2.
 LOGIN_TRUSTED_PROXIES = max(1, int(os.getenv('LOGIN_TRUSTED_PROXIES', '1')))
+_login_proxy_cidrs = os.getenv('LOGIN_TRUSTED_PROXY_CIDRS', '')
+LOGIN_TRUSTED_PROXY_NETWORKS = tuple(
+    ip_network(cidr.strip()) for cidr in _login_proxy_cidrs.split(',') if cidr.strip()
+)
 
 # Auditoría 12-11 §1: descuento manual máximo (en % del subtotal) para quien no es Encargado/Administrador
 POS_CASHIER_MAX_DISCOUNT_PERCENT = os.getenv('POS_CASHIER_MAX_DISCOUNT_PERCENT', '10')
@@ -138,6 +143,8 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                # Auditoría 27-11: {{ csp_nonce }} en cada <script> en línea (ver SECURE_CSP)
+                'django.template.context_processors.csp',
                 'core.context_processors.global_config_processor',
             ],
         },
@@ -153,7 +160,7 @@ WSGI_APPLICATION = 'pos_system.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': Path(os.getenv('SQLITE_PATH') or BASE_DIR / 'db.sqlite3'),
     }
 }
 
@@ -240,27 +247,36 @@ else:
     EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
 
-# Auditoría 12-11 §10: Content-Security-Policy. Solo se cargan recursos propios y del CDN jsDelivr
-# (Bootstrap, Bootstrap Icons, Chart.js y ZXing, todos con integridad SRI en las plantillas).
-# Los scripts y estilos en línea siguen permitidos porque las pantallas los usan; lo que la política
-# corta es cargar código de otros dominios, enviar datos afuera (connect-src) y embeber el sistema
-# en un iframe ajeno (frame-ancestors).
+# Auditoría 12-11 §10 / 27-11: Content-Security-Policy.
+# - Scripts: solo propios, los del CDN en las versiones exactas que usa el sistema (todas con SRI) y los
+#   bloques en línea que llevan el nonce de la respuesta (<script nonce="{{ csp_nonce }}">). Sin
+#   'unsafe-inline': un script inyectado (XSS) no corre, y no se aceptan atributos onclick/onchange.
+# - Estilos: los atributos style="" de las pantallas siguen permitidos (riesgo bajo: CSS no ejecuta código).
+# - connect-src: los datos no pueden salir a otros dominios. frame-ancestors: nadie embebe el sistema.
 from django.utils.csp import CSP  # noqa: E402
 
 CSP_CDN = 'https://cdn.jsdelivr.net'
+CSP_CDN_SCRIPTS = [
+    f'{CSP_CDN}/npm/bootstrap@5.3.9/dist/js/',
+    f'{CSP_CDN}/npm/chart.js@4.6.1/dist/',
+    f'{CSP_CDN}/npm/@zxing/library@0.21.3/umd/',
+]
+CSP_CDN_STYLES = [f'{CSP_CDN}/npm/bootstrap@5.3.9/dist/css/', f'{CSP_CDN}/npm/bootstrap-icons@1.11.1/font/']
 SECURE_CSP = {
     'default-src': [CSP.SELF],
-    'script-src': [CSP.SELF, CSP.UNSAFE_INLINE, CSP_CDN],
-    'style-src': [CSP.SELF, CSP.UNSAFE_INLINE, CSP_CDN],
-    'font-src': [CSP.SELF, CSP_CDN, 'data:'],
+    'script-src': [CSP.SELF, CSP.NONCE, *CSP_CDN_SCRIPTS],
+    'script-src-attr': [CSP.NONE],
+    'style-src': [CSP.SELF, CSP.UNSAFE_INLINE, *CSP_CDN_STYLES],
+    'font-src': [CSP.SELF, f'{CSP_CDN}/npm/bootstrap-icons@1.11.1/font/', 'data:'],
     'img-src': [CSP.SELF, 'data:', 'blob:'],
     # El Service Worker del POS descarga y cachea los recursos del CDN con fetch()
-    'connect-src': [CSP.SELF, CSP_CDN],
+    'connect-src': [CSP.SELF, *CSP_CDN_SCRIPTS, *CSP_CDN_STYLES],
     'media-src': [CSP.SELF, 'blob:'],
     'worker-src': [CSP.SELF],
     'manifest-src': [CSP.SELF],
     'object-src': [CSP.NONE],
     'base-uri': [CSP.SELF],
+    'form-action': [CSP.SELF, 'https://wa.me', 'https://api.whatsapp.com'],
     'frame-ancestors': [CSP.NONE],
 }
 
@@ -286,3 +302,8 @@ LOGGING = {
         'django.security': {'handlers': ['console'], 'level': 'CRITICAL' if IS_TESTING else 'WARNING', 'propagate': False},
     },
 }
+
+# Activar después de migrar y registrar las terminales.
+SECURE_OFFLINE_ENABLED = os.getenv('SECURE_OFFLINE_ENABLED', 'False').lower() in ('1', 'true', 'yes')
+OFFLINE_CONTEXT_HOURS = min(24, max(1, int(os.getenv('OFFLINE_CONTEXT_HOURS', '8'))))
+OFFLINE_CONTEXT_ISSUANCE_ENABLED = os.getenv('OFFLINE_CONTEXT_ISSUANCE_ENABLED', 'True').lower() in ('1', 'true', 'yes')

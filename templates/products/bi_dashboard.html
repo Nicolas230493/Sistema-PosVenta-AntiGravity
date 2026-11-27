@@ -176,7 +176,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce }}">
     // Datos serializados en la vista con float + json.dumps (nunca Decimal crudo)
     const hourData = {{ sales_hour_data|safe }};
     const topData = {{ top_products|safe }};

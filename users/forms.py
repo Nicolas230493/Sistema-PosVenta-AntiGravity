@@ -1,6 +1,6 @@
 from django import forms
 from django.contrib.auth.models import User, Permission
-from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.password_validation import password_validators_help_text_html, validate_password
 
 from core.decorators import ROLE_ADMIN, ROLE_CASHIER, ROLE_MANAGER, set_user_role, user_role
 
@@ -21,20 +21,26 @@ def _validated_password(form, password, instance):
     return password
 
 ROLE_CHOICES = [
-    (ROLE_CASHIER, 'Cajero/a — vende en el POS y cierra su caja a ciegas'),
-    (ROLE_MANAGER, 'Encargado/a — además caja, anulaciones, devoluciones y reportes'),
-    (ROLE_ADMIN, 'Administrador/a — acceso total: precios, Caja Grande, usuarios'),
+    (ROLE_CASHIER, 'Cajero/a'),
+    (ROLE_MANAGER, 'Encargado/a'),
+    (ROLE_ADMIN, 'Administrador/a'),
 ]
 
 class UserForm(forms.ModelForm):
-    password = forms.CharField(widget=forms.PasswordInput, required=False)
+    password = forms.CharField(
+        label='Contraseña', widget=forms.PasswordInput(attrs={'autocomplete': 'new-password'}), required=False,
+    )
     # SPEC-SEC-23: el rol es el grupo que leen los permisos del sistema
-    role = forms.ChoiceField(choices=ROLE_CHOICES, initial=ROLE_CASHIER, label="Rol")
+    role = forms.ChoiceField(
+        choices=ROLE_CHOICES, initial=ROLE_CASHIER, label='Rol',
+        widget=forms.Select(attrs={'aria-describedby': 'pos-role-help'}),
+    )
     user_permissions = forms.ModelMultipleChoiceField(
         queryset=Permission.objects.all(),
         widget=forms.CheckboxSelectMultiple(attrs={'class': 'form-check-input'}),
         required=False,
-        label="Permisos Específicos"
+        label='Permisos específicos',
+        help_text='Asignan accesos individuales, además del rol que elegiste.',
     )
 
     class Meta:
@@ -47,7 +53,14 @@ class UserForm(forms.ModelForm):
     def __init__(self, *args, actor=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.actor = actor
+        username = self.fields['username']
+        username.label = 'Nombre de usuario'
+        username.help_text = 'Se usa para iniciar sesión. Admite letras, números y los signos @ . + - _.'
+        self.fields['password'].help_text = password_validators_help_text_html()
+        self.fields['is_active'].label = 'Cuenta activa'
+        self.fields['is_active'].help_text = 'Permite iniciar sesión con esta cuenta.'
         if self.instance.pk:
+            self.fields['password'].label = 'Nueva contraseña'
             self.fields['role'].initial = user_role(self.instance)
         if self.instance.is_superuser:
             # El superusuario tiene acceso total con o sin rol
@@ -56,6 +69,11 @@ class UserForm(forms.ModelForm):
         if actor is not None and not actor.is_superuser:
             for name in self.SUPERUSER_ONLY_FIELDS:
                 self.fields.pop(name, None)
+        else:
+            self.fields['is_staff'].label = 'Acceso al administrador de Django'
+            self.fields['is_staff'].help_text = 'También habilita el acceso de Encargado en el POS.'
+            self.fields['is_superuser'].label = 'Superusuario'
+            self.fields['is_superuser'].help_text = 'Otorga todos los permisos, incluido el acceso a la gestión de otros superusuarios.'
         self.order_fields(['username', 'first_name', 'last_name', 'email', 'role'])
 
     def clean_username(self):

@@ -141,7 +141,8 @@ class DynamicLayersTests(TestCase):
 
 class CommandTests(TestCase):
     def test_exit_code_follows_fail_on(self):
-        with self.assertRaises(SystemExit) as ctx:
+        # Sin la lista de aceptados, la capa 2 siempre trae avisos BAJO (tope de balanza, packs)
+        with mock.patch('core.audit.findings.ACCEPTED', []), self.assertRaises(SystemExit) as ctx:
             call_command('audit_system_bugs', '--layers', '2', '--no-sandbox', '--quiet', '--fail-on', 'BAJO')
         self.assertEqual(ctx.exception.code, 1)
         # Solo hallazgos estáticos BAJO..ALTO en la capa 2 de este código: con --fail-on CRÍTICO no falla

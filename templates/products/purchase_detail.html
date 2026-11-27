@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+
+{% block page_title %}Detalle de compra{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Compra #{{ purchase.pk }}</h2>
+        <p>{{ purchase.supplier.name }}</p>
+    </div>
+    <a href="{% url 'products:purchase_list' %}" class="btn btn-outline-secondary">
+        <i class="bi bi-arrow-left me-2" aria-hidden="true"></i>Volver al historial
+    </a>
+</div>
+
+<div class="panel mb-3">
+    <div class="panel-body">
+        <dl class="row g-2 mb-0">
+            <div class="col-md-4">
+                <dt>Factura</dt>
+                <dd class="mono mb-0">{{ purchase.invoice_number|default:'Sin número' }}</dd>
+            </div>
+            <div class="col-md-4">
+                <dt>Fecha</dt>
+                <dd class="num mb-0">{{ purchase.date|date:'d/m/Y H:i' }}</dd>
+            </div>
+            <div class="col-md-4">
+                <dt>Registrada por</dt>
+                <dd class="mb-0">{{ purchase.user.get_username|default:'—' }}</dd>
+            </div>
+        </dl>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th scope="col">Producto</th>
+                    <th scope="col" class="text-end">Cantidad</th>
+                    <th scope="col" class="text-end">Costo unitario</th>
+                    <th scope="col" class="text-end">Subtotal</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in items %}
+                <tr>
+                    <td>{{ item.product.name }}</td>
+                    <td class="text-end num">{{ item.quantity|floatformat:'-3' }} {{ item.product.get_unit_display }}</td>
+                    <td class="text-end num">${{ item.cost_price|floatformat:'2' }}</td>
+                    <td class="text-end num">${{ item.subtotal|floatformat:'2' }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4" class="empty-state">Esta compra no tiene productos registrados.</td></tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr class="fw-bold">
+                    <th scope="row" colspan="3" class="text-end">Total de la compra</th>
+                    <td class="text-end num">${{ purchase.total_amount|floatformat:'2' }}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -214,7 +214,7 @@ def protected_writes(report, fx):
         with isolated():
             try:
                 client.post('/users/create/', {'username': 'audit_nuevo', 'role': 'Administradores', 'is_active': 'on',
-                                               'password1': 'Xk29!pqLm0', 'password2': 'Xk29!pqLm0'})
+                                               'password': 'Xk29!pqLm0-Audit'})
             except Exception as e:
                 results[(role, 'usuarios')] = f'500 {e}'
             else:

@@ -1,9 +1,11 @@
 from django.urls import path
 from django.contrib.auth import views as auth_views
+from sales import offline_views
 from . import views
 from .forms import ThrottledAuthenticationForm
 
 urlpatterns = [
+    path('api/pos/offline/sync/', offline_views.sync, name='secure_offline_sync'),
     path('', views.dashboard_view, name='dashboard'),
     path('search/', views.global_search, name='global_search'),
     path('cuenta-expirada/', views.cuenta_expirada, name='cuenta_expirada'),

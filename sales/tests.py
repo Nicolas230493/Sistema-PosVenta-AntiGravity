@@ -137,6 +137,10 @@ class POSTestCase(TestCase):
         self.assertEqual(self.product.stock, 8)
 
     def test_sale_pdf_and_thermal_ticket_exports_return_pdf(self):
+        from core.models import ConfiguracionSistema
+        config = ConfiguracionSistema.get_config()
+        config.arqueo_ciego = False
+        config.save(update_fields=['arqueo_ciego'])
         sale = Sale.objects.create(
             user=self.user,
             customer=self.customer,
@@ -579,6 +583,7 @@ class MixedPaymentAndReservationTests(TestCase):
         self.assertEqual((ledger.entry_type, ledger.amount), ('DEBT', Decimal('4000.00')))
 
     def test_cancelling_mixed_sale_reverts_current_account_portion(self):
+        from django.core.exceptions import PermissionDenied
         from sales.services import cancel_sale
         self._post([
             {'method_id': self.cash.id, 'amount': '1000'},
@@ -586,7 +591,10 @@ class MixedPaymentAndReservationTests(TestCase):
         ])
         sale = Sale.objects.get()
 
-        cancel_sale(sale=sale, user=self.user, reason='Error de carga')
+        with self.assertRaises(PermissionDenied):
+            cancel_sale(sale=sale, user=self.user, reason='Error de carga')
+        manager = User.objects.create_user(username='encargado_anulacion', is_staff=True)
+        cancel_sale(sale=sale, user=manager, reason='Error de carga')
 
         self.customer.refresh_from_db()
         sale.refresh_from_db()

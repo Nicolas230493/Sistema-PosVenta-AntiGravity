@@ -1,44 +1,79 @@
 {% extends 'base.html' %}
-{% load widget_tweaks %}
 
 {% block page_title %}{{ title }}{% endblock %}
 
 {% block content %}
-<div class="panel form-panel is-narrow">
-    <div class="panel-head">
-        <h3 class="section-title"><i class="bi bi-person-gear"></i>{{ title }}</h3>
-    </div>
+<div class="panel form-panel">
     <div class="panel-body">
         <form method="post">
             {% csrf_token %}
-            {% for field in form %}
-                <div class="mb-3">
-                    {% if field.widget_type == 'checkbox' %}
-                    <div class="form-check">
-                        {% render_field field class="form-check-input" %}
-                        <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {% if form.errors %}
+            <div class="alert alert-danger" role="alert">Revisá los campos marcados antes de guardar.</div>
+            {% endif %}
+            {{ form.non_field_errors }}
+
+            <fieldset class="mb-4">
+                <legend class="h5">Datos de acceso</legend>
+                <div class="row g-3">
+                    <div class="col-md-6">{% include 'users/user_field.html' with field=form.username %}</div>
+                    <div class="col-md-6">
+                        {% if form.instance.pk %}
+                            {% include 'users/user_field.html' with field=form.password hint='Dejá este campo vacío para conservar la contraseña actual.' %}
+                        {% else %}
+                            {% include 'users/user_field.html' with field=form.password required=True %}
+                        {% endif %}
                     </div>
-                    {% elif field.widget_type == 'checkboxselectmultiple' %}
-                    <span class="form-label d-block">{{ field.label }}</span>
-                    <div class="well" style="max-height: 16rem; overflow-y: auto">
-                        {% for option in field %}
-                        <div class="form-check small">
-                            {{ option.tag }}
-                            <label class="form-check-label" for="{{ option.id_for_label }}">{{ option.choice_label }}</label>
-                        </div>
-                        {% endfor %}
-                    </div>
-                    {% else %}
-                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-                    {% if field.widget_type == 'select' %}{% render_field field class="form-select" %}{% else %}{% render_field field class="form-control" %}{% endif %}
-                    {% endif %}
-                    {% for error in field.errors %}
-                    <div class="field-error">{{ error }}</div>
-                    {% endfor %}
+                    <div class="col-12">{% include 'users/user_field.html' with field=form.is_active %}</div>
                 </div>
-            {% endfor %}
+            </fieldset>
+
+            <fieldset class="mb-4">
+                <legend class="h5">Rol en el POS</legend>
+                {% include 'users/user_field.html' with field=form.role %}
+                <dl id="pos-role-help" class="well small mb-0 mt-3">
+                    <dt>Cajero/a</dt>
+                    <dd>Registra ventas y opera su caja.</dd>
+                    <dt>Encargado/a</dt>
+                    <dd>También autoriza devoluciones y anulaciones, ajusta stock y consulta reportes de caja.</dd>
+                    <dt>Administrador/a</dt>
+                    <dd class="mb-0">También gestiona usuarios, precios y Caja Grande.</dd>
+                </dl>
+            </fieldset>
+
+            <fieldset class="mb-4">
+                <legend class="h5">Datos personales <small class="text-muted fw-normal">(opcionales)</small></legend>
+                <div class="row g-3">
+                    <div class="col-md-6">{% include 'users/user_field.html' with field=form.first_name %}</div>
+                    <div class="col-md-6">{% include 'users/user_field.html' with field=form.last_name %}</div>
+                    <div class="col-md-6">{% include 'users/user_field.html' with field=form.email %}</div>
+                </div>
+            </fieldset>
+
+            {% if form.is_staff %}
+            <details class="well mb-4"{% if form.is_staff.errors or form.is_superuser.errors or form.user_permissions.errors or form.is_staff.value or form.is_superuser.value or form.user_permissions.value %} open{% endif %}>
+                <summary class="fw-semibold">Permisos avanzados</summary>
+                <div class="d-grid gap-3 mt-3">
+                    {% include 'users/user_field.html' with field=form.is_staff %}
+                    {% include 'users/user_field.html' with field=form.is_superuser %}
+                    <fieldset aria-describedby="{{ form.user_permissions.auto_id }}_helptext">
+                        <legend class="h6">{{ form.user_permissions.label }}</legend>
+                        <p class="form-text mt-0" id="{{ form.user_permissions.auto_id }}_helptext">{{ form.user_permissions.help_text }}</p>
+                        <div class="overflow-auto border rounded p-2" style="max-height: 16rem">
+                            {% for option in form.user_permissions %}
+                            <div class="form-check small">
+                                {{ option.tag }}
+                                <label class="form-check-label" for="{{ option.id_for_label }}">{{ option.choice_label }}</label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% if form.user_permissions.errors %}<div class="field-error">{{ form.user_permissions.errors }}</div>{% endif %}
+                    </fieldset>
+                </div>
+            </details>
+            {% endif %}
+
             <div class="form-actions">
-                <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle me-2"></i>Guardar</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle me-2" aria-hidden="true"></i>{% if form.instance.pk %}Guardar cambios{% else %}Crear usuario{% endif %}</button>
                 <a href="{% url 'users:user_list' %}" class="btn btn-outline-secondary">Cancelar</a>
             </div>
         </form>

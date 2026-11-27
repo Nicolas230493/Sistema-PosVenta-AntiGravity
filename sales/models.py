@@ -1,3 +1,4 @@
+from uuid import uuid4
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.db import models
@@ -176,3 +177,66 @@ class Promotion(models.Model):
     class Meta:
         verbose_name = "Promoción"
         verbose_name_plural = "Promociones"
+
+
+class POSTerminal(models.Model):
+    uuid = models.UUIDField(unique=True, default=uuid4, editable=False)
+    name = models.CharField(max_length=100)
+    credential_digest = models.CharField(max_length=64, editable=False)
+    registered_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(null=True)
+    revoked_at = models.DateTimeField(null=True)
+
+    def __str__(self):
+        return self.name
+
+
+class OfflineContext(models.Model):
+    uuid = models.UUIDField(unique=True, default=uuid4, editable=False)
+    operator = models.ForeignKey(User, on_delete=models.PROTECT)
+    terminal = models.ForeignKey(POSTerminal, on_delete=models.PROTECT)
+    cash_session = models.ForeignKey(CashSession, on_delete=models.PROTECT)
+    issued_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    schema_version = models.PositiveSmallIntegerField(default=2)
+    revoked_at = models.DateTimeField(null=True)
+    last_seen_at = models.DateTimeField(null=True)
+    announced_pending = models.PositiveIntegerField(default=0)
+
+
+class OfflineOperation(models.Model):
+    operation_id = models.UUIDField(unique=True)
+    context = models.ForeignKey(OfflineContext, null=True, on_delete=models.PROTECT)
+    terminal = models.ForeignKey(POSTerminal, null=True, on_delete=models.PROTECT)
+    intake_terminal = models.ForeignKey(
+        POSTerminal, null=True, on_delete=models.PROTECT, related_name='offline_intake',
+    )
+    synced_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    payload = models.JSONField()
+    payload_hash = models.CharField(max_length=64)
+    status = models.CharField(max_length=16)
+    sale = models.OneToOneField(Sale, null=True, on_delete=models.PROTECT)
+    received_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(auto_now=True)
+    error_code = models.CharField(max_length=40, blank=True)
+    error_detail = models.CharField(max_length=300, blank=True)
+
+
+class OfflineConflict(models.Model):
+    operation = models.ForeignKey(OfflineOperation, related_name='conflicts', on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    submitted_hash = models.CharField(max_length=64)
+    submitted_payload = models.JSONField(null=True)
+    detected_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True)
+    resolved_by = models.ForeignKey(User, null=True, on_delete=models.PROTECT)
+    resolution = models.CharField(max_length=24, blank=True)
+    notes = models.TextField(blank=True)
+    reference = models.CharField(max_length=120, blank=True)
+    history = models.JSONField(default=list, editable=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=['operation', 'code', 'submitted_hash'], name='offline_conflict_once',
+        )]

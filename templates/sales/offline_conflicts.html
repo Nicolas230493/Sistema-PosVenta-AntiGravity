@@ -1,0 +1,149 @@
+{% extends 'base.html' %}
+{% load l10n %}
+{% block page_title %}Conciliación offline{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Conciliación offline</h2>
+        <p>Ventas hechas sin conexión que el servidor no pudo registrar solas. Nada se borra: cada decisión queda en el historial.</p>
+    </div>
+    <span class="chip {% if open_count %}is-warn{% else %}is-ok{% endif %}">
+        <i class="bi bi-{% if open_count %}exclamation-triangle{% else %}check2-circle{% endif %} me-1"></i>
+        <span class="num">{{ open_count }}</span> abierto{{ open_count|pluralize }}
+    </span>
+</div>
+
+<div class="panel mb-3">
+    <div class="panel-body">
+        <form method="get" class="filter-bar">
+            <div>
+                <label class="form-label" for="f-state">Estado</label>
+                <select name="state" id="f-state" class="form-select">
+                    <option value="">Todos</option>
+                    <option value="open" {% if request.GET.state == 'open' %}selected{% endif %}>Abiertos</option>
+                    <option value="resolved" {% if request.GET.state == 'resolved' %}selected{% endif %}>Resueltos</option>
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="f-code">Motivo</label>
+                <select name="code" id="f-code" class="form-select">
+                    <option value="">Todos</option>
+                    {% for code, label in code_choices %}
+                    <option value="{{ code }}" {% if request.GET.code == code %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="form-label" for="f-date">Fecha</label>
+                <input type="date" name="date" id="f-date" class="form-control" value="{{ request.GET.date }}">
+            </div>
+            <div>
+                <label class="form-label" for="f-cash">Caja N.º</label>
+                <input type="number" min="1" name="cash" id="f-cash" class="form-control" value="{{ request.GET.cash|unlocalize }}">
+            </div>
+            <div>
+                <label class="form-label" for="f-terminal">Terminal (ID)</label>
+                <input type="number" min="1" name="terminal" id="f-terminal" class="form-control" value="{{ request.GET.terminal|unlocalize }}">
+            </div>
+            <div>
+                <label class="form-label" for="f-operator">Usuario (ID)</label>
+                <input type="number" min="1" name="operator" id="f-operator" class="form-control" value="{{ request.GET.operator|unlocalize }}">
+            </div>
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+                {% if request.GET %}<a href="{% url 'sales:offline_conflicts' %}" class="btn btn-outline-secondary">Limpiar</a>{% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+
+{% for conflict in conflicts %}
+<section class="panel mb-3" aria-labelledby="conflict-{{ conflict.pk|unlocalize }}">
+    <div class="panel-head d-flex flex-wrap align-items-center gap-2">
+        <h3 class="h6 mb-0 flex-grow-1" id="conflict-{{ conflict.pk|unlocalize }}">
+            <span class="chip mono me-1">#{{ conflict.pk|stringformat:"05d" }}</span>{{ conflict.label }}
+        </h3>
+        {% if conflict.resolved_at %}
+            <span class="chip {% if conflict.resolution == 'ACCEPT' %}is-ok{% elif conflict.resolution == 'REJECT' %}is-danger{% endif %}">{{ conflict.resolution_label }}</span>
+        {% else %}
+            <span class="chip is-warn">Abierto</span>
+        {% endif %}
+        <span class="small text-body-secondary">{{ conflict.detected_at|date:"d/m/Y H:i" }}</span>
+    </div>
+    <div class="panel-body">
+        {% if conflict.detail %}<p class="mb-2"><i class="bi bi-info-circle me-1"></i>{{ conflict.detail }}</p>{% endif %}
+        <dl class="row small mb-2">
+            <dt class="col-sm-3">Terminal</dt>
+            <dd class="col-sm-9">{{ conflict.operation.terminal|default:"Sin verificar" }}{% if conflict.operation.intake_terminal %} · recibida desde {{ conflict.operation.intake_terminal }}{% endif %}</dd>
+            <dt class="col-sm-3">Usuario que vendió</dt>
+            <dd class="col-sm-9">{{ conflict.operation.context.operator|default:"Sin verificar" }}</dd>
+            <dt class="col-sm-3">Caja</dt>
+            <dd class="col-sm-9">
+                {% if conflict.operation.context %}<span class="num">#{{ conflict.operation.context.cash_session_id|unlocalize }}</span>{% if conflict.cash_closed %} <span class="chip">Cerrada</span>{% endif %}{% else %}Sin verificar{% endif %}
+            </dd>
+            {% if conflict.operation.sale %}
+            <dt class="col-sm-3">Venta</dt>
+            <dd class="col-sm-9"><span class="chip mono">#{{ conflict.operation.sale_id|stringformat:"05d" }}</span></dd>
+            {% endif %}
+            {% if show_payload and conflict.payload_view.client_total %}
+            <dt class="col-sm-3">Total cobrado</dt>
+            <dd class="col-sm-9 num">${{ conflict.payload_view.client_total|floatformat:"2g" }}</dd>
+            {% endif %}
+            {% if conflict.payload_view.created_at_client %}
+            <dt class="col-sm-3">Hora declarada por el equipo</dt>
+            <dd class="col-sm-9 mono">{{ conflict.payload_view.created_at_client }}</dd>
+            {% endif %}
+            <dt class="col-sm-3">Operación</dt>
+            <dd class="col-sm-9 mono text-break">{{ conflict.operation.operation_id }}</dd>
+        </dl>
+
+        {% if show_payload %}
+        <details class="mb-2"><summary>Contenido recibido</summary><pre class="small mb-0 mt-2">{{ conflict.payload_view }}</pre></details>
+        {% endif %}
+        {% if conflict.history_view %}
+        <details class="mb-2"><summary>Historial ({{ conflict.history_view|length }})</summary>
+            <ul class="small mb-0 mt-2">{% for event in conflict.history_view %}
+                <li>{{ event.at|slice:":16" }} · Usuario #{{ event.actor_id|unlocalize }} · {{ event.label }}{% if show_payload %} · {{ event.notes }}{% if event.reference %} ({{ event.reference }}){% endif %}{% endif %}</li>
+            {% endfor %}</ul>
+        </details>
+        {% endif %}
+
+        {% if conflict.resolved_at %}
+            <p class="small mb-0">{{ conflict.resolution_label }} por {{ conflict.resolved_by }} el {{ conflict.resolved_at|date:"d/m/Y H:i" }}{% if show_payload and conflict.reference %} · {{ conflict.reference }}{% endif %}</p>
+        {% elif can_resolve %}
+            <form method="post" class="border-top pt-3 mt-2">{% csrf_token %}
+                <input type="hidden" name="conflict" value="{{ conflict.pk|unlocalize }}">
+                {% if conflict.notes and show_payload %}<p class="small">Nota de revisión: {{ conflict.notes }}</p>{% endif %}
+                <div class="row g-2 mb-2">
+                    <div class="col-md-8">
+                        <label class="form-label" for="notes-{{ conflict.pk|unlocalize }}">Motivo de la decisión</label>
+                        <textarea class="form-control" id="notes-{{ conflict.pk|unlocalize }}" name="notes" rows="2" maxlength="2000" required></textarea>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="ref-{{ conflict.pk|unlocalize }}">Referencia (otro circuito)</label>
+                        <input class="form-control" id="ref-{{ conflict.pk|unlocalize }}" name="reference" maxlength="120">
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    {% if conflict.can_accept %}
+                    <button class="btn btn-success" name="decision" value="ACCEPT" title="Registra la venta en la Caja #{{ conflict.operation.context.cash_session_id|unlocalize }} con los precios con que se cobró">
+                        <i class="bi bi-check2-circle me-1"></i>Registrar venta
+                    </button>
+                    {% elif conflict.cash_closed and conflict.code in 'PRICE_CONFLICT STOCK_CONFLICT PRODUCT_DISABLED PAYMENT_CONFLICT CONTEXT_EXPIRED SALE_REJECTED INVALID_SALE_DATA' %}
+                    <span class="small text-body-secondary align-self-center">La caja ya cerró: no se puede registrar acá. Usá «Resuelta por otro circuito».</span>
+                    {% endif %}
+                    <button class="btn btn-outline-secondary" name="decision" value="REVIEW">Pedir revisión</button>
+                    <button class="btn btn-outline-primary" name="decision" value="EXTERNAL">Resuelta por otro circuito</button>
+                    <button class="btn btn-outline-danger" name="decision" value="REJECT">Rechazar</button>
+                </div>
+            </form>
+        {% endif %}
+    </div>
+</section>
+{% empty %}
+<div class="panel"><div class="panel-body text-center py-5">
+    <i class="bi bi-cloud-check fs-1 d-block mb-2"></i>
+    <p class="mb-0">Sin casos para esos filtros.</p>
+</div></div>
+{% endfor %}
+{% endblock %}

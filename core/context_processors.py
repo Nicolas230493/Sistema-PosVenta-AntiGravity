@@ -41,6 +41,7 @@ def global_config_processor(request):
     config = ConfiguracionSistema.get_config()
     return {
         'config': config,
+        'secure_offline_enabled': settings.SECURE_OFFLINE_ENABLED,
         # Mismo criterio de rol que las vistas (Superuser o grupo Administrador/Administradores)
         'es_admin': bool(authenticated and es_administrador(user)),
         # SPEC-27: Encargado o Administrador (gestión de inventario, compras, exportaciones)

@@ -20,8 +20,22 @@
             request.onsuccess = () => {
                 const db = request.result;
                 if (!db.objectStoreNames.contains(QUEUE_STORE)) { db.close(); resolve(0); return; }
-                const count = db.transaction(QUEUE_STORE, 'readonly').objectStore(QUEUE_STORE).count();
-                count.onsuccess = () => { db.close(); resolve(count.result); };
+                const store = db.transaction(QUEUE_STORE, 'readonly').objectStore(QUEUE_STORE);
+                const secure = window.IMPULSO_SECURE_OFFLINE;
+                let owner = null;
+                try { owner = JSON.parse(sessionStorage.getItem('impulso-offline-context') || 'null'); } catch (e) { /* sin contexto */ }
+                if (secure && (!owner || secure.operator !== owner.operator_id || !store.indexNames.contains('operator_id'))) {
+                    db.close(); resolve(0); return;
+                }
+                const count = secure ? store.index('operator_id').getAll(owner.operator_id) : store.getAll();
+                count.onsuccess = () => {
+                    db.close();
+                    const pending = count.result.filter((entry) => secure
+                        ? entry.terminal_id === owner.terminal_id && entry.cash_session_id === owner.cash_session_id
+                            && ['PENDING', 'SYNCING', 'RETRY_PENDING'].includes(entry.queue_state)
+                        : !entry.schema_version && !entry.legacyArchived);
+                    resolve(pending.length);
+                };
                 count.onerror = () => { db.close(); resolve(0); };
             };
         });

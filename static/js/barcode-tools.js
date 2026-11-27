@@ -15,10 +15,17 @@
     const REPEAT_WINDOW_MS = 1500;
 
     // SPEC-32: un código escaneado coincide con un SKU sin distinguir mayúsculas (bsa-0015 = BSA-0015)
+    // Un lector en modo UPC-A manda 12 dígitos del EAN-13 que empieza con 0: también coincide.
     function sameCode(a, b) {
         const left = String(a == null ? '' : a).trim().toUpperCase();
-        return left !== '' && left === String(b == null ? '' : b).trim().toUpperCase();
+        const right = String(b == null ? '' : b).trim().toUpperCase();
+        if (left === '') return false;
+        if (left === right) return true;
+        const upc = /^\d{12}$/;
+        return (upc.test(left) && right === `0${left}`) || (upc.test(right) && left === `0${right}`);
     }
+
+    const MAX_SCALE_PIECES = 99;  // igual que products/barcodes.py
 
     // ---------- EAN-13 y etiquetas de balanza ----------
     function ean13CheckDigit(first12) {
@@ -44,14 +51,20 @@
     }
 
     /** Cantidad (kg o unidades) que representa la etiqueta. product: {price, fractional} */
-    /** Producto por unidad en modo peso: el valor son unidades (balanzas que cuentan piezas). null si el valor es 0. */
+    /**
+     * Producto por unidad en modo peso: el valor son unidades (balanzas que cuentan piezas, hasta
+     * MAX_SCALE_PIECES). null si la etiqueta no sirve para el producto (igual que products/barcodes.py).
+     */
     function scaleQuantity(label, product) {
         if (!(label.value > 0)) return null;
         if (label.mode === 'importe') {
             const price = Number(product.price);
-            return price > 0 ? Math.round((label.value / price) * 1000) / 1000 : null;
+            if (!(price > 0)) return null;
+            const quantity = Math.round((label.value / price) * 1000) / 1000;
+            return product.fractional || Number.isInteger(quantity) ? quantity : null;
         }
-        return product.fractional ? label.value / 1000 : label.value;
+        if (product.fractional) return label.value / 1000;
+        return label.value > MAX_SCALE_PIECES ? null : label.value;
     }
 
     // ---------- Cámara ----------

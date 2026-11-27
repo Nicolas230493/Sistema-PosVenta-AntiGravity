@@ -11,7 +11,7 @@
 
     const cfg = window.POS_OFFLINE_CONFIG || {};
     const DB_NAME = 'ImpulsoPOS_DB';
-    const DB_VERSION = 1;
+    const DB_VERSION = cfg.secure ? 2 : undefined;
     const CATALOG_STORE = 'catalog_cache';
     const QUEUE_STORE = 'offline_sales_queue';
     const LEGACY_DB_NAME = 'impulso-pos';  // SPEC-SYNC-05 (v1), se migra y elimina
@@ -33,12 +33,18 @@
 
     let syncing = false;
     let submitting = false;
+    let secureContext = null;
+    let secureOwner = null;
+    let identityActive = true;
+    let retryTimer = null;
+    let authBlocked = false;
+    const contextKey = 'impulso-offline-context';
     let syncError = '';  // último error de sincronización a nivel lote (sesión vencida, 403, 5xx)
 
     // ---------- IndexedDB ----------
     function openDB() {
         return new Promise((resolve, reject) => {
-            const request = indexedDB.open(DB_NAME, DB_VERSION);
+            const request = DB_VERSION ? indexedDB.open(DB_NAME, DB_VERSION) : indexedDB.open(DB_NAME);
             request.onupgradeneeded = () => {
                 const db = request.result;
                 if (!db.objectStoreNames.contains(CATALOG_STORE)) {
@@ -46,6 +52,12 @@
                 }
                 if (!db.objectStoreNames.contains(QUEUE_STORE)) {
                     db.createObjectStore(QUEUE_STORE, { keyPath: 'client_uuid' });
+                }
+                if (cfg.secure) {
+                    const store = request.transaction.objectStore(QUEUE_STORE);
+                    for (const key of ['operator_id', 'terminal_id', 'cash_session_id', 'queue_state', 'created_at_client']) {
+                        if (!store.indexNames.contains(key)) store.createIndex(key, key);
+                    }
                 }
             };
             request.onsuccess = () => resolve(request.result);
@@ -59,10 +71,16 @@
             const tx = db.transaction(storeName, mode);
             const store = tx.objectStore(storeName);
             let result;
-            Promise.resolve(fn(store)).then((value) => { result = value; });
+            let callbackError;
+            Promise.resolve().then(() => fn(store)).then((value) => {
+                result = value;
+            }).catch((error) => {
+                callbackError = error;
+                try { tx.abort(); } catch (abortError) { reject(error); }
+            });
             tx.oncomplete = () => { db.close(); resolve(result); };
             tx.onerror = () => { db.close(); reject(tx.error); };
-            tx.onabort = () => { db.close(); reject(tx.error); };
+            tx.onabort = () => { db.close(); reject(callbackError || tx.error); };
         });
     }
 
@@ -103,12 +121,55 @@
         try {
             const legacy = await readLegacyQueue();
             if (legacy === null) return;  // no se pudo leer: se conserva para el próximo intento
-            for (const entry of legacy) await queue.put(normalizeEntry(entry));
-            indexedDB.deleteDatabase(LEGACY_DB_NAME);
+            if (cfg.secure) {
+                const existing = new Set((await queue.all()).map((entry) => entry.client_uuid));
+                for (const entry of legacy) {
+                    const id = entry.client_uuid || await stableLegacyId(entry);
+                    if (!existing.has(id)) {
+                        await queue.put({ ...normalizeEntry(entry), client_uuid: id });
+                        existing.add(id);
+                    }
+                }
+                return;
+            }
+            const existing = new Set((await queue.all()).map((entry) => entry.client_uuid));
+            for (const entry of legacy) {
+                if (!existing.has(entry.client_uuid)) {
+                    await queue.put({ ...normalizeEntry(entry), legacySource: true });
+                }
+            }
+            // Retain the source database for recovery and inspection.
         } catch (e) { /* se reintenta en la próxima carga */ }
     })();
 
     // ---------- Utilidades ----------
+    // Aviso en pantalla (sin alert(): traba el lector de códigos y el flujo de cobro)
+    function notify(message, tone = 'warning') {
+        let box = document.getElementById('pos-offline-notice');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'pos-offline-notice';
+            box.setAttribute('role', 'status');
+            box.setAttribute('aria-live', 'assertive');
+            box.style.cssText = 'position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);z-index:2000;'
+                + 'max-width:min(560px,calc(100vw - 2rem));box-shadow:0 .5rem 1.5rem rgba(0,0,0,.35);';
+            document.body.appendChild(box);
+        }
+        box.className = `alert alert-${tone} d-flex align-items-start gap-2 mb-0`;
+        box.replaceChildren();
+        const text = document.createElement('div');
+        text.className = 'flex-grow-1';
+        text.textContent = message;
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'btn-close';
+        close.setAttribute('aria-label', 'Cerrar aviso');
+        close.addEventListener('click', () => box.remove());
+        box.append(text, close);
+        clearTimeout(notify.timer);
+        notify.timer = setTimeout(() => box.remove(), tone === 'danger' ? 20000 : 8000);
+    }
+
     function uuidv4() {
         if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
         const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -137,6 +198,10 @@
     }
 
     // Ventas guardadas por la versión anterior usaban "cart" en lugar de "items"
+    function isLegacyPending(entry) {
+        return !entry.schema_version && !entry.legacyArchived;
+    }
+
     function normalizeEntry(entry) {
         const { cart, ...rest } = entry;
         return { ...rest, items: entry.items || cart || [] };
@@ -182,10 +247,18 @@
 
     async function renderIndicator() {
         let pending = [];
-        try { pending = await queue.all(); } catch (e) { /* IndexedDB no disponible */ }
+        try { pending = cfg.secure ? await ownEntries() : (await queue.all()).filter(isLegacyPending); } catch (e) { /* IndexedDB no disponible */ }
         const failed = pending.filter((s) => s.last_error);
+        const review = cfg.secure ? pending.filter((entry) =>
+            ['CONFLICT', 'REJECTED'].includes(entry.queue_state)).length : 0;
+        const resolved = cfg.secure ? pending.filter((entry) => entry.queue_state === 'RESOLVED').length : 0;
+        const activeCount = pending.length - review - resolved;
         // SPEC-PROD-30 §30.3.1: el servidor no deja cerrar la caja con ventas en la cola de algún equipo
-        if (window.ImpulsoDevice) window.ImpulsoDevice.report(pending.length);
+        if (!cfg.secure && window.ImpulsoDevice) window.ImpulsoDevice.report(pending.length);
+        const scope = document.getElementById('pos-offline-scope');
+        if (cfg.secure && scope) scope.textContent = secureContext
+            ? `${secureContext.terminal_name} · ${secureContext.operator_name} · Caja #${secureContext.cash_session_id} · Pendientes: ${activeCount}${review ? ` · En revisión: ${review}` : ''}${resolved ? ` · Tratadas: ${resolved}` : ''}`
+            : 'Modo offline pendiente de autorización';
 
         if (navigator.onLine) {
             setBadge(ui.netBadge, 'is-online');
@@ -204,7 +277,7 @@
             }
         }
         if (ui.syncButton) {
-            ui.syncButton.classList.toggle('d-none', !pending.length);
+            ui.syncButton.classList.toggle('d-none', !activeCount);
             ui.syncButton.disabled = syncing || !navigator.onLine;
             ui.syncButton.innerHTML = syncing
                 ? '<span class="spinner-border spinner-border-sm me-1"></span>Sincronizando…'
@@ -242,7 +315,7 @@
         await queue.put(sale);
         if (typeof window.posResetSale === 'function') window.posResetSale();
         await renderIndicator();
-        alert('Sin conexión: la venta se guardó en este equipo y se sincronizará automáticamente al volver internet.');
+        notify('Sin conexión: la venta se guardó en este equipo y se sincronizará automáticamente al volver internet.');
     }
 
     async function postSale(formData) {
@@ -270,11 +343,21 @@
         const formData = new FormData(form);
         const sale = saleFromForm(formData, clientUuid);
         if (!sale.items.length) {
-            alert('El carrito está vacío.');
+            notify('El carrito está vacío.');
             return;
         }
 
         submitting = true;
+        if (cfg.secure) {
+            try {
+                await handleSecureSale(formData, sale);
+            } catch (error) {
+                notify('No se pudo guardar ni confirmar la venta. Revisá el indicador de sincronización antes de volver a cobrar.', 'danger');
+            } finally {
+                submitting = false;
+            }
+            return;
+        }
         try {
             if (!navigator.onLine) {
                 await saveOffline(sale);
@@ -304,14 +387,14 @@
                 // se guarda localmente; el client_uuid evita duplicados al sincronizar.
                 await saveOffline(sale);
                 if (response.redirected) {
-                    alert('Su sesión expiró. Vuelva a iniciar sesión para sincronizar las ventas guardadas.');
+                    notify('Tu sesión expiró. Volvé a iniciar sesión para sincronizar las ventas guardadas.', 'danger');
                     window.location.href = response.url;
                 }
                 return;
             }
-            alert(response.status === 403
+            notify(response.status === 403
                 ? 'El servidor rechazó la venta (403): su usuario no tiene permiso para vender. Consulte al administrador.'
-                : `No se pudo registrar la venta (error ${response.status}). Recargue la página e intente nuevamente.`);
+                : `No se pudo registrar la venta (error ${response.status}). Recargá la página e intentá nuevamente.`, 'danger');
         } catch (error) {
             // Timeout o fallo de red
             await saveOffline(sale);
@@ -336,10 +419,11 @@
     }
 
     async function syncQueue() {
+        if (cfg.secure) return syncSecure();
         if (syncing || !navigator.onLine || !cfg.syncUrl) return;
         await legacyMigration;
         let pending;
-        try { pending = await queue.all(); } catch (e) { return; }
+        try { pending = (await queue.all()).filter(isLegacyPending); } catch (e) { return; }
         if (!pending.length) { renderIndicator(); return; }
 
         syncing = true;
@@ -370,7 +454,8 @@
                     const entry = byUuid[result.client_uuid];
                     if (!entry) continue;
                     if (result.status === 'created' || result.status === 'duplicate') {
-                        await queue.remove(result.client_uuid);
+                        if (entry.legacySource) await queue.put({ ...entry, legacyArchived: true });
+                        else await queue.remove(result.client_uuid);
                     } else {
                         entry.last_error = result.error || 'Error desconocido';
                         await queue.put(entry);
@@ -392,11 +477,289 @@
     if (ui.syncButton) {
         ui.syncButton.addEventListener('click', () => {
             if (!navigator.onLine) {
-                alert('Todavía no hay conexión. Las ventas se sincronizarán solas al volver internet.');
+                notify('Todavía no hay conexión. Las ventas se sincronizarán solas al volver internet.');
                 return;
             }
             syncQueue();
         });
+    }
+
+    // ---------- Protocolo versionado ----------
+    async function stableLegacyId(entry) {
+        const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(entry))));
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        const hex = [...bytes.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    }
+
+    function restoreIdentity() {
+        try {
+            const stored = JSON.parse(sessionStorage.getItem(contextKey) || 'null');
+            if (!stored || (!cfg.shell && stored.operator_id !== cfg.operatorId)) {
+                sessionStorage.removeItem(contextKey);
+                return;
+            }
+            secureOwner = stored;
+            if (cfg.shell || stored.cash_session_id === cfg.cashId) secureContext = stored;
+        } catch (error) { /* Los contextos se pueden volver a emitir con conexión. */ }
+    }
+
+    async function postJSON(url, payload) {
+        if (!identityActive) throw new Error('La sesión del POS terminó.');
+        const response = await fetch(url, {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'manual',
+            signal: AbortSignal.timeout(SALE_TIMEOUT_MS),
+            headers: {
+                'Content-Type': 'application/json', 'X-CSRFToken': csrfToken(),
+            },
+            body: JSON.stringify(payload),
+        });
+        if (response.type === 'opaqueredirect' || response.status === 401 || response.status === 403) {
+            throw new SyncHttpError(response);
+        }
+        if (!response.ok) throw new Error('Sin respuesta válida del servidor.');
+        return response.json();
+    }
+
+    async function refreshSecureContext() {
+        if (!identityActive || !navigator.onLine || cfg.shell) return;
+        try {
+            const next = await postJSON(cfg.contextUrl, {});
+            if (!identityActive) return;
+            if (next.operator_id !== cfg.operatorId || next.cash_session_id !== cfg.cashId) {
+                window.location.replace(cfg.posUrl);
+                return;
+            }
+            secureContext = secureOwner = next;
+            sessionStorage.setItem(contextKey, JSON.stringify({
+                ...next, csrf_token: undefined,
+            }));
+            setCsrfToken(next.csrf_token);
+            authBlocked = false;
+        } catch (error) {
+            if (error instanceof SyncHttpError) {
+                secureContext = null;
+                syncError = error.message;
+            }
+        }
+    }
+
+    async function ownEntries() {
+        const owner = secureOwner;
+        if (!owner) return [];
+        const entries = await withStore(QUEUE_STORE, 'readonly',
+            (store) => requestToPromise(store.index('operator_id').getAll(owner.operator_id)));
+        return entries.filter((entry) => entry.terminal_id === owner.terminal_id && entry.queue_state !== 'SYNCED');
+    }
+
+    function securedSale(sale, origin) {
+        return {
+            client_uuid: sale.client_uuid, operation_id: sale.client_uuid,
+            operation_type: 'SALE', schema_version: 2, queue_state: 'PENDING',
+            cash_session_id: origin.cash_session_id, terminal_id: origin.terminal_id,
+            operator_id: origin.operator_id, offline_context_id: origin.offline_context_id,
+            created_at_client: sale.created_at, client_total: sale.total_amount,
+            items: sale.items.map((item) => ({
+                id: item.id, qty: String(item.qty), weight: item.weight == null ? null : String(item.weight),
+                unit_price_snapshot: Number(item.price).toFixed(2),
+            })),
+            payments: sale.payments.filter((payment) => payment.method_id).map((payment) => ({
+                method_id: payment.method_id, amount: payment.amount,
+                reference: String(payment.reference || '').replace(/(?:\d[ -]?){13,}/g, ''),
+            })),
+            customer_id: sale.customer_id, sale_status: sale.status,
+            price_list: sale.price_list, discount_amount: sale.discount_amount,
+            surcharge_amount: sale.surcharge_amount, points_redeemed: sale.points_redeemed,
+        };
+    }
+
+    async function handleSecureSale(formData, sale) {
+        if (!secureContext || Date.parse(secureContext.expires_at) <= Date.now()) {
+            if (navigator.onLine) await refreshSecureContext();
+        }
+        if (!secureContext || Date.parse(secureContext.expires_at) <= Date.now()) {
+            if (!navigator.onLine || cfg.shell) {
+                notify('Necesitás una terminal y un turno autorizados con conexión para guardar otra venta.', 'danger');
+                return;
+            }
+            const response = await postSale(formData);
+            if (response.redirected || response.ok) window.location.assign(response.redirected ? response.url : cfg.posUrl);
+            else {
+                const data = await response.json().catch(() => ({}));
+                notify(data.error || 'La venta en línea no pudo confirmarse. Verificá la conexión.', 'danger');
+            }
+            return;
+        }
+
+        const operation = securedSale(sale, secureContext);
+        const resetSale = () => { if (typeof window.posResetSale === 'function') window.posResetSale(); };
+        if (!navigator.onLine) {
+            await queue.put(operation);
+            resetSale();
+            await renderIndicator();
+            notify('Sin conexión: la venta se guardó en este equipo y se sincronizará sola al volver internet.');
+            return;
+        }
+        // En línea: el carrito se conserva hasta que el servidor responda. La copia local (estado LIVE,
+        // que la sincronización en segundo plano no toma) cubre un corte en medio del envío.
+        await queue.put({ ...operation, queue_state: 'LIVE', live_started_at: Date.now() });
+        const item = await submitLive(operation);
+        if (item?.status === 'SYNCED') {
+            await queue.remove(operation.operation_id);
+            window.location.assign(cfg.posUrl);
+            return;
+        }
+        if (item?.status === 'REJECTED') {
+            // No se guardó nada en el servidor: se corrige el carrito y se vuelve a cobrar
+            await queue.remove(operation.operation_id);
+            await renderIndicator();
+            notify(`La venta no se registró: ${item.detail || item.code}. El carrito se conserva para corregirla.`, 'danger');
+            return;
+        }
+        if (item && ['CONFLICT', 'RESOLVED'].includes(item.status)) {
+            await queue.put({ ...operation, queue_state: item.status, last_error: item.code, conflict_id: item.conflict_id });
+            resetSale();
+            await renderIndicator();
+            notify(`La venta quedó en revisión del administrador: ${item.detail || item.code}`, 'danger');
+            return;
+        }
+        // Sin respuesta: queda en la cola con el mismo identificador (el servidor no la duplica)
+        const at = retryAt(1);
+        await queue.put({
+            ...operation, queue_state: 'RETRY_PENDING', retry_count: 1, next_retry_at: at,
+            last_error: authBlocked ? syncError : 'Sin confirmación del servidor',
+        });
+        resetSale();
+        scheduleRetry(at);
+        await renderIndicator();
+        notify('El servidor no confirmó la venta. Quedó guardada en este equipo y se reintenta sola: no la cobres de nuevo.');
+    }
+
+    async function submitLive(operation) {
+        const { queue_state, retry_count, next_retry_at, last_error, live_started_at, ...payload } = operation;
+        try {
+            const response = await postJSON(cfg.liveUrl, { operations: [payload] });
+            return (response.results || []).find((entry) => entry.operation_id === operation.operation_id) || null;
+        } catch (error) {
+            if (error instanceof SyncHttpError) {
+                authBlocked = true;
+                syncError = error.message;
+            }
+            return null;
+        }
+    }
+
+    async function announcePending() {
+        const context = secureContext;
+        if (!context || !navigator.onLine || cfg.shell) return;
+        const pending = (await ownEntries()).filter((entry) => entry.cash_session_id === context.cash_session_id
+            && ['PENDING', 'SYNCING', 'RETRY_PENDING', 'LIVE'].includes(entry.queue_state)).length;
+        if (secureContext !== context) return;
+        await postJSON(cfg.heartbeatUrl, { offline_context_id: context.offline_context_id, pending }).catch(() => {});
+    }
+
+    function retryAt(attempt) {
+        const delay = Math.min(300000, (attempt === 1 ? 5000 : 15000 * 2 ** Math.min(5, attempt - 2)));
+        return Date.now() + delay * (0.8 + Math.random() * 0.4);
+    }
+
+    function scheduleRetry(at) {
+        clearTimeout(retryTimer);
+        if (at !== Infinity) retryTimer = setTimeout(syncSecure, Math.max(500, at - Date.now()));
+    }
+
+    async function syncSecure() {
+        if (syncing || authBlocked || !navigator.onLine || !secureOwner || cfg.shell) return;
+        const work = async () => {
+            syncing = true;
+            let nextRetry = Infinity;
+            try {
+                await legacyMigration;
+                await announcePending();
+                const now = Date.now();
+                const entries = await ownEntries();
+                const conflicts = entries.filter((entry) => entry.queue_state === 'CONFLICT' && entry.conflict_id);
+                for (let index = 0; index < conflicts.length; index += SYNC_BATCH_SIZE) {
+                    const batch = conflicts.slice(index, index + SYNC_BATCH_SIZE);
+                    const ids = batch.map((entry) => entry.conflict_id);
+                    const status = await postJSON(cfg.statusUrl, { conflicts: ids }).catch(() => null);
+                    if (status) {
+                        const resolved = new Set(status.resolved);
+                        for (const entry of batch) {
+                            if (resolved.has(entry.conflict_id)) {
+                                await queue.put({ ...entry, queue_state: 'RESOLVED', last_error: '' });
+                            }
+                        }
+                    }
+                }
+                const personal = entries.filter((entry) =>
+                    !['CONFLICT', 'REJECTED', 'RESOLVED'].includes(entry.queue_state)
+                    && (entry.queue_state !== 'LIVE' || now - (entry.live_started_at || 0) > 3 * SALE_TIMEOUT_MS));
+                const legacy = (await queue.all()).filter((entry) => !entry.schema_version && !entry.legacyArchived && !entry.legacyRejected);
+                const eligible = [...personal, ...legacy].filter((entry) => {
+                    if ((entry.next_retry_at || 0) <= now) return true;
+                    nextRetry = Math.min(nextRetry, entry.next_retry_at);
+                    return false;
+                });
+                const batches = [];
+                for (let index = 0; index < eligible.length; index += SYNC_BATCH_SIZE) {
+                    batches.push(eligible.slice(index, index + SYNC_BATCH_SIZE));
+                }
+                for (const batch of batches) {
+                    for (const entry of batch) {
+                        if (entry.schema_version === 2) await queue.put({ ...entry, queue_state: 'SYNCING' });
+                    }
+                    let byId;
+                    try {
+                        const operations = batch.map((entry) => {
+                            if (!entry.schema_version) return { ...entry, schema_version: 1, operation_id: entry.client_uuid };
+                            const { queue_state, retry_count, next_retry_at, last_error, live_started_at, ...payload } = entry;
+                            return payload;
+                        });
+                        const response = await postJSON(cfg.syncUrl, { operations });
+                        byId = new Map(response.results.map((item) => [item.operation_id, item]));
+                    } catch (error) {
+                        if (error instanceof SyncHttpError) {
+                            authBlocked = true;
+                            syncError = error.message;
+                        }
+                        byId = new Map();
+                    }
+                    for (const entry of batch) {
+                        const item = byId.get(entry.client_uuid);
+                        if (item?.status === 'SYNCED') {
+                            await queue.remove(entry.client_uuid);
+                        } else if (item && ['CONFLICT', 'REJECTED', 'RESOLVED'].includes(item.status)) {
+                            await queue.put(entry.schema_version === 2
+                                ? { ...entry, queue_state: item.status, last_error: item.code, conflict_id: item.conflict_id }
+                                : { ...entry,
+                                    legacyArchived: item.code === 'LEGACY_CONTEXT_MISSING' || item.code === 'IDEMPOTENCY_CONFLICT',
+                                    legacyRejected: item.status === 'REJECTED',
+                                });
+                        } else {
+                            const count = (entry.retry_count || 0) + 1;
+                            const at = retryAt(count);
+                            nextRetry = Math.min(nextRetry, at);
+                            await queue.put({
+                                ...entry, queue_state: 'RETRY_PENDING', retry_count: count, next_retry_at: at,
+                                last_error: authBlocked ? syncError : 'Reintento pendiente',
+                            });
+                        }
+                    }
+                    if (authBlocked) break;
+                }
+                await announcePending();
+            } finally {
+                syncing = false;
+                if (!authBlocked) scheduleRetry(nextRetry);
+                await renderIndicator();
+            }
+        };
+        if (navigator.locks) {
+            return navigator.locks.request('impulso-pos-sync', { ifAvailable: true }, (lock) => lock ? work() : undefined);
+        }
+        return work();
     }
 
     // ---------- Service Worker ----------
@@ -418,6 +781,44 @@
                 registration.active.postMessage({ type: 'CACHE_ASSETS', assets: assets, posUrl: cfg.posUrl });
             }
         } catch (e) { /* el POS sigue funcionando sin Service Worker */ }
+    }
+
+    if (cfg.secure) {
+        restoreIdentity();
+        function clearIdentity() {
+            identityActive = false;
+            secureContext = secureOwner = null;
+        }
+        document.addEventListener('submit', (event) => {
+            if (event.target.matches('form[data-pos-signout]')) clearIdentity();
+        });
+        window.addEventListener('online', () => {
+            if (cfg.shell) window.location.replace(cfg.posUrl);
+            else refreshSecureContext().then(() => syncSecure());
+        });
+        window.addEventListener('offline', renderIndicator);
+        function clearPrivateDisplay() {
+            document.getElementById('customer-select')?.replaceChildren(new Option('Consumidor final', ''));
+            document.getElementById('balance-alert')?.replaceChildren();
+            document.getElementById('form-customer-id').value = '';
+        }
+        window.addEventListener('pagehide', clearPrivateDisplay);
+        window.addEventListener('storage', (event) => {
+            if (event.key === 'impulso-offline-identity-epoch') {
+                clearIdentity();
+                clearPrivateDisplay();
+            }
+        });
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted) window.location.replace(cfg.posUrl);
+        });
+        registerServiceWorker();
+        legacyMigration.then(renderIndicator);
+        if (!cfg.shell) {
+            refreshSecureContext().then(() => syncSecure());
+            setInterval(() => refreshSecureContext().then(() => syncSecure()), SYNC_INTERVAL_MS);
+        }
+        return;
     }
 
     // Primero el catálogo (trae el token CSRF vigente), después la sincronización

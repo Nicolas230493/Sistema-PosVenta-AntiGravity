@@ -36,9 +36,12 @@ class CashSession(models.Model):
     next_shift_float = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)], verbose_name="Fondo para el Próximo Turno")
 
     @classmethod
-    def get_active(cls):
+    def get_active(cls, *, for_update=False):
         """SPEC-POS-03 §4.2: turno activo = última sesión abierta, sin filtrar por fecha ni usuario."""
-        return cls.objects.filter(is_open=True).order_by('-id').first()
+        sessions = cls.objects.filter(is_open=True).order_by('-id')
+        if for_update:
+            sessions = sessions.select_for_update()
+        return sessions.first()
 
     def __str__(self):
         return f"Caja {self.id} - {self.user.username if self.user else 'N/A'} ({'Abierta' if self.is_open else 'Cerrada'})"

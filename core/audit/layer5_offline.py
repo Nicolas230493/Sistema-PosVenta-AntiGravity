@@ -182,16 +182,20 @@ def check_corrupt_payloads(report, fx, client):
                    file='sales/services.py', line=line_of('sales/services.py', '_price_for_product(product, price_list_id)'),
                    fix='El precio siempre sale del servidor.')
 
-    # Producto desactivado después de cachear el catálogo
+    # Producto desactivado: la sincronización offline lo acepta (la venta ya ocurrió con el catálogo
+    # cacheado); el POS en línea tiene que rechazarlo.
+    from sales.services import SaleError, create_sale
     with isolated():
-        entry = _entry(fx, [{'id': fx.inactive_product.id, 'qty': 1}])
-        code, data = _post(client, {'sales': [entry]})
-        accepted = Sale.objects.filter(client_uuid=entry['client_uuid']).exists()
+        try:
+            create_sale(user=fx.cashier, cart=[{'id': fx.inactive_product.id, 'qty': 1}], payment_method_id=fx.cash.id)
+            accepted = True
+        except SaleError:
+            accepted = False
     count += 1
     if accepted:
-        report.add(LAYER, BAJO, 'L5-INACTIVO', 'Se registran ventas de productos desactivados',
-                   detail=('create_sale no filtra active=True: la venta offline de un producto desactivado después de cachear el '
-                           'catálogo entra (correcto: la venta ocurrió), pero un POST armado a mano al POS online también la acepta.'),
+        report.add(LAYER, BAJO, 'L5-INACTIVO', 'El POS en línea registra ventas de productos desactivados',
+                   detail=('create_sale(offline=False) aceptó un producto desactivado: un POST armado a mano al POS '
+                           'online puede vender algo que el comercio dio de baja.'),
                    file='sales/services.py', line=line_of('sales/services.py', 'Product.objects.select_for_update().get(pk=product_id)'),
                    fix='Aceptarlo solo en la sincronización (venta ya hecha) y rechazarlo en el POS online.')
     report.check(LAYER, 'Payloads corruptos o incompletos', count)

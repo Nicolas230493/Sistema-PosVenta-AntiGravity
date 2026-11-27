@@ -57,7 +57,7 @@
                 {# Antes el select no estaba dentro de un form: this.form era null y el filtro nunca se aplicaba #}
                 <form method="get" class="filter-select">
                     {% if request.GET.q %}<input type="hidden" name="q" value="{{ request.GET.q }}">{% endif %}
-                    <select name="category" class="form-select" aria-label="Filtrar por categoría" onchange="this.form.submit()">
+                    <select name="category" class="form-select" aria-label="Filtrar por categoría" data-autosubmit>
                         <option value="">Todas las Categorías</option>
                         {% for cat in categories %}
                             <option value="{{ cat.id }}" {% if request.GET.category == cat.id|stringformat:"i" %}selected{% endif %}>{{ cat.name }}</option>
@@ -176,7 +176,7 @@
                 </td>
                 <td>
                     <div class="fw-bold num">${{ product.price }}</div>
-                    <small class="text-muted num">Costo: ${{ product.cost_price }}</small>
+                    {% if can_view_cost %}<small class="text-muted num">Costo: ${{ product.cost_price }}</small>{% endif %}
                 </td>
                 <td>
                     {% if product.expiry_date %}
@@ -246,7 +246,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce }}">
     const selectAll = document.getElementById('select-all');
     const checkboxes = document.querySelectorAll('.product-checkbox');
     const floatingActions = document.getElementById('floating-actions');

@@ -14,7 +14,11 @@ const DEV_MODE = false;  // la vista sales.views.service_worker lo pone en true 
 // v12: auditoría 12-11 (SRI en el CDN: las copias opacas "no-cors" de v11 no pasan la verificación)
 // v13: SPEC-POS-UI-31 (panel de cobro aparte)
 // v14: SPEC-32 (SKU sin distinguir mayúsculas en el POS)
-const CACHE_NAME = 'impulso-pos-v14';
+// v15: SEC-006 (offline con terminal y contexto verificados)
+// v16: auditoría 27-11 (venta en línea conserva el carrito si se rechaza, avisos sin alert(), CSP con nonce)
+const SECURE_OFFLINE = false;  // Configurado en el servidor.
+const CACHE_NAME = SECURE_OFFLINE ? 'impulso-pos-v16-secure' : 'impulso-pos-v16';
+const SHELL_PATH = '/pos/offline/shell/';
 const POS_PATH = '/pos/';
 const CATALOG_PATH = `${POS_PATH}api/catalog/`;
 const PAGE_NETWORK_TIMEOUT_MS = 4000;
@@ -24,7 +28,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys()
-            .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+            .then((keys) => Promise.all(keys.filter((k) => k.startsWith('impulso-pos-') && k !== CACHE_NAME).map((k) => caches.delete(k))))
             .then(() => self.clients.claim())
     );
 });
@@ -42,8 +46,14 @@ function offlinePage() {
 
 async function networkFirstPage(request) {
     const cache = await caches.open(CACHE_NAME);
-    const network = fetch(request).then((response) => {
-        if (isCacheablePage(response)) cache.put(POS_PATH, response.clone());
+    if (SECURE_OFFLINE && !self.navigator.onLine) {
+        return (await cache.match(SHELL_PATH)) || offlinePage();
+    }
+    const network = fetch(request).then(async (response) => {
+        if (SECURE_OFFLINE && response.status >= 500) {
+            return (await cache.match(SHELL_PATH)) || response;
+        }
+        if (!SECURE_OFFLINE && isCacheablePage(response)) cache.put(POS_PATH, response.clone());
         return response;
     });
     network.catch(() => { /* se maneja abajo; evita rechazos no capturados si ganó la caché */ });
@@ -55,10 +65,10 @@ async function networkFirstPage(request) {
     try {
         const first = await Promise.race([network, timeout]);
         if (first) return first;
-        const cached = await cache.match(POS_PATH);
+        const cached = await cache.match(SECURE_OFFLINE ? SHELL_PATH : POS_PATH);
         return cached || await network;
     } catch (error) {
-        return (await cache.match(POS_PATH)) || offlinePage();
+        return (await cache.match(SECURE_OFFLINE ? SHELL_PATH : POS_PATH)) || offlinePage();
     } finally {
         clearTimeout(timer);
     }
@@ -110,9 +120,11 @@ self.addEventListener('fetch', (event) => {
 
     if (request.mode === 'navigate') {
         if (sameOrigin && url.pathname === POS_PATH) event.respondWith(networkFirstPage(request));
-    } else if (sameOrigin && url.pathname === CATALOG_PATH) {
+    } else if (!SECURE_OFFLINE && sameOrigin && url.pathname === CATALOG_PATH) {
         event.respondWith(networkFirst(request));
-    } else if (['style', 'script', 'font'].includes(request.destination)) {
+    } else if (['style', 'script', 'font'].includes(request.destination) &&
+        (!SECURE_OFFLINE || (sameOrigin ? url.pathname.startsWith('/static/') :
+            url.origin === 'https://cdn.jsdelivr.net'))) {
         event.respondWith(posAsset(event, sameOrigin));
     }
 });
@@ -121,19 +133,32 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('message', (event) => {
     const data = event.data || {};
     if (data.type !== 'CACHE_ASSETS') return;
+    if (SECURE_OFFLINE && (!event.source || new URL(event.source.url).pathname !== POS_PATH)) return;
     event.waitUntil((async () => {
         const cache = await caches.open(CACHE_NAME);
         for (const asset of data.assets || []) {
             try {
                 if (await cache.match(asset)) continue;
-                const sameOrigin = new URL(asset).origin === self.location.origin;
+                const location = new URL(asset);
+                const sameOrigin = location.origin === self.location.origin;
+                if (SECURE_OFFLINE && !(sameOrigin ? location.pathname.startsWith('/static/') :
+                    location.origin === 'https://cdn.jsdelivr.net')) continue;
                 // CDN con CORS (no "no-cors"): una respuesta opaca no sirve para <link/script integrity crossorigin>
                 const response = await fetch(asset, { mode: sameOrigin ? 'same-origin' : 'cors' });
                 if (response.ok || response.type === 'opaque') await cache.put(asset, response);
             } catch (e) { /* recurso no disponible */ }
         }
+        if (SECURE_OFFLINE) {
+            try {
+                const shell = await fetch(SHELL_PATH, { credentials: 'same-origin', cache: 'no-store' });
+                if (shell.ok && shell.headers.get('X-POS-Redacted-Shell') === '1') {
+                    await cache.put(SHELL_PATH, shell);
+                }
+            } catch (error) { /* El próximo arranque en línea actualiza la copia. */ }
+            return;
+        }
         // Primera copia de la interfaz del POS (solo si todavía no hay ninguna)
-        if (!(await cache.match(POS_PATH))) {
+        if (!(await cache.match(SECURE_OFFLINE ? SHELL_PATH : POS_PATH))) {
             try {
                 const response = await fetch(data.posUrl || POS_PATH, { credentials: 'same-origin' });
                 if (isCacheablePage(response)) await cache.put(POS_PATH, response);

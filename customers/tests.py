@@ -4,6 +4,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
+from core.decorators import ROLE_CASHIER, set_user_role
 from finance.models import PaymentMethod
 from .models import Customer, CurrentAccount, Payment
 
@@ -11,6 +12,7 @@ from .models import Customer, CurrentAccount, Payment
 class CustomerPaymentTests(TestCase):
     def test_customer_payment_creates_only_one_current_account_entry(self):
         user = User.objects.create_user(username='seller', password='pass12345')
+        set_user_role(user, ROLE_CASHIER)
         self.client.force_login(user)
         customer = Customer.objects.create(
             full_name='Cliente con deuda',
@@ -33,6 +35,7 @@ class CustomerPaymentTests(TestCase):
 
     def test_customer_statement_pdf_exports(self):
         user = User.objects.create_user(username='seller2', password='pass12345')
+        set_user_role(user, ROLE_CASHIER)
         self.client.force_login(user)
         customer = Customer.objects.create(
             full_name='Cliente PDF',
@@ -53,6 +56,7 @@ class CustomerStatementTests(TestCase):
     def setUp(self):
         from products.models import PriceList
         self.user = User.objects.create_user(username='cobrador', password='pass12345')
+        set_user_role(self.user, ROLE_CASHIER)
         self.client.force_login(self.user)
         self.customer = Customer.objects.create(full_name='Doña Rosa', dni_cuit='27111222', phone='+54 9 11 5555-1234',
                                                 balance=Decimal('700.00'))
@@ -101,7 +105,8 @@ class CustomerDailyConsumptionTests(TestCase):
         from products.models import Product
         from sales.models import Sale, SaleDetail
 
-        self.client.force_login(User.objects.create_user(username='encargada', password='pass12345'))
+        operator = User.objects.create_user(username='encargada', password='pass12345', is_staff=True)
+        self.client.force_login(operator)
         self.cliente = Customer.objects.create(full_name='PedidosYa', dni_cuit='30715000001')
         otro = Customer.objects.create(full_name='Otro', dni_cuit='20111111')
         coca = Product.objects.create(name='Coca-Cola 2,25 L', price=Decimal('3000.00'))

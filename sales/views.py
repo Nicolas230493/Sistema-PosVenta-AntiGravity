@@ -2,14 +2,16 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib import messages
 from django.db import models, transaction
-from django.http import HttpResponse, FileResponse, JsonResponse
+from django.http import Http404, HttpResponse, FileResponse, JsonResponse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 from products.models import Product, PriceList, ProductPrice, InventoryMovement
 from customers.models import Customer, CurrentAccount
 from customers.phones import whatsapp_number
 from finance.models import CashSession, PaymentMethod
+from core.access import action_required, allows
 from core.decorators import (
-    arqueo_ciego_activo, cash_session_required, es_arqueo_ciego, es_encargado_o_admin, manager_required,
+    cash_session_required, es_arqueo_ciego, es_encargado_o_admin, manager_required,
 )
 from .models import Sale, SaleDetail, SaleReturn, SaleReturnDetail, Promotion
 from .services import (
@@ -21,7 +23,7 @@ from django.conf import settings
 from django.middleware.csrf import get_token
 from django.templatetags.static import static
 from django.urls import reverse
-from core.models import ConfiguracionSistema
+from core.models import ActivityLog, ConfiguracionSistema
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from datetime import timedelta
@@ -38,6 +40,62 @@ SYNC_BATCH_LIMIT = 200
 # SPEC-POS-UX-27 §27.3.4: filtro rápido "Más vendidos" del POS
 TOP_SELLERS_LIMIT = 24
 TOP_SELLERS_DAYS = 30
+RECEIPT_GRANT_SECONDS = 120
+
+
+def _visible_sales(user):
+    sales = Sale.objects.all()
+    if not allows(user, 'view_other_sales'):
+        sales = sales.filter(user=user)
+    return sales
+
+
+def _grant_receipt(request, sale):
+    now = int(timezone.now().timestamp())
+    grants = {
+        key: value for key, value in request.session.get('fresh_receipts', {}).items()
+        if value['expires'] >= now
+    }
+    grants[str(sale.pk)] = {
+        'cash_session': sale.cash_session_id, 'expires': now + RECEIPT_GRANT_SECONDS,
+    }
+    request.session['fresh_receipts'] = dict(list(grants.items())[-20:])
+
+
+def _protected_receipt(sale, active_cash_id):
+    return active_cash_id is not None and (
+        sale.cash_session_id == active_cash_id
+        or any(payment.cash_session_id == active_cash_id for payment in sale.payments.all())
+    )
+
+
+def _can_show_receipt(request, sale, active_cash_id, blind, can_view_other_sales):
+    if not blind:
+        return True
+    if not _protected_receipt(sale, active_cash_id) and can_view_other_sales:
+        return True
+    grant = request.session.get('fresh_receipts', {}).get(str(sale.pk), {})
+    return (
+        sale.cash_session_id is not None and sale.cash_session_id == active_cash_id
+        and grant.get('cash_session') == active_cash_id
+        and grant.get('expires', 0) >= int(timezone.now().timestamp())
+    )
+
+
+def _receipt_sale(request, pk):
+    sale = get_object_or_404(_visible_sales(request.user).select_related('customer', 'user'), pk=pk)
+    blind = es_arqueo_ciego(request.user)
+    active = CashSession.get_active() if blind else None
+    if not _can_show_receipt(
+        request, sale, active.pk if active else None, blind,
+        allows(request.user, 'view_other_sales'),
+    ):
+        raise Http404
+    ActivityLog.objects.create(
+        user=request.user, action=f'Consulta de comprobante #{sale.pk}',
+        module='Ventas', details=request.resolver_match.url_name,
+    )
+    return sale
 
 
 def top_seller_ranks(limit=TOP_SELLERS_LIMIT, days=TOP_SELLERS_DAYS):
@@ -54,17 +112,19 @@ def top_seller_ranks(limit=TOP_SELLERS_LIMIT, days=TOP_SELLERS_DAYS):
     return {row['product_id']: rank for rank, row in enumerate(rows, start=1)}
 
 
-@login_required
+@never_cache
+@action_required('reprint_receipt')
 def export_sale_pdf(request, pk):
-    sale = get_object_or_404(Sale, pk=pk)
+    sale = _receipt_sale(request, pk)
     response = HttpResponse(content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename=Venta_{sale.id}.pdf'
     generate_sale_pdf(response, sale)
     return response
 
-@login_required
+@never_cache
+@action_required('reprint_receipt')
 def export_thermal_ticket(request, pk):
-    sale = get_object_or_404(Sale, pk=pk)
+    sale = _receipt_sale(request, pk)
     buffer = generate_thermal_ticket(sale)
     return FileResponse(buffer, as_attachment=False, filename=f"Ticket_{sale.id}.pdf")
 
@@ -103,7 +163,11 @@ def pos_view(request):
                 points_redeemed=request.POST.get('points_redeemed'),
                 client_uuid=request.POST.get('client_uuid'),
             )
-            request.session['last_sale_id'] = sale.id
+            if sale.user_id == request.user.pk and sale.status == Sale.STATUS_COMPLETED:
+                if created:
+                    _grant_receipt(request, sale)
+                if not is_ajax:
+                    request.session['last_sale_id'] = sale.id
             # SPEC-FIX-25 BUG-06: el POS por AJAX no recarga la página; un mensaje flash
             # quedaría en la sesión y aparecería después en otra pantalla.
             if is_ajax:
@@ -121,16 +185,37 @@ def pos_view(request):
             messages.error(request, f"Error al procesar venta: {e}")
         return redirect('sales:pos')
 
+    return _pos_page(request, active_session)
+
+
+@never_cache
+@action_required('sell')
+def offline_shell(request):
+    if not settings.SECURE_OFFLINE_ENABLED:
+        raise Http404
+    from .offline import terminal_for
+    terminal = terminal_for(request)
+    if not terminal or terminal.revoked_at:
+        raise Http404
+    # Sin request: la pantalla offline no lleva usuario, clientes ni turno. El nonce de la CSP se pasa
+    # aparte; sin él el navegador bloquea los scripts de la copia guardada.
+    from django.middleware.csp import get_nonce
+    response = _pos_page(None, None, csp_nonce=str(get_nonce(request)))
+    response['X-POS-Redacted-Shell'] = '1'
+    return response
+
+
+def _pos_page(request, active_session, csp_nonce=None):
     products = list(Product.objects.filter(active=True).select_related('category').order_by('name'))
     ranks = top_seller_ranks()
     for product in products:
         product.top_rank = ranks.get(product.id)
-    customers = Customer.objects.select_related('price_list')
+    customers = Customer.objects.select_related('price_list') if request else []
     payment_methods = PaymentMethod.objects.filter(active=True)
     price_lists = PriceList.objects.filter(active=True)
-    default_customer = Customer.objects.filter(dni_cuit=DEFAULT_CUSTOMER_DNI).first()
-    last_sale_id = request.session.pop('last_sale_id', None)
-    has_messages = len(messages.get_messages(request)) > 0
+    default_customer = Customer.objects.filter(dni_cuit=DEFAULT_CUSTOMER_DNI).first() if request else None
+    last_sale_id = request.session.pop('last_sale_id', None) if request else None
+    has_messages = bool(request and messages.get_messages(request))
 
     today = timezone.localdate()
     active_promos = load_active_promotions(today)
@@ -165,27 +250,38 @@ def pos_view(request):
         'default_customer': default_customer,
         'last_sale_id': last_sale_id,
         'active_session': active_session,
-        'session_from_previous_day': timezone.localtime(active_session.start_date).date() < today,
+        'session_from_previous_day': bool(active_session and timezone.localtime(active_session.start_date).date() < today),
+        'secure_offline': settings.SECURE_OFFLINE_ENABLED,
+        'offline_shell': request is None,
+        'offline_operator_id': request.user.pk if request else None,
+        'offline_cash_id': active_session.pk if active_session else None,
+        'config': ConfiguracionSistema.get_config(),
         # Auditoría 12-11 §1: el Cajero no elige lista de precios y tiene tope de descuento manual
-        'can_override_prices': can_override_prices(request.user),
+        'can_override_prices': bool(request and can_override_prices(request.user)),
         'max_discount_percent': cashier_max_discount_percent(),
         # '<' escapado: los nombres de promociones no pueden cerrar el <script> donde se vuelcan
         'product_prices_json': json.dumps(product_prices).replace('<', '\\u003c'),
-        'promotions_json': json.dumps(promos_data).replace('<', '\\u003c')
+        'promotions_json': json.dumps(promos_data).replace('<', '\\u003c'),
+        **({'csp_nonce': csp_nonce} if csp_nonce else {}),
     })
     # Las respuestas con mensajes o ticket pendiente no deben quedar en la caché offline
-    if last_sale_id or has_messages:
+    if last_sale_id or has_messages or settings.SECURE_OFFLINE_ENABLED:
         response['X-POS-No-Cache'] = '1'
+    if settings.SECURE_OFFLINE_ENABLED:
+        from django.utils.cache import add_never_cache_headers
+        add_never_cache_headers(response)
     return response
 
 
 DEVICE_ID_RE = __import__('re').compile(r'^[A-Za-z0-9-]{8,64}$')
 
 
-@login_required
+@action_required('sell')
 @require_POST
 def device_status(request):
     """SPEC-PROD-30 §30.3.1: el equipo informa cuántas ventas offline tiene en cola (device-report.js)."""
+    if settings.SECURE_OFFLINE_ENABLED:
+        return JsonResponse({'ok': False, 'code': 'LEGACY_DEVICE_DISABLED'}, status=410)
     from finance.models import PosDevice
 
     try:
@@ -205,7 +301,7 @@ def device_status(request):
     return JsonResponse({'ok': True})
 
 
-@login_required
+@action_required('sell')
 def pos_catalog(request):
     """
     Catálogo JSON para la copia local (IndexedDB) del POS offline.
@@ -243,6 +339,8 @@ def sync_sales(request):
     Idempotente por client_uuid. SPEC-SEC-QA-19 §19.3: cada venta va en su propio savepoint;
     si una falla se revierte entera y el resto del lote se confirma igual.
     """
+    if settings.SECURE_OFFLINE_ENABLED:
+        return JsonResponse({'code': 'LEGACY_CONTEXT_MISSING'}, status=409)
     try:
         payload = json.loads(request.body or b'{}')
     except ValueError:
@@ -278,6 +376,7 @@ def sync_sales(request):
                     points_redeemed=entry.get('points_redeemed'),
                     client_uuid=client_uuid,
                     client_created_at=entry.get('created_at'),
+                    offline=True,
                 )
             results.append({
                 'client_uuid': client_uuid,
@@ -303,6 +402,8 @@ def service_worker(request):
     """
     sw_path = settings.BASE_DIR / 'static' / 'js' / 'pos-sw.js'
     script = sw_path.read_text(encoding='utf-8')
+    if settings.SECURE_OFFLINE_ENABLED:
+        script = script.replace('const SECURE_OFFLINE = false;', 'const SECURE_OFFLINE = true;', 1)
     if settings.DEBUG:
         # Sin hash en los estáticos: los archivos propios van network-first para ver cambios al instante
         script = script.replace('const DEV_MODE = false;', 'const DEV_MODE = true;', 1)
@@ -343,12 +444,11 @@ def web_manifest(request):
     response['Service-Worker-Allowed'] = '/'
     return response
 
-@login_required
+@never_cache
+@action_required('reprint_receipt')
 def ticket_escpos(request, pk):
     """SPEC-POS-08 §8.3: ticket HTML para impresora térmica 58/80mm con impresión automática."""
-    sale = get_object_or_404(
-        Sale.objects.select_related('customer', 'user'), pk=pk
-    )
+    sale = _receipt_sale(request, pk)
     # SPEC-OPS-14 §14.2: ?width=58 (también se acepta el parámetro corto ?w=58)
     width = '58' if (request.GET.get('width') or request.GET.get('w')) == '58' else '80'
     return render(request, 'sales/ticket_escpos.html', {
@@ -360,10 +460,10 @@ def ticket_escpos(request, pk):
     })
 
 
-@login_required
+@action_required('view_own_sales')
 def reservation_list(request):
     """SPEC-POS-08 §8.2: pedidos / apartados con seña pendientes de entrega."""
-    reservations = Sale.objects.filter(status=Sale.STATUS_RESERVED).select_related(
+    reservations = _visible_sales(request.user).filter(status=Sale.STATUS_RESERVED).select_related(
         'customer', 'user'
     ).prefetch_related('payments__payment_method', 'details__product').order_by('fecha_hora')
     return render(request, 'sales/reservation_list.html', {
@@ -376,7 +476,7 @@ def reservation_list(request):
 @permission_required('sales.add_sale', raise_exception=True)
 @require_POST
 def reservation_complete(request, pk):
-    sale = get_object_or_404(Sale, pk=pk)
+    sale = get_object_or_404(_visible_sales(request.user), pk=pk)
     try:
         payments = request.POST.get('payments_data')
         if not payments:
@@ -392,10 +492,10 @@ def reservation_complete(request, pk):
     return redirect('sales:reservation_list')
 
 
-@login_required
+@action_required('view_own_sales')
 def sale_list(request):
     # SPEC-FIX-25 R1: paginado de a 50 y filtro opcional por fechas (?desde=AAAA-MM-DD&hasta=AAAA-MM-DD)
-    sales = Sale.objects.select_related('user', 'customer', 'payment_method', 'cash_session').prefetch_related('payments__payment_method').order_by('-fecha_hora')
+    sales = _visible_sales(request.user).select_related('user', 'customer', 'payment_method', 'cash_session').prefetch_related('payments__payment_method').order_by('-fecha_hora')
     try:
         desde = parse_date(request.GET.get('desde') or '')
         hasta = parse_date(request.GET.get('hasta') or '')
@@ -406,10 +506,14 @@ def sale_list(request):
     if hasta:
         sales = sales.filter(fecha_hora__lt=day_start(hasta + timedelta(days=1)))
     page_obj, query_string = paginate(request, sales)
+    blind = es_arqueo_ciego(request.user)
+    active = CashSession.get_active() if blind else None
+    active_id = active.pk if active else None
+    can_view_other_sales = allows(request.user, 'view_other_sales')
+    for sale in page_obj.object_list:
+        sale.can_show_receipt = _can_show_receipt(request, sale, active_id, blind, can_view_other_sales)
+        sale.mask_amounts = blind and (not can_view_other_sales or _protected_receipt(sale, active_id))
     return render(request, 'sales/sale_list.html', {
-        # SPEC-PROD-30 §30.3.2: con arqueo ciego, el Cajero no ve los importes (sumándolos se deduce lo
-        # recaudado). Encargado y Administrador los ven siempre.
-        'mask_amounts': arqueo_ciego_activo() and not es_encargado_o_admin(request.user),
         # Auditoría 12-11 §9: el reporte consolidado respeta el arqueo ciego también para el Encargado
         'can_export_sales': es_encargado_o_admin(request.user) and not es_arqueo_ciego(request.user),
         'sales': page_obj.object_list,
@@ -419,9 +523,10 @@ def sale_list(request):
         'hasta': hasta,
     })
 
-@login_required
+@never_cache
+@action_required('reprint_receipt')
 def whatsapp_ticket(request, pk):
-    sale = get_object_or_404(Sale, pk=pk)
+    sale = _receipt_sale(request, pk)
     phone = whatsapp_number(sale.customer.phone) if sale.customer else ''
     if not phone:
         messages.error(request, "El cliente no tiene un teléfono válido (código de área + número).")
@@ -443,8 +548,6 @@ def whatsapp_ticket(request, pk):
     import urllib.parse
     link = f"https://wa.me/{phone}?text={urllib.parse.quote(resumen)}"
     return redirect(link)
-
-from core.models import ActivityLog
 
 @manager_required
 def sale_return(request, pk):

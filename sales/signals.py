@@ -6,8 +6,8 @@ from core.models import ActivityLog
 from decimal import Decimal
 
 @receiver(post_save, sender=Sale)
-def handle_sale_effects(sender, instance, created, **kwargs):
-    if created:
+def handle_sale_effects(sender, instance, created, raw=False, **kwargs):
+    if created and not raw:
         # 1. Registrar Actividad
         ActivityLog.objects.create(
             user=instance.user,
@@ -22,8 +22,8 @@ def handle_sale_effects(sender, instance, created, **kwargs):
         #    los SalePayment (SPEC-POS-08), que aún no existen en este punto.
 
 @receiver(post_save, sender=SaleReturn)
-def handle_return_effects(sender, instance, created, **kwargs):
-    if created:
+def handle_return_effects(sender, instance, created, raw=False, **kwargs):
+    if created and not raw:
         with transaction.atomic():
             # 1. Registrar Actividad
             ActivityLog.objects.create(

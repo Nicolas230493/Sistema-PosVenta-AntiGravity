@@ -28,6 +28,7 @@ urlpatterns = [
     path('api/quick-create/', views.product_quick_create, name='product_quick_create'),
     path('purchases/', views.purchase_list, name='purchase_list'),
     path('purchases/new/', views.purchase_create, name='purchase_create'),
+    path('purchases/<int:pk>/', views.purchase_detail, name='purchase_detail'),
     path('admin-tools/', views.bulk_price_update, name='admin_tools'),
     path('admin-tools/backup/', views.download_backup, name='download_backup'),
     path('stock-loss/', views.stock_loss_create, name='stock_loss_create'),

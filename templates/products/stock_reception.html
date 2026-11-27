@@ -130,7 +130,7 @@
 
 {% block extra_js %}
 <script src="{% static 'js/barcode-tools.js' %}"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
     'use strict';
     const URLS = {

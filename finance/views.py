@@ -1,9 +1,10 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from core.access import action_required
 from core.decorators import admin_required, manager_required
+from core.models import ActivityLog
 from django.contrib import messages
 from django.utils import timezone
 from django.db import models
@@ -158,7 +159,7 @@ def _safe_next(request, default):
     return default
 
 
-@login_required
+@action_required('open_cash')
 def open_cash(request):
     if request.method == 'POST':
         try:
@@ -167,11 +168,14 @@ def open_cash(request):
                 raise ValueError("El monto inicial no puede ser negativo.")
             with transaction.atomic():
                 # Una única caja abierta por comercio: si existe, se opera sobre ella
-                existing = CashSession.objects.select_for_update().filter(is_open=True).order_by('-id').first()
+                existing = CashSession.get_active(for_update=True)
                 if existing:
                     messages.info(request, f"Ya hay una caja abierta (Caja #{existing.id}). Se continúa operando en ella.")
                 else:
-                    CashSession.objects.create(user=request.user, initial_amount=amount)
+                    session = CashSession.objects.create(user=request.user, initial_amount=amount)
+                    ActivityLog.objects.create(
+                        user=request.user, action=f'Apertura de Caja #{session.pk}', module='Caja',
+                    )
                     messages.success(request, f"¡Caja abierta! Buen turno, {request.user.username}.")
         except IntegrityError:
             # Otra apertura simultánea ganó la carrera (UniqueConstraint unique_open_cash_session)
@@ -201,7 +205,7 @@ def add_expense(request):
                 raise ValueError("El egreso debe ser mayor a cero.")
             description = request.POST.get('description')
             with transaction.atomic():
-                session = CashSession.objects.select_for_update().filter(is_open=True).order_by('-id').first()
+                session = CashSession.get_active(for_update=True)
                 if not session:
                     messages.error(request, "Error: Debes tener una caja abierta para registrar egresos.")
                     return redirect('finance:cash_dashboard')
@@ -235,7 +239,7 @@ def _parse_amount(value, label):
         raise CashError(f"Monto inválido en '{label}'.")
 
 
-@login_required
+@action_required('close_cash')
 def close_cash(request):
     """
     SPEC-FIN-06 §6.1 / SPEC-UI-12 §12.1 — Cierre ciego: quien no es Administrador no ve el
@@ -294,7 +298,7 @@ def close_cash(request):
         'session': session,
         'blind': blind,
         # SPEC-PROD-30 §30.3.1: equipos con ventas offline sin sincronizar (bloquean el cierre)
-        'pending_devices': list(devices_with_pending_sales()),
+        'pending_devices': list(devices_with_pending_sales(session)),
         'can_force_pending': es_administrador(request.user),
         'next': _safe_next(request, ''),
         'adjustments': adjustments,

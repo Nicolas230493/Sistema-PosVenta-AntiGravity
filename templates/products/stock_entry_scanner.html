@@ -27,9 +27,9 @@
                 <div class="mb-4">
                     <label class="form-label" for="quantity-input">Cantidad a ingresar</label>
                     <div class="input-group input-group-lg">
-                        <button class="btn btn-outline-secondary px-4" type="button" onclick="adjustQty(-1)">-</button>
+                        <button class="btn btn-outline-secondary px-4" type="button" data-qty-step="-1">-</button>
                         <input type="number" name="quantity" id="quantity-input" class="form-control text-center fw-bold num" value="1" min="0.001" step="0.001">
-                        <button class="btn btn-outline-secondary px-4" type="button" onclick="adjustQty(1)">+</button>
+                        <button class="btn btn-outline-secondary px-4" type="button" data-qty-step="1">+</button>
                     </div>
                 </div>
 
@@ -53,8 +53,12 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce }}">
     // Admite decimales (kg, litros, metros); el servidor rechaza decimales en productos por unidad
+    document.querySelectorAll('[data-qty-step]').forEach((button) => {
+        button.addEventListener('click', () => adjustQty(Number(button.dataset.qtyStep)));
+    });
+
     function adjustQty(val) {
         const input = document.getElementById('quantity-input');
         const current = parseFloat(String(input.value).replace(',', '.')) || 0;

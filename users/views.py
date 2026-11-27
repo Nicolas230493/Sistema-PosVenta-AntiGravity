@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.models import User
 from django.contrib import messages
+from django.db.models import ProtectedError
 from core.decorators import admin_required, role_badge
 from .forms import UserForm, UserPasswordForm
 
@@ -71,7 +72,11 @@ def user_delete(request, pk):
     if user is None:
         return redirect('users:user_list')
     if request.method == 'POST':
-        user.delete()
+        try:
+            user.delete()
+        except ProtectedError:
+            messages.error(request, 'El usuario tiene un historial operativo protegido. Podés desactivar su cuenta.')
+            return redirect('users:user_list')
         messages.success(request, "Usuario eliminado.")
         return redirect('users:user_list')
     return render(request, 'users/user_confirm_delete.html', {'user': user})

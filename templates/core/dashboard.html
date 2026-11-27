@@ -248,7 +248,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce }}">
     document.addEventListener('DOMContentLoaded', function() {
         const moneyFmt = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
         // SPEC-UX-18: colores del tema (acento de Configuración); se redibuja al cambiar claro/oscuro

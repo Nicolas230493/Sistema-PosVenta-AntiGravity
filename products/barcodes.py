@@ -18,6 +18,9 @@ from core.models import ConfiguracionSistema
 from .models import Product
 
 THREE_DECIMALS = Decimal('0.001')
+# Producto por unidad con etiqueta de peso: solo se acepta como conteo de piezas hasta este valor.
+# Más es casi seguro una etiqueta de gramos (500 g leídos como 500 unidades): se rechaza.
+MAX_SCALE_PIECES = 99
 
 
 def ean13_check_digit(first12):
@@ -50,16 +53,22 @@ def parse_scale_barcode(code, plu_digits=5, mode=ConfiguracionSistema.BALANZA_PE
 def scale_quantity(product, label):
     """
     Cantidad que representa la etiqueta para `product`: kg, litros o metros; en un producto por unidad
-    el valor son unidades (balanzas que cuentan piezas). None si el valor es 0.
+    el valor son unidades (balanzas que cuentan piezas, hasta MAX_SCALE_PIECES). None si la etiqueta no
+    sirve para ese producto: valor 0, precio 0, demasiadas piezas o importe que no da unidades enteras.
     """
     if label.value <= 0:
         return None
     if label.mode == ConfiguracionSistema.BALANZA_IMPORTE:
         if not product.price:
             return None
-        return (Decimal(label.value) / product.price).quantize(THREE_DECIMALS, rounding=ROUND_HALF_UP)
+        quantity = (Decimal(label.value) / product.price).quantize(THREE_DECIMALS, rounding=ROUND_HALF_UP)
+        if not product.is_fractional and quantity != quantity.to_integral_value():
+            return None
+        return quantity
     if product.is_fractional:
         return (Decimal(label.value) / 1000).quantize(THREE_DECIMALS)
+    if label.value > MAX_SCALE_PIECES:
+        return None
     return Decimal(label.value)
 
 
@@ -74,9 +83,13 @@ def resolve_code(code, config=None, include_inactive=False):
     if not code:
         return None
     products = Product.objects.all() if include_inactive else Product.objects.filter(active=True)
-    product = products.filter(barcode=code).first() or products.filter(sku__iexact=code).first()
+    # Un lector configurado en UPC-A manda 12 dígitos del EAN-13 que empieza con 0
+    upc_as_ean = f'0{code}' if len(code) == 12 and code.isdigit() else None
+    product = (products.filter(barcode=code).first()
+               or (upc_as_ean and products.filter(barcode=upc_as_ean).first())
+               or products.filter(sku__iexact=code).first())
     if product:
-        source = 'barcode' if product.barcode == code else 'sku'
+        source = 'barcode' if product.barcode and product.barcode in (code, upc_as_ean) else 'sku'
         return {'product': product, 'quantity': None, 'source': source}
 
     config = config or ConfiguracionSistema.get_config()

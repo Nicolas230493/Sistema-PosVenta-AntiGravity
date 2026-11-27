@@ -1,0 +1,122 @@
+AUDITORÍA COMPLETA 27-11: CORRECCIONES
+Fecha: 27-11-2026            Rama: main (sobre fdeff6e + trabajo SEC-006 sin commitear)
+==========================================================================
+
+!! CAMBIOS QUE NOTA EL PERSONAL
+   - POS (modo offline seguro activo): si el servidor rechaza una venta en línea, el carrito
+     NO se borra; aparece un aviso abajo con el motivo (p. ej. "El descuento supera el tope").
+   - Los avisos del POS ya no son ventanas emergentes (alert): son avisos en pantalla que no
+     traban el lector de códigos.
+   - Lector en modo UPC-A (12 dígitos): ahora encuentra el producto cargado con su EAN-13.
+   - Balanza: una etiqueta de PESO pasada sobre un producto POR UNIDAD solo se acepta como
+     conteo de hasta 99 piezas (antes 500 g se leían como 500 unidades). Por IMPORTE, un
+     producto por unidad tiene que dar unidades enteras.
+   - Promos por pack (2x1): el alta rechaza productos por kg, litro o metro.
+   - Administrador: nuevas entradas "Terminales POS" y "Conciliación offline" en el menú
+     (solo con SECURE_OFFLINE_ENABLED=True). En Conciliación aparece "Registrar venta".
+   - Con arqueo ciego, Cajero y Encargado reimprimen un ticket del turno abierto solo durante
+     2 minutos después de cobrarlo; el Administrador sin límite. (Viene del trabajo SEC-005.)
+   - Un pedido con seña tomado por otro cajero lo cobra un Encargado o el Administrador.
+
+
+1. FRENO DE LOGIN DETRÁS DEL PROXY (importante)
+--------------------------------------------------------------------------
+- core/throttle.py: con LOGIN_TRUSTED_PROXY_CIDRS vacío (valor por defecto, Render) se volvía
+  a usar la IP del proxy para todos: 20 claves mal puestas de cualquiera bloqueaban el login
+  de todo el local por 15 minutos. Ahora, vacío = se confía en X-Forwarded-For (Render solo
+  recibe tráfico por su proxy); con CIDR cargados, solo si la conexión viene de esas redes.
+- Prueba nueva: core/tests_security_hardening.py (cada cliente conserva su IP).
+
+2. MODO OFFLINE SEGURO (SEC-006)
+--------------------------------------------------------------------------
+- Venta en línea: un rechazo revierte todo en el servidor (no queda operación ni conflicto),
+  responde REJECTED con el motivo y el POS conserva el carrito. Sin respuesta, la venta queda
+  en la cola local (estado LIVE → RETRY_PENDING) con el mismo identificador: no se duplica.
+- Motivo legible: los SaleError ya no se convierten todos en "PAYMENT_CONFLICT"; el código es
+  SALE_REJECTED / INVALID_SALE_DATA y el texto queda en OfflineOperation.error_detail
+  (campo agregado a la migración 0021, que todavía no se aplicó en ninguna base).
+- Venta diferida sin stock: se registra con el autoajuste auditado (SPEC-INV-02), como la
+  sincronización anterior. Antes quedaba en conciliación y el dinero cobrado no figuraba.
+- Conciliación: decisión nueva "Registrar venta" (solo Administrador). Crea la venta en la caja
+  original, con el usuario original y los precios con que se cobró, si la caja sigue abierta
+  y el total coincide. sales/offline.py: accept_conflict().
+- Cierre de caja: las ventas en conciliación sin resolver de esa caja bloquean el cierre
+  (el Administrador lo fuerza con motivo). Aviso con enlace a Conciliación.
+- Pantallas de Terminales y Conciliación rehechas con el estilo del sistema (Propuesta C):
+  etiquetas en castellano, importes es-AR, filtros, historial, celular y escritorio.
+- Errores del formulario de conciliación: mensaje en pantalla (antes devolvía JSON 400).
+- Service Worker v16.
+
+3. CONTENT-SECURITY-POLICY SIN 'unsafe-inline' EN SCRIPTS
+--------------------------------------------------------------------------
+- pos_system/settings.py: script-src = propio + nonce + rutas exactas del CDN
+  (bootstrap@5.3.9, chart.js@4.6.1, @zxing/library@0.21.3). Antes permitía cualquier archivo
+  de cdn.jsdelivr.net (donde cualquiera publica) y cualquier script en línea.
+  script-src-attr 'none' y form-action (propio + WhatsApp).
+- Todas las plantillas: <script nonce="{{ csp_nonce }}">. Los onclick/onchange pasaron a
+  data-action / data-confirm / data-autosubmit (manejados en base.html) o a listeners.
+- La pantalla offline (se arma sin request) recibe el nonce aparte: sin eso la copia guardada
+  no ejecutaba sus scripts. Lo detectó la prueba en Chrome real.
+- Estilos: siguen permitidos los style="" (riesgo bajo).
+- Pruebas: core/tests_security_hardening.py (ContentSecurityPolicyTests).
+
+4. BALANZA, LECTOR Y PROMOS
+--------------------------------------------------------------------------
+- products/barcodes.py + static/js/barcode-tools.js (misma lógica): tope de 99 piezas,
+  unidades enteras por importe, UPC-A → EAN-13 con 0 inicial (también en el POS).
+- Configuración: texto de ayuda sobre el tope de importe de las etiquetas de balanza.
+- sales/admin.py: PromotionAdminForm rechaza packs con productos pesables.
+
+5. AUDITOR INTERNO (audit_system_bugs)
+--------------------------------------------------------------------------
+- Capa 4: el control "crear usuario Administrador" mandaba password1/password2 y el formulario
+  usa "password": el control positivo nunca funcionaba. Corregido.
+- Capa 5: L5-INACTIVO probaba la sincronización offline (donde aceptar es correcto). Ahora prueba
+  el POS en línea.
+- Aceptados con motivo: L2-BALANZA-TOPE (límite del formato), L2-PACK-ENTERO (validado en el
+  alta) y L5-CAJA-CERRADA-COLA (el cierre se bloquea con ventas pendientes).
+- Resultado: 0 hallazgos (antes 2 medios y 5 bajos).
+
+6. CI
+--------------------------------------------------------------------------
+- .github/workflows/security.yml: actions/checkout y actions/setup-python fijadas por SHA.
+
+
+VERIFICACIÓN
+--------------------------------------------------------------------------
+- Suite completa en SQLite (ver el resultado al final de este archivo).
+- Prueba de navegador real (Chrome headless): RUN_POS_BROWSER_TESTS=1 python manage.py test
+  sales.tests_secure_offline.OfflineBrowserTests → OK.
+- Recorrido en Chrome de 14 pantallas (inicio, POS, inventario, caja, cierre, historial,
+  clientes, ingreso por escáner, recepción, compras, BI, herramientas, ticket, login):
+  sin bloqueos de CSP ni errores de JavaScript.
+- check y check --deploy sin problemas; sin migraciones pendientes; pip-audit sin vulnerabilidades.
+- NO se corrió con PostgreSQL local (lo corre la CI en cada push).
+
+
+ANTES DE SUBIR AL SERVIDOR (orden sugerido)
+--------------------------------------------------------------------------
+1. Respaldo de la base de producción (python manage.py backup_database).
+2. Commit y push de todo (incluye la migración sales/0021_secure_offline.py).
+3. En Render: dejar LOGIN_TRUSTED_PROXY_CIDRS vacío y LOGIN_TRUSTED_PROXIES=1
+   (2 si se pone Cloudflare delante). SECURE_OFFLINE_ENABLED=False por ahora.
+4. Desplegar (build.sh aplica la migración). Esperar a que la CI quede en verde.
+5. Probar: login con una clave mal y ver en Auditoría que la IP sea la del cliente, no 10.x.
+   Hacer una venta, imprimir ticket, abrir Inicio y BI (gráficos) para confirmar la CSP.
+6. Modo offline seguro (cuando se decida): SECURE_OFFLINE_ENABLED=True, registrar cada
+   navegador en Terminales POS desde ese mismo equipo, y probar una venta sin internet.
+
+PENDIENTE (requiere decisión)
+--------------------------------------------------------------------------
+- db.sqlite3 sigue en el historial de git (10 commits, con usuarios y sesiones de octubre).
+  Sacarlo exige reescribir el historial (git filter-repo) y forzar el push: no se hizo sin
+  autorización. Mientras tanto: cambiar las claves de los usuarios que existían en esa base y
+  rotar SECRET_KEY si alguna vez se usó la de desarrollo.
+
+
+RESULTADO DE LAS PRUEBAS (27-11)
+--------------------------------------------------------------------------
+- Suite completa SQLite: 462 pruebas (antes 448), 6 omitidas (PostgreSQL / navegador).
+  Una falla en core/tests_audit26 (suponía avisos BAJO que ahora están aceptados): corregida
+  y vuelta a correr ese módulo → 13 OK.
+- audit_system_bugs completo: 27 controles, 0 hallazgos, 4 aceptados con motivo.

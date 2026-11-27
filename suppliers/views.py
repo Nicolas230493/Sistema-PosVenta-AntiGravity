@@ -1,5 +1,4 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import transaction
 from .models import Supplier
@@ -7,16 +6,17 @@ from .forms import SupplierForm, SupplierRemitoEntryForm
 from decimal import Decimal, InvalidOperation
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+from core.access import action_required
 from core.decorators import es_administrador, es_encargado_o_admin, manager_required
 from .models import SupplierAccountMovement
 from .services import SupplierError, receive_stock, register_supplier_payment
 
-@login_required
+@action_required('view_suppliers')
 def supplier_list(request):
     suppliers = Supplier.objects.all()
     return render(request, 'suppliers/supplier_list.html', {'suppliers': suppliers})
 
-@login_required
+@action_required('manage_suppliers')
 def supplier_create(request):
     if request.method == 'POST':
         form = SupplierForm(request.POST)
@@ -27,7 +27,7 @@ def supplier_create(request):
         form = SupplierForm()
     return render(request, 'suppliers/supplier_form.html', {'form': form, 'title': 'Nuevo Proveedor'})
 
-@login_required
+@action_required('manage_suppliers')
 def supplier_update(request, pk):
     supplier = get_object_or_404(Supplier, pk=pk)
     if request.method == 'POST':
@@ -49,7 +49,7 @@ def supplier_delete(request, pk):
         return redirect('suppliers:supplier_list')
     return render(request, 'suppliers/supplier_confirm_delete.html', {'supplier': supplier})
 
-@login_required
+@action_required('receive_stock')
 def supplier_remito_entry(request, pk=None):
     """SPEC-AUD-STOCK-06 §6.2.5: Carga de mercadería de proveedor o remito incrementa stock y genera PURCHASE_IN."""
     initial = {}

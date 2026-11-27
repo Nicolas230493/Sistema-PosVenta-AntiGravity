@@ -82,16 +82,18 @@
     <div class="center">¡Gracias por su compra!</div>
 
     <div class="toolbar no-print">
-        <button type="button" onclick="window.print()">Imprimir</button>
-        <button type="button" onclick="window.close()">Cerrar</button>
+        <button type="button" id="ticket-print">Imprimir</button>
+        <button type="button" id="ticket-close">Cerrar</button>
     </div>
 
-    {% if autoprint %}
-    <script>
+    <script nonce="{{ csp_nonce }}">
+        document.getElementById('ticket-print').addEventListener('click', function () { window.print(); });
+        document.getElementById('ticket-close').addEventListener('click', function () { window.close(); });
+        {% if autoprint %}
         window.addEventListener('load', function () {
             window.print();
         });
+        {% endif %}
     </script>
-    {% endif %}
 </body>
 </html>

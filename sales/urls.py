@@ -1,9 +1,16 @@
 from django.urls import path
-from . import views
+from . import offline_views, views
 
 app_name = 'sales'
 
 urlpatterns = [
+    path('offline/live/', offline_views.sync, {'live': True}, name='offline_live'),
+    path('offline/context/', offline_views.context, name='offline_context'),
+    path('offline/status/', offline_views.conflict_status, name='offline_status'),
+    path('offline/heartbeat/', offline_views.heartbeat, name='offline_heartbeat'),
+    path('offline/terminals/', offline_views.terminals, name='offline_terminals'),
+    path('offline/conflicts/', offline_views.reconciliation, name='offline_conflicts'),
+    path('offline/shell/', views.offline_shell, name='offline_shell'),
     path('', views.pos_view, name='pos'),
     path('sw.js', views.service_worker, name='service_worker'),
     path('api/catalog/', views.pos_catalog, name='pos_catalog'),
