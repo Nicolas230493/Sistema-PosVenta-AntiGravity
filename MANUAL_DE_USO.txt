@@ -967,6 +967,20 @@ quedan registradas con usuario, fecha e IP (visible en el Admin).
   - Un Administrador no puede quitarse su propio rol.
   - Un Administrador que no es superusuario no puede crear superusuarios
     ni dar permisos técnicos, ni modificar cuentas de superusuario.
+★ CUENTA TÉCNICA (SUPERADMIN) OCULTA Y PROTEGIDA (spec 36):
+  - El Dueño no ve al Superadmin en Usuarios (ni en el listado ni en el
+    contador). Si escribe su dirección a mano (/users/<id>/edit/) sale
+    "página no encontrada", como si no existiera.
+  - Los registros históricos NO se ocultan: si el Superadmin vendió,
+    abrió un turno o cambió un precio, sigue figurando con su usuario.
+  - El Superadmin ve su cuenta (y la de otros Superadmins) al final de
+    Usuarios, en "Cuentas técnicas", con la etiqueta Superadmin y sin
+    botón Eliminar. Puede cambiar su contraseña y su email.
+  - Nadie puede eliminar, desactivar, renombrar ni quitarle el rol a un
+    Superadmin desde el sistema: ni desde Usuarios, ni desde /admin/, ni
+    con "Eliminar seleccionados" (los omite y avisa). La protección está
+    en el modelo, no solo en la pantalla. La única baja es el comando del
+    servidor quitar_superadmin (sección 21).
 
 
 ======================================================================
@@ -1043,9 +1057,18 @@ PRODUCCIÓN
   lotes de 10, promociones precargadas, índices por fecha) se hicieron a
   partir de esa prueba.
 
+BAJA DE UNA CUENTA TÉCNICA (SUPERADMIN) — spec 36
+  .venv/bin/python manage.py quitar_superadmin <usuario>              (solo muestra qué haría)
+  .venv/bin/python manage.py quitar_superadmin <usuario> --confirmar  (lo aplica)
+  - Le quita superusuario y staff y lo desactiva. NO lo borra: sus ventas,
+    turnos y logs siguen a su nombre. Queda SUPERADMIN_QUITADO en el log.
+  - Se niega si quedaría cero Superadmins activos: crear otro antes
+    (ensure_superuser con otro DJANGO_SUPERUSER_USERNAME, o createsuperuser).
+  - Es la única vía: desde la pantalla o /admin/ no se puede.
+
 VERIFICACIÓN
   .venv/bin/python manage.py check
-  .venv/bin/python manage.py test        (568 pruebas)
+  .venv/bin/python manage.py test        (591 pruebas)
   .venv/bin/python manage.py audit_system_bugs   (auditor de 5 capas)
 
 
@@ -1125,6 +1148,13 @@ R: Ningún egreso puede dejar el canal en negativo: registrar antes el
 
 P: ¿Dónde veo cuánto gané de verdad?
 R: Ganancia Neta (Administrador), eligiendo el rango de fechas.
+
+P: No veo al usuario superadmin en la lista de Usuarios.
+R: Es intencional (spec 36): la cuenta técnica de soporte no se muestra
+   al Dueño ni se puede eliminar. Sus acciones sí siguen apareciendo en
+   ventas, turnos e historiales. Solo el propio Superadmin la ve, en
+   "Cuentas técnicas". Para darla de baja: comando quitar_superadmin
+   (sección 21).
 
 
 ======================================================================

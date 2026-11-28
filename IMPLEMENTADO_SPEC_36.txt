@@ -1,0 +1,92 @@
+SPEC-36 — EL SUPERADMIN NO APARECE EN USUARIOS Y NO SE PUEDE ELIMINAR
+(archivo SPEC_35_SUPERADMIN_OCULTO_Y_PROTEGIDO.md)
+Fecha: 28-11-2026
+Renumerada a 36: el 35 ya lo usa el precio vigente de las ventas offline.
+
+======================================================================
+1. PASO 1: RELEVAMIENTO
+======================================================================
+A) Lugares que listan, buscan o seleccionan usuarios
+   Lugar                                   Antes                    Ahora
+   -------------------------------------   ----------------------   ---------------------------------
+   Usuarios (users.views.user_list)        todos, con superadmin    visible_users_for(); Superadmin
+                                                                    solo en "Cuentas técnicas" y solo
+                                                                    para Superadmins; contador nuevo
+   Editar / Contraseña / Eliminar por id   mensaje + redirect       get_object_or_404(visible_users_
+   (users.views._editable_user)                                     for(...)) → 404 para el Dueño
+   Admin de Django (changelist / change)   UserAdmin de Django      ProtectedUserAdmin.get_queryset
+                                                                    filtra con visible_users_for()
+   Historial de ventas (sales:sale_list)   NO tiene filtro por      sin cambio (solo muestra el
+                                           cajero                   vendedor de cada venta: R4)
+   Panel de Caja (finance:cash_dashboard)  NO tiene filtro por      sin cambio (turnos recientes con
+                                           cajero                   su usuario: histórico, R4)
+   Reportes (fiscales, BI, ganancia)       NO filtran por usuario   sin cambio
+   "Responsable" del turno (dashboard)     usuario del turno        sin cambio (histórico, R4)
+   Buscador global Ctrl+K                  productos, ventas y      sin cambio (no busca usuarios);
+   (core.views.global_search)              clientes                 cubierto por T3
+   APIs / JSON que listen usuarios         no existe ninguna        sin cambio; T4 cubre el listado
+                                                                    del Admin para staff no superuser
+   Forms con ModelChoiceField(User)        ninguno                  —
+   Log de actividad / historial de         muestran el usuario      sin cambio a propósito (R4)
+   precios / kardex / ventas offline
+
+B) Caminos de borrado o neutralización
+   Camino                                  Ahora
+   -------------------------------------   ------------------------------------------------------
+   Pantalla Eliminar (user_delete)         Dueño: 404. Superadmin: página "Cuenta técnica
+                                           protegida" sin formulario; POST → aviso y no borra
+   user.delete() / QuerySet.delete()       señal pre_delete → ProtectedError (users/signals.py)
+   Admin: botón y URL Eliminar             has_delete_permission False → sin enlace, POST 403
+   Admin: "Eliminar seleccionados"         excluye Superadmins y avisa "Se omitieron N cuentas
+                                           técnicas protegidas"
+   Quitar is_superuser / desactivar        señal pre_save → ValidationError salvo la bandera
+   (cualquier save() en código)            _allow_superadmin_removal (solo quitar_superadmin)
+   Form de Usuarios (Superadmin editado)   username, is_active e is_superuser deshabilitados
+                                           (se ignora lo que llegue por POST)
+   Admin (Superadmin editado)              username, is_active e is_superuser solo lectura
+   Comandos                                ensure_superuser no borra ni degrada (sin cambio);
+                                           nuevo quitar_superadmin (R10)
+   No cubierto (fuera de alcance §6)       QuerySet.update(), SQL directo, shell del servidor
+
+======================================================================
+2. ARCHIVOS
+======================================================================
+   users/queries.py        visible_users_for(viewer)
+   users/signals.py        pre_delete (R7) y pre_save (R8); conectadas en users/apps.py ready()
+   users/admin.py          ProtectedUserAdmin (R9)
+   users/views.py          404 por id (R3), lista + Cuentas técnicas (R5), borrado bloqueado (R6);
+                           cambiar la propia contraseña ya no cierra la sesión
+   users/forms.py          campos bloqueados del Superadmin (R8)
+   users/management/commands/quitar_superadmin.py   (R10)
+   templates/users/user_list.html, user_confirm_delete.html
+   users/tests_spec36_superadmin.py   T1–T22 (23 pruebas)
+   users/tests.py          la prueba vieja de SPEC-SEC-23 ahora espera 404 (antes redirect)
+   MANUAL_DE_USO.txt       secciones 19, 21 y 22
+
+======================================================================
+3. DECISIONES
+======================================================================
+   - Un Superadmin puede seguir editando a otro Superadmin (nombre, email, contraseña,
+     permisos) salvo los tres campos bloqueados; la spec solo prohíbe borrar o neutralizar.
+   - La etiqueta de la barra superior del Superadmin sigue diciendo "Administrador"
+     (role_badge); "Superadmin" aparece en la sección Cuentas técnicas.
+   - El pre_save no consulta la base cuando el guardado no toca is_superuser/is_active
+     (ej. el login, que guarda solo last_login).
+   - Las vistas comprueban is_superuser ANTES de llamar a delete(): la señal lanza el error
+     dentro de la transacción de borrado de Django, y atraparlo dentro de otra transacción
+     la dejaría inutilizable. La señal es la red de seguridad para el resto de los caminos.
+
+======================================================================
+4. VERIFICACIÓN
+======================================================================
+   python manage.py check               → sin problemas
+   python manage.py test --parallel 4   → Ran 591 tests, OK (skipped=6)  [antes 568; +23 de SPEC-36]
+   python manage.py audit_system_bugs   → 27 controles, 0 hallazgos (4 aceptados de antes)
+
+======================================================================
+5. PRUEBAS MANUALES PENDIENTES (en la demo)
+======================================================================
+   [ ] Como Dueño: Usuarios no muestra al Superadmin → /users/<id del superadmin>/edit/ →
+       página no encontrada.
+   [ ] Como Superadmin: ve "Cuentas técnicas" sin botón Eliminar → en /admin/ la ficha del
+       Superadmin no tiene "Eliminar" y "Eliminar seleccionados" lo omite con aviso.

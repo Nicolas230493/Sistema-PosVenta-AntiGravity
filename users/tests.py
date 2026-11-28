@@ -75,8 +75,9 @@ class UserManagementAccessTests(TestCase):
         nuevo = User.objects.get(username='nuevo')
         self.assertFalse(nuevo.is_superuser or nuevo.is_staff)
 
+        # SPEC-36 R3: para el Dueño la cuenta técnica no existe
         for url in (reverse('users:user_edit', args=[root.pk]), reverse('users:user_delete', args=[root.pk])):
-            self.assertRedirects(self.client.post(url, {'username': 'root2'}), reverse('users:user_list'))
+            self.assertEqual(self.client.post(url, {'username': 'root2'}).status_code, 404)
         root.refresh_from_db()
         self.assertEqual(root.username, 'root')
 

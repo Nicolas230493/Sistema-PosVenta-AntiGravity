@@ -4,6 +4,15 @@
 
 {% block content %}
 <div class="panel confirm-panel">
+    {% if protected_msg %}
+    {# SPEC-36 R6: la cuenta de Superadmin no se elimina desde el sistema #}
+    <div class="confirm-icon"><i class="bi bi-shield-lock"></i></div>
+    <h2>Cuenta técnica protegida</h2>
+    <p><strong class="text-body">{{ user.username }}</strong>: {{ protected_msg }}</p>
+    <div class="confirm-actions">
+        <a href="{% url 'users:user_list' %}" class="btn btn-outline-secondary">Volver a Usuarios</a>
+    </div>
+    {% else %}
     <div class="confirm-icon is-danger"><i class="bi bi-person-x"></i></div>
     <h2>¿Eliminar el usuario?</h2>
     <p>¿Estás seguro de que quieres eliminar al usuario <strong class="text-body">{{ user.username }}</strong>?</p>
@@ -14,5 +23,6 @@
             <a href="{% url 'users:user_list' %}" class="btn btn-outline-secondary">Cancelar</a>
         </div>
     </form>
+    {% endif %}
 </div>
 {% endblock %}

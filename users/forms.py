@@ -49,6 +49,7 @@ class UserForm(forms.ModelForm):
 
     # SPEC-SEC-23: un Administrador que no es superusuario no puede otorgar privilegios mayores a los suyos
     SUPERUSER_ONLY_FIELDS = ('is_staff', 'is_superuser', 'user_permissions')
+    SUPERADMIN_LOCKED_FIELDS = ('username', 'is_active', 'is_superuser')
 
     def __init__(self, *args, actor=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -74,6 +75,13 @@ class UserForm(forms.ModelForm):
             self.fields['is_staff'].help_text = 'También habilita el acceso de Encargado en el POS.'
             self.fields['is_superuser'].label = 'Superusuario'
             self.fields['is_superuser'].help_text = 'Otorga todos los permisos, incluido el acceso a la gestión de otros superusuarios.'
+        if self.instance.pk and self.instance.is_superuser:
+            # SPEC-36 R8: la cuenta técnica no se renombra, ni se desactiva, ni deja de ser Superadmin
+            # desde la pantalla (equivale a eliminarla). Un campo deshabilitado ignora lo que llegue por POST.
+            for name in self.SUPERADMIN_LOCKED_FIELDS:
+                if name in self.fields:
+                    self.fields[name].disabled = True
+                    self.fields[name].help_text = 'Cuenta técnica protegida: no se puede cambiar desde el sistema.'
         self.order_fields(['username', 'first_name', 'last_name', 'email', 'role'])
 
     def clean_username(self):
