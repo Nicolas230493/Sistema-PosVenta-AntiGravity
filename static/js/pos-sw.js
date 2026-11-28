@@ -16,8 +16,10 @@ const DEV_MODE = false;  // la vista sales.views.service_worker lo pone en true 
 // v14: SPEC-32 (SKU sin distinguir mayúsculas en el POS)
 // v15: SEC-006 (offline con terminal y contexto verificados)
 // v16: auditoría 27-11 (venta en línea conserva el carrito si se rechaza, avisos sin alert(), CSP con nonce)
+// v17: SPEC-33 (permisos por rol: el POS oculta seña, puntos, descuento y fiado según el rol)
+// v18: SPEC-35 (la cola offline manda hora, sello del catálogo y precios mostrados)
 const SECURE_OFFLINE = false;  // Configurado en el servidor.
-const CACHE_NAME = SECURE_OFFLINE ? 'impulso-pos-v16-secure' : 'impulso-pos-v16';
+const CACHE_NAME = SECURE_OFFLINE ? 'impulso-pos-v18-secure' : 'impulso-pos-v18';
 const SHELL_PATH = '/pos/offline/shell/';
 const POS_PATH = '/pos/';
 const CATALOG_PATH = `${POS_PATH}api/catalog/`;

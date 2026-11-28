@@ -251,7 +251,7 @@ def synchronize(user, terminal, raw, *, live=False):
         code = 'CONTEXT_REVOKED'
     elif context.expires_at <= timezone.now():
         code = 'CONTEXT_EXPIRED'
-    elif not allows(context.operator, 'sell'):
+    elif not allows(context.operator, 'sync_offline'):
         code = 'OPERATOR_MISMATCH'
 
     detail = MESSAGES.get(code, '')

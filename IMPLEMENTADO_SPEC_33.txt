@@ -1,0 +1,171 @@
+SPEC-33 — PERMISOS CONFIGURABLES POR ROL (archivo SPEC_32_PERMISOS_POR_ROL.md)
+Fecha: 27-11-2026
+Renumerada a 33: el 32 ya lo usa la SPEC del SKU (commit fdeff6e).
+
+======================================================================
+1. PASO 0: CHEQUEOS DE ROL QUE HABÍA ANTES (y a qué función pasaron)
+======================================================================
+C = Cajero, E = Encargado (grupo Encargados o is_staff sin grupo),
+D = Dueño (grupo Administradores), S = Superadmin (is_superuser).
+"oper." = action_required de core/access.py (OPERATOR: cualquier grupo
+o el permiso sales.add_sale); "mgr" = @manager_required o
+es_encargado_o_admin; "adm" = @admin_required o es_administrador;
+"mw" = RoleAccessMiddleware (bloqueo por grupo, antes de la vista).
+
+Archivo / vista (antes)                         Pasaban     Función nueva
+------------------------------------------------------------------------------------
+sales/views.py pos_view (perm add_sale)         C E D S     pos.vender
+sales/services.create_sale ('sell')             C E D S     pos.vender
+  descuento/recargo (sin chequeo de rol)        C E D S     pos.descuento_recargo
+  pago Cuenta Corriente (sin chequeo)           C E D S     pos.fiado
+  canje de puntos (sin chequeo)                 C E D S     pos.canje_puntos
+  status RESERVED (sin chequeo)                 C E D S     pos.pedido_sena
+sales/views reservation_list (oper.)            C E D S     pos.pedido_sena
+sales/views reservation_complete (add_sale)     C E D S     pos.pedido_sena
+sales/views sale_list (oper. view_own_sales)    C E D S     ventas.historial
+sales/views sale_cancel (mgr)                   E D S       ventas.anular
+sales/services.cancel_sale ('authorize_return') E D S       ventas.anular
+sales/views sale_return (mgr + mw Cajero)       E D S       ventas.devolver
+sales/services.process_return                   E D S       ventas.devolver
+finance/views open_cash (oper.)                 C E D S     caja.abrir
+finance/views close_cash (oper.)                C E D S     caja.cerrar
+finance/views add_expense (mgr)                 E D S       caja.gasto
+finance/views treasury_relief (mgr)             E D S       caja.retiro_fuerte
+suppliers/views supplier_payment, origen Caja
+  Chica (mgr)                                   E D S       caja.pago_proveedor
+finance/views cash_dashboard (mgr + mw Cajero)  E D S       caja.panel
+finance/views cash_session_report,
+  export_cash_report, whatsapp_report (mgr)     E D S       caja.reportes_cierre
+products/views product_list, product_kardex,
+  inventory_history (oper. view_inventory)      C E D S     productos.ver
+products/views product_create/update,
+  category_list/create/update (mgr)             E D S       productos.editar
+products/views product_delete, product_reactivate,
+  category_delete (mgr + mw Cajero)             E D S       productos.borrar
+products/views import_inventory_excel (mgr)     E D S       productos.importar
+products/views export_inventory_excel/csv/pdf,
+  export_labels (mgr)                           E D S       productos.exportar
+products/views stock_entry_scanner (mgr)        E D S       inventario.entrada
+products/views stock_adjust (mgr)               E D S       inventario.ajuste
+products/views stock_loss_create (mgr)          E D S       inventario.bajas
+core/views apply_expiry_discount (mgr)          E D S       inventario.liquidacion
+products/views purchase_list/detail/create (mgr) E D S      compras.cargar
+products/views stock_reception, product_quick_
+  create; suppliers supplier_remito_entry (oper.) C E D S   compras.recepcion
+products/views order_assistant, purchase_order_
+  list, update_purchase_order_status (mgr);
+  suppliers.receive_purchase_order              E D S       compras.ordenes
+suppliers/views supplier_create/update (mgr),
+  supplier_delete, supplier_account (mgr)       E D S       proveedores.gestionar
+products/views supplier_ranking (mgr + mw Cajero) E D S     proveedores.ranking
+customers/views customer_create/update (oper.)  C E D S     clientes.gestionar
+customers/views customer_payment (oper.)        C E D S     clientes.cobrar
+products/signals + forms + importers (adm)      D S         precios.cambiar
+(sin pantalla: listas solo en Admin de Django)  D S         precios.listas
+products/views business_intelligence (adm)      D S         informes.bi
+finance/views profit_report (mgr + mw Encargado) D S        informes.ganancia
+finance/views fiscal_reports (mgr)              E D S       informes.fiscales
+finance/views treasury_dashboard (adm)          D S         tesoreria.ver
+finance/views treasury_movement_create,
+  treasury_supplier_payment (adm); treasury.
+  register_manual_movement; pago a proveedor
+  desde Caja Grande (adm)                       D S         tesoreria.operar
+
+§4.3 (sin cambios, siguen fijos):
+core/views configuracion_view (adm) · products/views bulk_price_update
+(adm) · users/* (adm + mw) · finance close_cash force_pending (adm) ·
+arqueo ciego es_arqueo_ciego (adm) · products download_backup (adm +
+is_superuser) · users/forms campos de superusuario (is_superuser).
+Nueva: core/views role_permissions_view (adm).
+
+======================================================================
+2. DIFERENCIAS CONTRA EL MANUAL / EL SPEC (ganó el código)
+======================================================================
+a) compras.recepcion: el spec decía C = no. El código deja al Cajero
+   recibir por escáner y cargar remitos (receive_stock es OPERATOR desde
+   SPEC-27). Fábrica: C = sí.
+b) proveedores.ranking: el spec decía E = no. El código solo bloqueaba
+   al Cajero (manager_required + middleware). Fábrica: E = sí.
+c) informes.fiscales (relevar): E = sí, C = no (manager_required).
+d) caja.gasto / caja.retiro_fuerte / caja.pago_proveedor (relevar):
+   C = no, E = sí. productos.ver, clientes.gestionar, clientes.cobrar
+   (relevar): C = sí. productos.exportar (relevar): C = no.
+e) Menú: "Caja / Arqueo", "Clientes" e "Inventario" dependían de
+   permisos técnicos de Django (perms.finance.view_cashsession, etc.)
+   que ningún grupo tiene: solo los veía el superusuario. El Dueño que
+   no es superusuario y el Encargado no los veían (entraban por URL).
+   Ahora el menú se arma con los permisos: Caja/Arqueo para quien tiene
+   caja.panel, Inventario para productos.ver (también el Cajero) y
+   Clientes para todos los roles (como ya permitía la vista).
+f) Historial de ventas: el Cajero veía los botones Anular y Devolución
+   aunque al tocarlos lo rebotaba. Ahora solo aparecen con el permiso.
+   Lo mismo en Inventario (Borrar/Reactivar, Importar, Ajustar).
+g) Superadmin sin grupo Administradores: las vistas ya lo aceptaban
+   (es_administrador incluye is_superuser) y el middleware lo saltaba.
+   No se encontró ningún chequeo que lo dejara afuera.
+h) Usuario sin grupo pero con el permiso técnico sales.add_sale: antes
+   era "operador". Se mantiene: cuenta como Cajero (hay pruebas que lo
+   usan). Un is_staff sin grupo sigue contando como Encargado y, como
+   antes, también entra a Ganancia Neta (el middleware solo frenaba al
+   grupo Encargados). Ese caso no se configura desde la pantalla.
+
+======================================================================
+3. CHEQUEOS QUE NO ENCAJAN EN EL CATÁLOGO (quedaron fijos, sin inventar
+   funciones nuevas)
+======================================================================
+Encargado, Dueño y Superadmin (core/access.py MANAGER_ACTIONS):
+  - Ver ventas de otros cajeros (historial, Ctrl+K, cliente por día).
+  - Ver costos de productos y cargar costo en recepción/remitos.
+  - Cobrar con una lista de precios distinta a la del cliente y
+    descuento manual sin el tope del Cajero (POS_CASHIER_MAX_DISCOUNT).
+  - Fijar lista de precios y límite de crédito del cliente; fiar a un
+    cliente sin límite (límite 0).
+  - Borrar clientes (customer_delete).
+  - Ver Ajustes Forzosos en el Dashboard.
+  - Reportes descargables de ventas: export_advanced_excel (Excel
+    ventas del mes + stock crítico) y export_consolidated_report (PDF).
+Cualquier rol (OPERATOR_ACTIONS):
+  - Dashboard, buscador Ctrl+K, lector de códigos (barcode_lookup).
+  - Ver clientes y su saldo, estado de cuenta, recordatorio WhatsApp.
+  - Ver proveedores (listado).
+  - Reimprimir tickets.
+  - Sincronizar ventas offline (nunca depende de un permiso revocado).
+Dueño y Superadmin: terminales POS y conciliación offline (SEC-006).
+
+Decisiones a revisar:
+  - Se agregó la dependencia caja.pago_proveedor → proveedores.gestionar
+    (el pago se hace desde la cuenta corriente del proveedor; sin esa
+    pantalla el permiso no serviría).
+  - precios.listas queda en el catálogo pero no hay pantalla de listas:
+    hoy se administran desde el Admin de Django (solo Superadmin).
+
+======================================================================
+4. IMPLEMENTACIÓN
+======================================================================
+- core/capabilities.py: catálogo, is_owner_or_superadmin, is_superadmin,
+  has_cap (caché por proceso con clave Max(updated_at)+cantidad de filas,
+  memoizada por request con CapabilityMemoMiddleware), dependencias,
+  capability_required / CapabilityRequiredMixin / require_cap, guardado
+  con log PERMISO_ROL_CAMBIADO y log VENTA_OFFLINE_PERMISO_REVOCADO.
+- core.RoleCapability + migraciones 0011 (modelo) y 0012 (filas de
+  fábrica). setup_groups agrega las filas que falten.
+- core/access.py: las acciones viejas que corresponden a una función
+  delegan en has_cap; las demás quedan fijas (sección 3).
+- 58 vistas pasan a @capability_required. Sin permiso: aviso y vuelta
+  al Dashboard (403 JSON en APIs). Sin ningún rol: 403, como antes.
+- Middleware: se quitaron las listas por grupo; queda /users/ (§4.3).
+- Barrera de precios (products/signals.py): acepta precios.cambiar.
+  El formulario y el importador usan la misma regla.
+- Filtro de plantilla {% if request|can:"codigo" %} (builtin).
+- Menú lateral, Dashboard, Inventario, Kardex, Historial, OC, Recepción
+  y Ctrl+K se arman con los permisos.
+- POS: seña, puntos, descuento/recargo y Cuenta Corriente se ocultan
+  sin permiso. La página y el catálogo (/pos/api/catalog/) traen
+  "capabilities"; pos-offline.js los guarda y los aplica sin conexión.
+  Service worker v17.
+- Ventas offline (§6): create_sale(offline=True) acepta la venta aunque
+  falte el permiso y registra VENTA_OFFLINE_PERMISO_REVOCADO una sola
+  vez; online la rechaza. Tarjeta en el Dashboard del Dueño.
+- Pantalla Configuración → Permisos por rol (/configuracion/permisos/).
+- Manual: secciones 3, 18 y 22.
+- Pruebas: core/tests_spec33_permisos.py (T1–T23 y extras).

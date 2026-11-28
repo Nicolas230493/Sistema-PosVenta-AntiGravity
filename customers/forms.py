@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from django import forms
 
-from core.decorators import es_encargado_o_admin
+from core.access import allows
 
 from .models import Customer
 
@@ -20,7 +20,7 @@ class CustomerForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         # Auditoría 12-11 §3: lista de precios y límite de crédito definen cuánto paga y cuánto se le fía:
         # solo los fija Encargado o Administrador. El Cajero da de alta clientes con los datos de contacto.
-        if user is None or not es_encargado_o_admin(user):
+        if user is None or not allows(user, 'manage_customer_credit'):
             self.fields.pop('price_list')
             self.fields.pop('limite_credito')
         else:

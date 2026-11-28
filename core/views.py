@@ -19,7 +19,8 @@ import json
 from django.conf import settings
 
 from .access import action_required, allows
-from .decorators import admin_required, arqueo_ciego_activo, es_arqueo_ciego, es_encargado_o_admin, manager_required
+from .decorators import admin_required, arqueo_ciego_activo, es_arqueo_ciego
+from .capabilities import CATALOG_BY_CODE, capability_required, has_cap, is_owner_or_superadmin
 from .forms import ConfiguracionForm
 from .models import ActivityLog, ConfiguracionSistema
 from products.services import expiring_products
@@ -73,17 +74,20 @@ def global_search(request):
     results = []
     if len(q) >= 2:
         # Productos
-        products = Product.objects.filter(Q(name__icontains=q) | Q(sku__icontains=q), active=True)[:5]
+        # SPEC-33 §5.4: el buscador solo ofrece lo que el rol puede abrir
+        can_edit = has_cap(request.user, 'productos.editar')
+        products = Product.objects.filter(Q(name__icontains=q) | Q(sku__icontains=q), active=True)[:5] \
+            if has_cap(request.user, 'productos.ver') else []
         for p in products:
             results.append({
                 'title': p.name,
                 'category': 'Producto',
-                'url': reverse('products:product_update', args=[p.id]),
+                'url': reverse('products:product_update' if can_edit else 'products:product_kardex', args=[p.id]),
                 'icon': 'bi-box-seam'
             })
         
         # Ventas
-        if q.isdigit():
+        if q.isdigit() and has_cap(request.user, 'ventas.historial'):
             sales = Sale.objects.filter(id__icontains=q)
             if not allows(request.user, 'view_other_sales'):
                 sales = sales.filter(user=request.user)
@@ -131,6 +135,38 @@ def _cash_status_widget(user, today):
         widget['expected_cash'] = expected['expected_cash']
         widget['expected_digital'] = expected['expected_digital']
     return widget
+
+
+def _offline_sales_to_review(user, start, end):
+    from pricing.offline import REVIEW_FLAGS
+    if not is_owner_or_superadmin(user):
+        return None
+    sales = [s for s in Sale.objects.filter(fecha_hora__gte=start, fecha_hora__lt=end).exclude(offline_flags=[])
+             .only('id', 'offline_flags', 'offline_total_diff') if REVIEW_FLAGS & set(s.offline_flags or [])]
+    return {
+        'count': len(sales),
+        'diff_total': sum((s.offline_total_diff or Decimal('0')) for s in sales),
+        'red': sum(1 for s in sales if {'PRECIO_NO_RECONOCIDO', 'VENTA_ANTIGUA'} & set(s.offline_flags)),
+    }
+
+
+def _revoked_offline_sales(user, start, end):
+    import re
+    if not is_owner_or_superadmin(user):
+        return None
+    rows = []
+    for log in ActivityLog.objects.filter(action='VENTA_OFFLINE_PERMISO_REVOCADO', timestamp__gte=start,
+                                          timestamp__lt=end).select_related('user').order_by('-timestamp')[:50]:
+        match = re.search(r'Venta #(\d+)', log.details or '')
+        perm = re.search(r'Permiso: ([\w.]+)', log.details or '')
+        capability = CATALOG_BY_CODE.get(perm.group(1)) if perm else None
+        rows.append({
+            'sale_id': int(match.group(1)) if match else None,
+            'user': log.user.username if log.user else '',
+            'permission': capability.label if capability else (perm.group(1) if perm else ''),
+            'time': log.timestamp,
+        })
+    return rows
 
 
 @action_required('view_inventory')
@@ -237,7 +273,7 @@ def dashboard_view(request):
 
     # SPEC-UI-12 §12.2: kilos/unidades vendidos hoy sobre stock cero (desposte no cargado).
     # Es una auditoría para el dueño / encargado: los Cajeros no la ven.
-    ve_ajustes_forzosos = es_encargado_o_admin(request.user)
+    ve_ajustes_forzosos = allows(request.user, 'view_forced_adjustments')
     ajustes_forzosos_hoy = list(
         InventoryMovement.objects.filter(movement_type='AUTO_ADJUST_IN', date__gte=today_start, date__lt=today_end)
         .values('product__name', 'product__unit')
@@ -253,7 +289,11 @@ def dashboard_view(request):
         'dias_alerta': dias_alerta,
         'descuentos_rapidos': (10, 20, 30, 50),
         'today': today,
-        'puede_liquidar': es_encargado_o_admin(request.user),
+        'puede_liquidar': has_cap(request.user, 'inventario.liquidacion'),
+        # SPEC-33 §6: ventas offline aceptadas aunque al usuario ya le habían quitado el permiso
+        'ventas_permiso_revocado': _revoked_offline_sales(request.user, today_start, today_end),
+        # SPEC-35 §3.5: ventas offline revalorizadas (solo Dueño y Superadmin; el arqueo ciego no las ve)
+        'ventas_offline_revisar': _offline_sales_to_review(request.user, today_start, today_end),
         # El resumen de WhatsApp trae efectivo y digital del día: no va en arqueo ciego
         'wa_url': None if blind else wa_url,
         'blind': blind,
@@ -276,7 +316,7 @@ def dashboard_view(request):
     return render(request, 'core/dashboard.html', context)
 
 
-@manager_required
+@capability_required('inventario.liquidacion')
 @require_POST
 def apply_expiry_discount(request, pk):
     """
@@ -322,3 +362,104 @@ def apply_expiry_discount(request, pk):
         )
     messages.success(request, f"Descuento del {percent}% aplicado a {product.name} hasta el {end_date:%d/%m/%Y}.")
     return redirect('dashboard')
+
+
+# ---------- SPEC-33: Configuración → Permisos por rol ----------
+
+def _client_ip(request):
+    from .throttle import client_ip
+    return client_ip(request)
+
+
+def _parse_capability_post(post):
+    """
+    Lee los interruptores `cap:<rol>:<código>`. Las celdas delegables que no llegan se toman como
+    apagadas; cualquier otra clave (función inexistente, no delegable o de §4.3) invalida el pedido.
+    """
+    from .capabilities import CATALOG, CATALOG_BY_CODE, ROLES, CapabilityChangeError, ROLE_LABELS
+
+    requested = {role: {} for role in ROLES}
+    for cap in CATALOG:
+        for role in cap.delegable_a:
+            requested[role][cap.code] = False
+    for key in post:
+        if not key.startswith('cap:'):
+            continue
+        parts = key.split(':', 2)
+        if len(parts) != 3 or parts[1] not in ROLES:
+            raise CapabilityChangeError("Pedido inválido.")
+        role, code = parts[1], parts[2]
+        cap = CATALOG_BY_CODE.get(code)
+        if cap is None:
+            raise CapabilityChangeError(f"«{code}» no es una función delegable: solo la usan el Dueño y el Superadmin.")
+        if role not in cap.delegable_a:
+            raise CapabilityChangeError(f"«{cap.label}» no se puede dar al {ROLE_LABELS[role]}.")
+        requested[role][code] = post.get(key) in ('on', '1', 'true')
+    return requested
+
+
+@admin_required
+def role_permissions_view(request):
+    """§5.6: el Dueño y el Superadmin deciden qué funciones usan el Encargado y el Cajero."""
+    from .capabilities import (
+        AREAS, CATALOG, OWNER_ONLY_FUNCTIONS, ROLE_LABELS, ROLES, SUPERADMIN_ONLY_FUNCTIONS,
+        CapabilityChangeError, factory_matrix, last_change, load_matrix, resolve_changes, save_matrix,
+    )
+
+    if request.method == 'POST':
+        try:
+            restore = request.POST.get('restore')
+            if restore:
+                if restore not in ROLES:
+                    raise CapabilityChangeError("Rol inválido.")
+                new = {role: dict(values) for role, values in load_matrix().items()}
+                new[restore] = factory_matrix()[restore]
+                changes = save_matrix(new, actor=request.user, ip=_client_ip(request),
+                                      reason='Restaurar valores de fábrica')
+                messages.success(request, f"{ROLE_LABELS[restore]}: valores de fábrica restaurados "
+                                          f"({len(changes)} cambio{'s' if len(changes) != 1 else ''}).")
+            else:
+                new, notices = resolve_changes(_parse_capability_post(request.POST))
+                changes = save_matrix(new, actor=request.user, ip=_client_ip(request))
+                for notice in notices:
+                    messages.info(request, notice)
+                if changes:
+                    messages.success(request, f"Permisos guardados: {len(changes)} cambio{'s' if len(changes) != 1 else ''}. "
+                                              "Se aplican en la próxima acción de cada usuario.")
+                else:
+                    messages.info(request, "No hubo cambios.")
+        except CapabilityChangeError as error:
+            messages.error(request, f"No se guardó nada: {error}")
+        return redirect('role_permissions')
+
+    matrix = load_matrix()
+    factory = factory_matrix()
+    areas = []
+    for area in AREAS:
+        rows = []
+        for cap in CATALOG:
+            if cap.area != area:
+                continue
+            cells = []
+            for role in ROLES:
+                cells.append({
+                    'role': role,
+                    'name': f'cap:{role}:{cap.code}',
+                    'delegable': role in cap.delegable_a,
+                    'enabled': matrix[role][cap.code],
+                    'factory': factory[role][cap.code],
+                    'locked_text': 'Solo Encargado' if cap.delegable_a == ('encargado',) else 'Solo Dueño y Superadmin',
+                })
+            rows.append({'cap': cap, 'cells': cells,
+                         'risk': {role: f"El {ROLE_LABELS[role]} {cap.risk}" for role in ROLES} if cap.risk else {}})
+        areas.append({'name': area, 'rows': rows})
+    last = last_change()
+    return render(request, 'core/role_permissions.html', {
+        'areas': areas,
+        'roles': [(role, ROLE_LABELS[role]) for role in ROLES],
+        'owner_only': OWNER_ONLY_FUNCTIONS,
+        'superadmin_only': SUPERADMIN_ONLY_FUNCTIONS,
+        'last_change': last,
+        'requires_json': json.dumps({cap.code: list(cap.requires) for cap in CATALOG if cap.requires}),
+        'labels_json': json.dumps({cap.code: cap.label for cap in CATALOG}),
+    })

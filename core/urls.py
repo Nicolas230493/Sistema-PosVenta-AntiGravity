@@ -13,6 +13,7 @@ urlpatterns = [
                                                 authentication_form=ThrottledAuthenticationForm), name='login'),
     path('logout/', auth_views.LogoutView.as_view(next_page='login'), name='logout'),
     path('configuracion/', views.configuracion_view, name='configuracion'),
+    path('configuracion/permisos/', views.role_permissions_view, name='role_permissions'),
     path('vencimientos/<int:pk>/descuento/', views.apply_expiry_discount, name='apply_expiry_discount'),
     # SPEC-POS-UX-27 §27.1: rutas legacy de turno, delegan en finance (CashSession)
     path('turno/abrir/', views.abrir_turno, name='abrir_turno'),

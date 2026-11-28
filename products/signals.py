@@ -5,7 +5,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
-from core.decorators import es_administrador
+from core.capabilities import has_cap
 from core.models import ActivityLog
 from .models import Product, PriceLog, StockLoss
 
@@ -24,8 +24,11 @@ def get_current_user():
 
 
 def can_change_prices(user):
-    """Cambian precios el superadministrador y el dueño (grupo Administrador/Administradores)."""
-    return user is None or es_administrador(user)
+    """
+    Cambian precios el superadministrador, el dueño (grupo Administrador/Administradores) y,
+    desde SPEC-33, el Encargado al que le habilitaron «precios.cambiar».
+    """
+    return user is None or has_cap(user, 'precios.cambiar')
 
 
 @contextmanager
@@ -37,6 +40,32 @@ def price_change_reason(reason):
         yield
     finally:
         _thread_locals.reason = previous
+
+
+@contextmanager
+def price_change_batch(batch, user):
+    """
+    SPEC-34: los cambios hechos dentro del bloque quedan en el historial con este lote y este usuario
+    (también fuera de un pedido, p. ej. en pruebas o comandos). La barrera de precios se sigue aplicando.
+    """
+    previous = (getattr(_thread_locals, 'batch', None), get_current_user())
+    _thread_locals.batch = batch
+    set_current_user(user)
+    try:
+        yield
+    finally:
+        _thread_locals.batch = previous[0]
+        set_current_user(previous[1])
+
+
+def current_batch():
+    return getattr(_thread_locals, 'batch', None)
+
+
+def mark_cost_logged(product):
+    """SPEC-35: el que guarda registra el cambio de costo por su cuenta (la señal no lo duplica)."""
+    product._cost_logged = True
+    return product
 
 
 def mark_system_price_update(product):
@@ -70,8 +99,19 @@ def log_price_change(sender, instance, raw=False, **kwargs):
     system_update = getattr(instance, '_system_price_update', False) is True
     # La marca vale para un solo guardado
     instance._system_price_update = False
-    if not system_update and (user is None or not es_administrador(user)):
+    if not system_update and (user is None or not has_cap(user, 'precios.cambiar')):
         raise PermissionDenied(PRICE_CHANGE_DENIED)
+    # SPEC-35 §3.2: todo cambio de costo queda en el historial con la hora (price_at / cost_at).
+    # Los flujos que ya registran su costo (ficha, importación, CPP, lotes) lo avisan con
+    # mark_cost_logged(); el resto (p. ej. el Admin de Django) lo registra acá.
+    cost_logged = getattr(instance, '_cost_logged', False) is True
+    instance._cost_logged = False
+    if old['cost_price'] != instance.cost_price and not cost_logged:
+        PriceLog.objects.create(
+            product=instance, old_price=old['cost_price'], new_price=instance.cost_price, price_type='COST',
+            reason=getattr(_thread_locals, 'reason', '') or 'Cambio manual de costo', user=user,
+            batch=current_batch(),
+        )
     if not price_changed:
         return
     PriceLog.objects.create(
@@ -81,6 +121,7 @@ def log_price_change(sender, instance, raw=False, **kwargs):
         price_type='SALE',
         reason=getattr(_thread_locals, 'reason', '') or 'Cambio manual de precio',
         user=user,
+        batch=current_batch(),
     )
     ActivityLog.objects.create(
         user=user,

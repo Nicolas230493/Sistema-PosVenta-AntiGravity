@@ -1,6 +1,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from core.access import action_required, allows
-from core.decorators import arqueo_ciego_activo, es_encargado_o_admin, manager_required
+from core.capabilities import capability_required
+from core.decorators import arqueo_ciego_activo, manager_required
 from django.contrib import messages
 from datetime import date, timedelta
 from django.db.models import Q, Count, Sum, F
@@ -64,7 +65,7 @@ def whatsapp_statement(request, pk):
     return redirect(f"https://wa.me/{phone}?text={urllib.parse.quote(chr(10).join(lines))}")
 
 
-@action_required('register_collection')
+@capability_required('clientes.cobrar')
 def customer_payment(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     payment_methods = PaymentMethod.objects.filter(active=True).exclude(name='Cuenta Corriente')
@@ -120,7 +121,7 @@ def customer_list(request):
         )
     return render(request, 'customers/customer_list.html', {'customers': customers})
 
-@action_required('manage_customer_contact')
+@capability_required('clientes.gestionar')
 def customer_create(request):
     if request.method == 'POST':
         form = CustomerForm(request.POST, user=request.user)
@@ -132,7 +133,7 @@ def customer_create(request):
         form = CustomerForm(user=request.user)
     return render(request, 'customers/customer_form.html', {'form': form, 'title': 'Nuevo Cliente'})
 
-@action_required('manage_customer_contact')
+@capability_required('clientes.gestionar')
 def customer_update(request, pk):
     customer = get_object_or_404(Customer, pk=pk)
     # Evitar edición del Consumidor Final si es necesario (opcional)
@@ -219,7 +220,7 @@ def customer_daily(request, pk):
 
     return render(request, 'customers/customer_daily.html', {
         # Auditoría 12-11 §9: con arqueo ciego el Cajero ve cantidades, no importes (misma regla que el historial)
-        'mask_amounts': arqueo_ciego_activo() and not es_encargado_o_admin(request.user),
+        'mask_amounts': arqueo_ciego_activo() and not allows(request.user, 'view_other_sales'),
         'customer': customer,
         'desde': desde,
         'hasta': hasta,

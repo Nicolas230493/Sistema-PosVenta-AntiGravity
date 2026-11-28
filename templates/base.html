@@ -70,36 +70,49 @@
             <a class="nav-link {% if un == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}">
                 <i class="bi bi-grid-1x2"></i> Dashboard
             </a>
+            <!-- SPEC-33 §5.4: el menú se arma con los permisos por rol; lo que no se permite no va en el HTML -->
+            {% if request|can:"pos.vender" %}
             <a class="nav-link {% if ns == 'sales' and un == 'pos' %}active{% endif %}" href="{% url 'sales:pos' %}">
                 <i class="bi bi-cart3"></i> Ventas / POS
             </a>
-            {% if perms.finance.view_cashsession %}
+            {% endif %}
+            {% if request|can:"caja.panel" %}
             <a class="nav-link {% if ns == 'finance' and un == 'cash_dashboard' or un == 'cash_session_report' %}active{% endif %}" href="{% url 'finance:cash_dashboard' %}">
                 <i class="bi bi-cash-stack"></i> Caja / Arqueo
             </a>
             {% endif %}
+            {% if request|can:"ventas.historial" %}
             <a class="nav-link {% if un == 'sale_list' %}active{% endif %}" href="{% url 'sales:sale_list' %}">
                 <i class="bi bi-receipt"></i> Historial Ventas
             </a>
+            {% endif %}
+            {% if request|can:"pos.pedido_sena" %}
             <a class="nav-link {% if un == 'reservation_list' %}active{% endif %}" href="{% url 'sales:reservation_list' %}">
                 <i class="bi bi-bookmark-check"></i> Pedidos / Señas
             </a>
+            {% endif %}
+            {% if request|can:"caja.cerrar" %}
             <a class="nav-link {% if un == 'close_cash' %}active{% endif %}" href="{% url 'finance:close_cash' %}">
                 <i class="bi bi-lock"></i> Cerrar Caja
             </a>
+            {% endif %}
 
             <div class="app-nav-title">Gestión Comercial</div>
-            {% if perms.customers.view_customer %}
             <a class="nav-link {% if ns == 'customers' %}active{% endif %}" href="{% url 'customers:customer_list' %}">
                 <i class="bi bi-people"></i> Clientes
             </a>
-            {% endif %}
-            {% if perms.products.view_product %}
+            {% if request|can:"productos.ver" %}
             <a class="nav-link {% if ns == 'products' and un in 'product_list product_create product_update product_delete product_kardex inventory_history stock_adjust stock_entry_scanner stock_loss_create' %}active{% endif %}" href="{% url 'products:product_list' %}">
                 <i class="bi bi-archive"></i> Inventario
             </a>
             {% endif %}
-            {% if es_encargado %}
+            {% if es_admin %}
+            <!-- SPEC-34: solo Dueño y Superadmin (no se delega) -->
+            <a class="nav-link {% if ns == 'products' and 'price_' in un %}active{% endif %}" href="{% url 'products:price_update' %}">
+                <i class="bi bi-graph-up-arrow"></i> Actualizar precios
+            </a>
+            {% endif %}
+            {% if request|can:"productos.editar" %}
             <a class="nav-link {% if ns == 'products' and 'category' in un %}active{% endif %}" href="{% url 'products:category_list' %}">
                 <i class="bi bi-tags"></i> Categorías
             </a>
@@ -107,14 +120,20 @@
             <a class="nav-link {% if ns == 'suppliers' %}active{% endif %}" href="{% url 'suppliers:supplier_list' %}">
                 <i class="bi bi-truck"></i> Proveedores
             </a>
-            {% if es_encargado %}
+            {% if request|can:"compras.cargar" %}
             <a class="nav-link {% if ns == 'products' and 'purchase' in un or un == 'order_assistant' %}active{% endif %}" href="{% url 'products:purchase_list' %}">
                 <i class="bi bi-bag-plus"></i> Compras y OC
             </a>
+            {% elif request|can:"compras.ordenes" %}
+            <a class="nav-link {% if ns == 'products' and 'purchase_order' in un or un == 'order_assistant' %}active{% endif %}" href="{% url 'products:purchase_order_list' %}">
+                <i class="bi bi-bag-plus"></i> Órdenes de compra
+            </a>
             {% endif %}
+            {% if request|can:"compras.recepcion" %}
             <a class="nav-link {% if un == 'stock_reception' %}active{% endif %}" href="{% url 'products:stock_reception' %}">
                 <i class="bi bi-upc-scan"></i> Recepción por escáner
             </a>
+            {% endif %}
             {% if es_admin %}
             <!-- SPEC-SEC-23: sin rastro en el DOM para el personal operativo -->
             <a class="nav-link {% if ns == 'users' %}active{% endif %}" href="{% url 'users:user_list' %}">
@@ -122,16 +141,19 @@
             </a>
             {% endif %}
 
-            {% if es_admin %}
+            {% if es_admin or request|can:"informes.bi" or request|can:"informes.fiscales" or request|can:"tesoreria.ver" or request|can:"informes.ganancia" or request|can:"proveedores.ranking" %}
             <div class="app-nav-title">Control y Reportes</div>
-            <a class="nav-link {% if un == 'bi_dashboard' %}active{% endif %}" href="{% url 'products:bi_dashboard' %}"><i class="bi bi-graph-up"></i> Informes / BI</a>
-            <a class="nav-link {% if un == 'fiscal_reports' %}active{% endif %}" href="{% url 'finance:fiscal_reports' %}"><i class="bi bi-file-earmark-bar-graph"></i> Reportes Fiscales</a>
-            <a class="nav-link {% if un == 'treasury_dashboard' %}active{% endif %}" href="{% url 'finance:treasury_dashboard' %}"><i class="bi bi-safe2"></i> Caja Grande</a>
-            <a class="nav-link {% if un == 'profit_report' %}active{% endif %}" href="{% url 'finance:profit_report' %}"><i class="bi bi-calculator"></i> Ganancia Neta</a>
+            {% if request|can:"informes.bi" %}<a class="nav-link {% if un == 'bi_dashboard' %}active{% endif %}" href="{% url 'products:bi_dashboard' %}"><i class="bi bi-graph-up"></i> Informes / BI</a>{% endif %}
+            {% if request|can:"informes.fiscales" %}<a class="nav-link {% if un == 'fiscal_reports' %}active{% endif %}" href="{% url 'finance:fiscal_reports' %}"><i class="bi bi-file-earmark-bar-graph"></i> Reportes Fiscales</a>{% endif %}
+            {% if request|can:"tesoreria.ver" %}<a class="nav-link {% if un == 'treasury_dashboard' %}active{% endif %}" href="{% url 'finance:treasury_dashboard' %}"><i class="bi bi-safe2"></i> Caja Grande</a>{% endif %}
+            {% if request|can:"informes.ganancia" %}<a class="nav-link {% if un == 'profit_report' %}active{% endif %}" href="{% url 'finance:profit_report' %}"><i class="bi bi-calculator"></i> Ganancia Neta</a>{% endif %}
+            {% if request|can:"proveedores.ranking" %}<a class="nav-link {% if un == 'supplier_ranking' %}active{% endif %}" href="{% url 'products:supplier_ranking' %}"><i class="bi bi-trophy"></i> Ranking de proveedores</a>{% endif %}
+            {% if es_admin %}
             <a class="nav-link {% if un == 'admin_tools' %}active{% endif %}" href="{% url 'products:admin_tools' %}"><i class="bi bi-shield-lock"></i> Herramientas</a>
             {% if secure_offline_enabled %}
             <a class="nav-link {% if un == 'offline_terminals' %}active{% endif %}" href="{% url 'sales:offline_terminals' %}"><i class="bi bi-pc-display"></i> Terminales POS</a>
             <a class="nav-link {% if un == 'offline_conflicts' %}active{% endif %}" href="{% url 'sales:offline_conflicts' %}"><i class="bi bi-cloud-check"></i> Conciliación offline</a>
+            {% endif %}
             {% endif %}
             {% endif %}
         </nav>
@@ -166,7 +188,7 @@
 
                 <!-- Turno de caja activo (SPEC-POS-03: por estado, sin filtrar por fecha) -->
                 {% now "Ymd" as today_ymd %}
-                <a href="{% if perms.finance.view_cashsession %}{% url 'finance:cash_dashboard' %}{% else %}{% url 'finance:close_cash' %}{% endif %}"
+                <a href="{% if request|can:"caja.panel" %}{% url 'finance:cash_dashboard' %}{% else %}{% url 'finance:close_cash' %}{% endif %}"
                    class="status-pill d-none d-sm-inline-flex {% if ui_cash_session %}{% if ui_cash_session.start_date|date:'Ymd' < today_ymd %}is-stale{% else %}is-open{% endif %}{% else %}is-closed{% endif %}"
                    title="{% if ui_cash_session %}Caja #{{ ui_cash_session.id }} abierta el {{ ui_cash_session.start_date|date:'d/m H:i' }}{% else %}No hay caja abierta{% endif %}">
                     {% if ui_cash_session %}
@@ -206,6 +228,7 @@
                         </div>
                         {% if es_admin %}
                         <a class="dropdown-item rounded-2" href="{% url 'configuracion' %}"><i class="bi bi-gear me-2"></i>Configuración</a>
+                        <a class="dropdown-item rounded-2" href="{% url 'role_permissions' %}"><i class="bi bi-person-lock me-2"></i>Permisos por rol</a>
                         {% endif %}
                         {% if user.is_staff %}
                         <a class="dropdown-item rounded-2" href="/admin/"><i class="bi bi-database-gear me-2"></i>Administración Django</a>

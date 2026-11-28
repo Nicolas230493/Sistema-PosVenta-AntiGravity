@@ -108,6 +108,31 @@
     </div>
 </div>
 
+{% if offline_review is not None %}
+<!-- SPEC-35 §3.5: al ver un faltante, el dueño sabe si se explica por precios de ventas offline -->
+<div class="panel mt-3" id="offline-differences">
+    <div class="panel-head">
+        <h3 class="section-title"><i class="bi bi-cloud-check"></i>Ventas offline con diferencias</h3>
+        <span class="chip num {% if offline_review.rows %}is-warn{% endif %}">Total: ${{ offline_review.diff_total|floatformat:"2g" }}</span>
+    </div>
+    <div class="panel-body">
+        {% if offline_review.rows %}
+        <ul class="list-unstyled mb-0">
+            {% for row in offline_review.rows %}
+            <li class="py-1">
+                <span class="chip {% if row.red %}is-danger{% else %}is-warn{% endif %} num">Venta #{{ row.sale.id|stringformat:"05d" }}</span>
+                {{ row.labels|join:" · " }}
+                {% if row.diff %}<span class="num ms-1">({% if row.diff > 0 %}+{% endif %}${{ row.diff|floatformat:"2g" }} contra lo mostrado)</span>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="text-muted small">Ninguna venta offline de este turno se revalorizó.</div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
 {% if session.notes %}
 <div class="panel mt-3">
     <div class="panel-head"><h3 class="section-title"><i class="bi bi-chat-left-text"></i>Observaciones</h3></div>

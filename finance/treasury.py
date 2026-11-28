@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from django.db import models, transaction
 
-from core.decorators import es_administrador
+from core.capabilities import has_cap
 
 from .models import CashExpense, CashSession, TreasuryAccount, TreasuryMovement
 
@@ -71,7 +71,7 @@ def register_manual_movement(*, category, channel, amount, user, description='')
     """Asientos cargados por el Administrador desde el panel (aportes, sueldos, gastos, retiros, fondeo)."""
     from .services import refresh_session_totals
 
-    if not es_administrador(user):
+    if not has_cap(user, 'tesoreria.operar'):
         raise TreasuryError("Solo el Administrador opera la Caja Grande.")
     valid = {value for value, _ in TreasuryMovement.CATEGORIES} - set(TreasuryMovement.AUTOMATIC_CATEGORIES)
     if category not in valid:

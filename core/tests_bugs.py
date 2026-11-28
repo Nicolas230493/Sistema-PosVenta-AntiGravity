@@ -220,7 +220,13 @@ class BulkPriceUpdateBugTests(TestCase):
         self.product = Product.objects.create(sku='X', name='Pechuga', price=Decimal('1000.00'), category=self.category)
 
     def test_comma_percentage_rounds_to_cents_and_logs_history(self):
-        self.client.post(reverse('products:admin_tools'), {'category': self.category.id, 'percentage': '10,55'})
+        # SPEC-34: la actualización masiva pasó de Herramientas a Productos → Actualizar precios
+        # (vista previa + aplicar). Se verifica lo mismo: "10,55" a centavos y con historial.
+        preview = self.client.post(reverse('products:price_update_preview'), {
+            'categories': [self.category.id], 'percent': '10,55', 'target': 'venta',
+            'rounding': 'centavos', 'direction': 'arriba', 'reason': 'Aumento',
+        })
+        self.client.post(reverse('products:price_update_apply'), {'token': preview.context['token'], 'reason': 'Aumento'})
 
         self.product.refresh_from_db()
         self.assertEqual(self.product.price, Decimal('1105.50'))

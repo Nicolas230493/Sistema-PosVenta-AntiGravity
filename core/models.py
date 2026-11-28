@@ -69,3 +69,26 @@ class ConfiguracionSistema(models.Model):
         config, created = cls.objects.get_or_create(id=1)
         return config
 
+
+
+class RoleCapability(models.Model):
+    """
+    SPEC-33: qué funciones del catálogo (core/capabilities.py) tiene cada rol configurable.
+    Si falta la fila se usa el valor de fábrica del catálogo.
+    """
+    ROLE_CHOICES = [("cajero", "Cajero"), ("encargado", "Encargado")]
+
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, verbose_name="Rol")
+    code = models.CharField(max_length=60, verbose_name="Función")
+    enabled = models.BooleanField(verbose_name="Habilitada")
+    updated_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+', verbose_name="Modificado por")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="Última modificación")
+
+    class Meta:
+        verbose_name = "Permiso por rol"
+        verbose_name_plural = "Permisos por rol"
+        constraints = [models.UniqueConstraint(fields=["role", "code"], name="role_capability_unique")]
+
+    def __str__(self):
+        return f"{self.get_role_display()} · {self.code}: {'sí' if self.enabled else 'no'}"

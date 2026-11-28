@@ -6,12 +6,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.access import allows, require_action
-from core.decorators import es_administrador
+from core.capabilities import has_cap, require_cap
 from finance.models import CashExpense, CashSession, TreasuryMovement
 from finance.services import refresh_session_totals
 from finance.treasury import TreasuryError, record_movement
 from products.models import InventoryMovement, PriceLog, Product
-from products.signals import mark_system_price_update
+from products.signals import mark_cost_logged, mark_system_price_update
 
 from .models import Supplier, SupplierAccountMovement
 
@@ -39,13 +39,14 @@ def weighted_average_cost(current_stock, current_cost, qty_received, purchase_co
     return cpp.quantize(MONEY, rounding=ROUND_HALF_UP)
 
 
-def receive_stock(*, product, quantity, unit_cost, reference, reason, user):
+def receive_stock(*, product, quantity, unit_cost, reference, reason, user, capability='compras.recepcion'):
     """
     Ingresa mercadería recalculando el costo por CPP, registra PriceLog (si cambia el costo)
     e InventoryMovement PURCHASE_IN. Debe llamarse dentro de transaction.atomic().
     Si `unit_cost` es None se ingresa al costo vigente (el CPP no cambia).
+    SPEC-33: `capability` es la función del flujo que la llama (Recepción, Compras directas u Órdenes).
     """
-    require_action(user, 'receive_stock')
+    require_cap(user, capability)
     product = Product.objects.select_for_update().get(pk=product.pk)
     old_cost = product.cost_price
     if old_cost and not allows(user, 'view_product_cost'):
@@ -57,7 +58,7 @@ def receive_stock(*, product, quantity, unit_cost, reference, reason, user):
 
     product.stock += quantity
     product.cost_price = new_cost
-    mark_system_price_update(product).save()
+    mark_cost_logged(mark_system_price_update(product)).save()
 
     if new_cost != old_cost:
         PriceLog.objects.create(
@@ -120,6 +121,7 @@ def receive_purchase_order(*, order, user, due_date=None):
                 quantity=qty,
                 unit_cost=detail.estimated_cost,
                 reference=f"Orden Compra #{order.id}",
+                capability='compras.ordenes',
                 reason=f"Recepción OC #{order.id} - Proveedor: {order.supplier.name}",
                 user=user,
             )
@@ -150,8 +152,10 @@ def register_supplier_payment(*, supplier, amount, source, user, purchase_order=
         raise SupplierError("El monto del pago debe ser mayor a cero.")
     if source not in (SupplierAccountMovement.SOURCE_CASH,) + SupplierAccountMovement.TREASURY_SOURCES:
         raise SupplierError("Origen de pago inválido.")
-    if source in SupplierAccountMovement.TREASURY_SOURCES and not es_administrador(user):
+    if source in SupplierAccountMovement.TREASURY_SOURCES and not has_cap(user, 'tesoreria.operar'):
         raise SupplierError("Solo el Administrador puede pagar desde la Caja Grande.")
+    if source == SupplierAccountMovement.SOURCE_CASH and not has_cap(user, 'caja.pago_proveedor'):
+        raise SupplierError("No tenés permiso para pagar a proveedores desde la Caja Chica. Pedile al Dueño que lo habilite.")
 
     with transaction.atomic():
         # SPEC-FIX-25 BUG-02: no se paga más de lo adeudado (evita saldos negativos por pago doble)

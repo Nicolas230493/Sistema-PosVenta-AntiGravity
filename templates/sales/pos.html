@@ -156,8 +156,9 @@
                 <div class="pos-mode" role="group" aria-label="Tipo de operación">
                     <input type="radio" class="btn-check" name="sale_mode" id="mode-completed" value="COMPLETED" checked>
                     <label class="btn btn-outline-primary" for="mode-completed" title="Venta"><i class="bi bi-bag-check me-1"></i>Venta</label>
-                    <input type="radio" class="btn-check" name="sale_mode" id="mode-reserved" value="RESERVED">
-                    <label class="btn btn-outline-warning" for="mode-reserved" title="Pedido con seña"><i class="bi bi-bookmark me-1"></i>Seña</label>
+                    {# SPEC-33: lo que el rol no puede usar no se ofrece (sin conexión lo aplica posApplyCaps) #}
+                    <input type="radio" class="btn-check" name="sale_mode" id="mode-reserved" value="RESERVED" data-cap="pos.pedido_sena"{% if not pos_can.pedido_sena %} disabled hidden{% endif %}>
+                    <label class="btn btn-outline-warning{% if not pos_can.pedido_sena %} d-none{% endif %}" for="mode-reserved" title="Pedido con seña" data-cap="pos.pedido_sena"><i class="bi bi-bookmark me-1"></i>Seña</label>
                 </div>
             </div>
         </div>
@@ -246,11 +247,11 @@
                         <span class="pos-extras-chips" id="extras-chips" aria-live="polite"></span>
                     </summary>
                     <div class="pos-extras-body">
-                        <div>
+                        <div data-cap="pos.descuento_recargo"{% if not pos_can.descuento_recargo %} class="d-none"{% endif %}>
                             <label for="discount-input">Descuento ${% if not can_override_prices %} <span class="text-muted small">(máx. {{ max_discount_percent|floatformat:"-2" }}%)</span>{% endif %}</label>
                             <input type="number" name="discount_amount" id="discount-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0" inputmode="decimal">
                         </div>
-                        <div>
+                        <div data-cap="pos.descuento_recargo"{% if not pos_can.descuento_recargo %} class="d-none"{% endif %}>
                             <label for="surcharge-input">Recargo $</label>
                             <input type="number" name="surcharge_amount" id="surcharge-input" form="pos-form" class="form-control num" value="0" step="0.01" min="0" inputmode="decimal">
                         </div>
@@ -321,6 +322,32 @@
 {% block extra_js %}
 <script src="{% static 'js/pos-pricing.js' %}"></script>
 <script nonce="{{ csp_nonce }}">
+    // SPEC-33 §5.9: permisos del usuario para la interfaz (la autoridad es el servidor). Con conexión
+    // llegan en la página y en cada catálogo; la copia offline usa los últimos guardados.
+    (function () {
+        const CAPS_KEY = 'impulso-pos-caps';
+        let caps = {{ capabilities_json|safe }};
+        try {
+            if (Array.isArray(caps)) localStorage.setItem(CAPS_KEY, JSON.stringify(caps));
+            else caps = JSON.parse(localStorage.getItem(CAPS_KEY) || 'null');
+        } catch (e) { /* sin storage: se usa lo que vino en la página */ }
+        window.posCan = (code) => !Array.isArray(caps) || caps.includes(code);
+        window.posApplyCaps = function (list) {
+            if (Array.isArray(list)) {
+                caps = list;
+                try { localStorage.setItem(CAPS_KEY, JSON.stringify(list)); } catch (e) { /* sin storage */ }
+            }
+            document.querySelectorAll('[data-cap]').forEach((el) => {
+                const allowed = window.posCan(el.dataset.cap);
+                if (el.tagName === 'INPUT') { el.disabled = !allowed; el.hidden = !allowed; }
+                else el.classList.toggle('d-none', !allowed);
+            });
+            if (!window.posCan('pos.descuento_recargo')) {
+                ['discount-input', 'surcharge-input'].forEach((id) => { const i = document.getElementById(id); if (i) i.value = 0; });
+            }
+        };
+        document.addEventListener('DOMContentLoaded', () => window.posApplyCaps());
+    })();
     const productPrices = {{ product_prices_json|safe }};
     const promotions = {{ promotions_json|safe }};
     const priceListSelect = document.getElementById('price-list-select');
@@ -453,7 +480,7 @@
         else alert.classList.add('d-none');
 
         // Mostrar sección de puntos si el cliente tiene puntos y no es el consumidor final
-        if (points > 0 && selected.value !== '{{ default_customer.id }}') {
+        if (points > 0 && selected.value !== '{{ default_customer.id }}' && window.posCan('pos.canje_puntos')) {
             pointsSection.classList.remove('d-none');
             availablePointsSpan.innerText = points;
             pointsToRedeemInput.max = points;
@@ -837,7 +864,8 @@
     }
 
     // ---------- Cobro con múltiples medios / seña ----------
-    const paymentMethods = [{% for pm in payment_methods %}{ id: '{{ pm.id }}', name: '{{ pm.name|escapejs }}' }{% if not forloop.last %}, {% endif %}{% endfor %}];
+    const paymentMethods = [{% for pm in payment_methods %}{ id: '{{ pm.id }}', name: '{{ pm.name|escapejs }}' }{% if not forloop.last %}, {% endif %}{% endfor %}]
+        .filter((pm) => pm.name !== 'Cuenta Corriente' || window.posCan('pos.fiado'));
     const paymentRowsEl = document.getElementById('payment-rows');
     const paymentsStatus = document.getElementById('payments-status');
     const quickPayEl = document.getElementById('quick-pay');

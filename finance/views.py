@@ -3,7 +3,7 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from core.access import action_required
-from core.decorators import admin_required, manager_required
+from core.capabilities import capability_required, has_cap, is_owner_or_superadmin
 from core.models import ActivityLog
 from django.contrib import messages
 from django.utils import timezone
@@ -14,7 +14,7 @@ from sales.models import Sale, SaleDetail
 from products.models import Purchase
 
 from django.http import HttpResponse
-from core.decorators import es_administrador, es_arqueo_ciego, es_encargado_o_admin
+from core.decorators import es_arqueo_ciego
 from core.exports import safe_dataframe
 from .services import (
     CashError, close_session, devices_with_pending_sales, difference_label, net_profit, payment_method_summary,
@@ -44,7 +44,7 @@ def _deny_blind_report(request, session):
     return redirect('finance:cash_dashboard')
 
 
-@manager_required
+@capability_required('caja.reportes_cierre')
 def export_cash_report(request, pk):
     session = get_object_or_404(CashSession, pk=pk)
     if _blind_session(request.user, session):
@@ -64,7 +64,7 @@ def export_cash_report(request, pk):
     return response
 
 
-@manager_required
+@capability_required('caja.reportes_cierre')
 def cash_session_report(request, pk):
     """SPEC-FIN-06: reporte de cierre con diferencia destacada y panel de Ajustes Forzosos."""
     session = get_object_or_404(CashSession, pk=pk)
@@ -84,12 +84,24 @@ def cash_session_report(request, pk):
         'stock_summary': session_stock_summary(session),
         'treasury_transfers': session.treasury_movements.filter(category__in=(
             TreasuryMovement.SHIFT_CLOSE_CASH, TreasuryMovement.SHIFT_CLOSE_DIGITAL)),
+        # SPEC-35 §3.5: como la diferencia del arqueo, solo para el Dueño y el Superadmin
+        'offline_review': _session_offline_review(session) if is_owner_or_superadmin(request.user) else None,
     })
+
+
+def _session_offline_review(session):
+    from pricing.offline import offline_review
+    rows = []
+    for sale in session.sales.exclude(offline_flags=[]).order_by('fecha_hora'):
+        review = offline_review(sale)
+        if review:
+            rows.append({'sale': sale, **review})
+    return {'rows': rows, 'diff_total': sum((r['diff'] or Decimal('0')) for r in rows)}
 
 CASH_DENOMINATIONS = (20000, 10000, 2000, 1000, 500, 200, 100)
 
 
-@manager_required
+@capability_required('caja.panel')
 def cash_dashboard(request):
     # SPEC-POS-03: sesión activa global, sin filtrar por fecha ni por usuario
     active_session = CashSession.get_active()
@@ -159,7 +171,7 @@ def _safe_next(request, default):
     return default
 
 
-@action_required('open_cash')
+@capability_required('caja.abrir')
 def open_cash(request):
     if request.method == 'POST':
         try:
@@ -196,7 +208,7 @@ def open_cash(request):
         'suggested_float': last_closed.next_shift_float if last_closed else None,
     })
 
-@manager_required
+@capability_required('caja.gasto')
 def add_expense(request):
     if request.method == 'POST':
         try:
@@ -217,7 +229,7 @@ def add_expense(request):
 
     return redirect('finance:cash_dashboard')
 
-@manager_required
+@capability_required('caja.retiro_fuerte')
 def treasury_relief(request):
     """SPEC-FIN-22 §22.2.1: retiro parcial del cajón hacia la Caja Grande (no es gasto)."""
     if request.method == 'POST':
@@ -239,7 +251,7 @@ def _parse_amount(value, label):
         raise CashError(f"Monto inválido en '{label}'.")
 
 
-@action_required('close_cash')
+@capability_required('caja.cerrar')
 def close_cash(request):
     """
     SPEC-FIN-06 §6.1 / SPEC-UI-12 §12.1 — Cierre ciego: quien no es Administrador no ve el
@@ -263,7 +275,7 @@ def close_cash(request):
                 notes=request.POST.get('notes', ''),
                 next_shift_float=None if next_float in (None, '') else _parse_amount(next_float, 'Fondo para el próximo turno'),
                 # SPEC-PROD-30 §30.3.1: solo el Administrador fuerza el cierre con ventas offline pendientes
-                force_pending=es_administrador(request.user) and request.POST.get('force_pending') == '1',
+                force_pending=is_owner_or_superadmin(request.user) and request.POST.get('force_pending') == '1',
             )
         except CashError as e:
             messages.error(request, f"Error al cerrar caja: {e}")
@@ -273,7 +285,7 @@ def close_cash(request):
         # después de cerrar (antes se le mostraba al cajero "cerrada con Faltante $X").
         if blind:
             messages.success(request, f"Caja #{session.id} cerrada. El Administrador revisa el resultado del arqueo.")
-            if es_encargado_o_admin(request.user):
+            if has_cap(request.user, 'caja.reportes_cierre'):
                 return redirect('finance:cash_session_report', pk=session.pk)
             return redirect(_safe_next(request, 'dashboard'))
 
@@ -285,7 +297,7 @@ def close_cash(request):
         else:
             messages.warning(request, f"Caja #{session.id} cerrada con {label}.")
 
-        if es_encargado_o_admin(request.user):
+        if has_cap(request.user, 'caja.reportes_cierre'):
             return redirect('finance:cash_session_report', pk=session.pk)
         return redirect(_safe_next(request, 'dashboard'))
 
@@ -299,7 +311,7 @@ def close_cash(request):
         'blind': blind,
         # SPEC-PROD-30 §30.3.1: equipos con ventas offline sin sincronizar (bloquean el cierre)
         'pending_devices': list(devices_with_pending_sales(session)),
-        'can_force_pending': es_administrador(request.user),
+        'can_force_pending': is_owner_or_superadmin(request.user),
         'next': _safe_next(request, ''),
         'adjustments': adjustments,
         'adjustments_total': adjustments_total,
@@ -312,7 +324,7 @@ def close_cash(request):
     return render(request, 'finance/close_cash.html', context)
 
 
-@manager_required
+@capability_required('informes.ganancia')
 def profit_report(request):
     """SPEC-FIN-06 §6.2: Ganancia Neta = Ventas Netas - CMV - Gastos de Caja - Mermas."""
     today = timezone.localdate()
@@ -337,7 +349,7 @@ def profit_report(request):
     })
 
 
-@manager_required
+@capability_required('informes.fiscales')
 def fiscal_reports(request):
     # Auditoría 12-11 §9: el libro IVA Ventas lista cada venta con su importe; con arqueo ciego
     # solo lo ve el Administrador
@@ -409,7 +421,7 @@ def fiscal_reports(request):
         'selected_year': int(year)
     })
 
-@manager_required
+@capability_required('caja.reportes_cierre')
 def whatsapp_report(request, pk):
     session = get_object_or_404(CashSession, pk=pk)
     if _blind_session(request.user, session):
@@ -457,7 +469,7 @@ def _treasury_filters(request):
 TREASURY_LEDGER_LIMIT = 300
 
 
-@admin_required
+@capability_required('tesoreria.ver')
 def treasury_dashboard(request):
     """SPEC-FIN-22 §22.5: panel de Caja Grande / Tesorería (solo Administrador)."""
     from suppliers.models import Supplier
@@ -491,7 +503,7 @@ def treasury_dashboard(request):
     })
 
 
-@admin_required
+@capability_required('tesoreria.operar')
 def treasury_movement_create(request):
     if request.method == 'POST':
         try:
@@ -512,7 +524,7 @@ def treasury_movement_create(request):
     return redirect('finance:treasury_dashboard')
 
 
-@admin_required
+@capability_required('tesoreria.operar')
 def treasury_supplier_payment(request):
     """Pago a proveedor desde la Caja Grande (§22.3): baja la deuda una única vez."""
     from suppliers.models import Supplier, SupplierAccountMovement

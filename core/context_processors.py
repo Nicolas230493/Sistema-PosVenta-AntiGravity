@@ -3,7 +3,9 @@ import re
 from django.conf import settings
 from django.utils.functional import SimpleLazyObject
 
-from .decorators import es_administrador, es_encargado_o_admin, role_badge
+from .access import allows
+from .capabilities import is_owner_or_superadmin
+from .decorators import role_badge
 from .models import ConfiguracionSistema
 
 DEFAULT_ACCENT = '#0ea5e9'
@@ -43,9 +45,9 @@ def global_config_processor(request):
         'config': config,
         'secure_offline_enabled': settings.SECURE_OFFLINE_ENABLED,
         # Mismo criterio de rol que las vistas (Superuser o grupo Administrador/Administradores)
-        'es_admin': bool(authenticated and es_administrador(user)),
+        'es_admin': bool(authenticated and is_owner_or_superadmin(user)),
         # SPEC-27: Encargado o Administrador (gestión de inventario, compras, exportaciones)
-        'es_encargado': bool(authenticated and es_encargado_o_admin(user)),
+        'es_encargado': bool(authenticated and allows(user, 'view_other_sales')),
         'ui_accent': accent_tokens(config.color_primario),
         # Perezosos: solo consultan si la plantilla los usa (barra superior de usuarios logueados)
         'ui_role': SimpleLazyObject(lambda: role_badge(user)) if authenticated else None,

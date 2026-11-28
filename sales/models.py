@@ -40,6 +40,12 @@ class Sale(models.Model):
     cancelled_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='cancelled_sales', verbose_name="Anulada por")
     # SPEC-FIX-25 BUG-04: al anular, ¿se devolvió lo cobrado (True) o lo retuvo el comercio (False)?
     refund_on_cancel = models.BooleanField(default=True, verbose_name="Cobro devuelto al anular")
+    # SPEC-35: valorización de ventas offline con el precio vigente al momento de vender
+    offline_flags = models.JSONField(default=list, blank=True, verbose_name="Marcas offline")
+    client_created_at = models.DateTimeField(null=True, blank=True, verbose_name="Hora informada por el equipo")
+    effective_at = models.DateTimeField(null=True, blank=True, verbose_name="Hora usada para valorizar")
+    offline_total_diff = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,
+                                             verbose_name="Diferencia con el total mostrado")
 
     @property
     def net_amount(self):

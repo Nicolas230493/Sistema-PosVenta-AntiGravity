@@ -104,7 +104,7 @@
                     </div>
                 </div>
                 <div class="row g-3">
-                    {% if es_encargado %}
+                    {% if can_set_price %}
                     <div class="col-6">
                         <label class="form-label" for="rx-new-price">Precio de venta ($)</label>
                         <input id="rx-new-price" type="number" min="0" step="0.01" class="form-control num" required>
@@ -140,7 +140,7 @@
     };
     const CSRF = "{{ csrf_token }}";
     // Auditoría 12-11 §7: el Cajero recibe al costo vigente (el servidor ignora el costo que mande)
-    const CAN_SET_COST = {{ es_encargado|yesno:"true,false" }};
+    const CAN_SET_COST = {{ can_set_cost|yesno:"true,false" }};
     const DRAFT_KEY = 'impulso_recepcion_borrador';
     const money = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' });
     const $ = (id) => document.getElementById(id);

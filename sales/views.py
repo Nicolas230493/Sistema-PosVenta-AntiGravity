@@ -1,5 +1,4 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib import messages
 from django.db import models, transaction
 from django.http import Http404, HttpResponse, FileResponse, JsonResponse
@@ -10,9 +9,9 @@ from customers.models import Customer, CurrentAccount
 from customers.phones import whatsapp_number
 from finance.models import CashSession, PaymentMethod
 from core.access import action_required, allows
-from core.decorators import (
-    cash_session_required, es_arqueo_ciego, es_encargado_o_admin, manager_required,
-)
+from core.capabilities import capability_required, has_cap, is_owner_or_superadmin, user_capabilities, POS_CAPABILITIES
+from pricing.offline import FLAG_LEGACY, make_catalog_stamp, offline_review
+from core.decorators import cash_session_required, es_arqueo_ciego, manager_required
 from .models import Sale, SaleDetail, SaleReturn, SaleReturnDetail, Promotion
 from .services import (
     SaleError, create_sale, DEFAULT_CUSTOMER_DNI, cancel_sale, complete_reservation,
@@ -139,8 +138,7 @@ def export_consolidated_report(request):
     buffer = generate_total_sales_report(sales)
     return FileResponse(buffer, as_attachment=True, filename="Reporte_Ventas_ImpulsoSmart.pdf")
 
-@login_required
-@permission_required('sales.add_sale', raise_exception=True)
+@capability_required('pos.vender')
 @cash_session_required
 def pos_view(request):
     # SPEC-POS-03: el turno activo se determina solo por estado, nunca por fecha.
@@ -259,6 +257,9 @@ def _pos_page(request, active_session, csp_nonce=None):
         # Auditoría 12-11 §1: el Cajero no elige lista de precios y tiene tope de descuento manual
         'can_override_prices': bool(request and can_override_prices(request.user)),
         'max_discount_percent': cashier_max_discount_percent(),
+        # SPEC-33 §5.9: funciones del POS del usuario (sin request, la copia offline aplica las guardadas)
+        'pos_can': {code.split('.', 1)[1]: (request is None or has_cap(request.user, code)) for code in POS_CAPABILITIES},
+        'capabilities_json': json.dumps(user_capabilities(request.user) if request else None),
         # '<' escapado: los nombres de promociones no pueden cerrar el <script> donde se vuelcan
         'product_prices_json': json.dumps(product_prices).replace('<', '\\u003c'),
         'promotions_json': json.dumps(promos_data).replace('<', '\\u003c'),
@@ -276,7 +277,7 @@ def _pos_page(request, active_session, csp_nonce=None):
 DEVICE_ID_RE = __import__('re').compile(r'^[A-Za-z0-9-]{8,64}$')
 
 
-@action_required('sell')
+@action_required('sync_offline')
 @require_POST
 def device_status(request):
     """SPEC-PROD-30 §30.3.1: el equipo informa cuántas ventas offline tiene en cola (device-report.js)."""
@@ -321,17 +322,36 @@ def pos_catalog(request):
         }
         for p in Product.objects.filter(active=True).order_by('name')
     ]
+    synced_at = timezone.now()
     response = JsonResponse({
-        'generated_at': timezone.now().isoformat(),
+        'generated_at': synced_at.isoformat(),
         'csrf_token': get_token(request),
+        # SPEC-33 §5.9: el POS offline oculta botones con estos permisos; la autoridad es el servidor
+        'capabilities': user_capabilities(request.user),
+        # SPEC-35 §3.1: hora del servidor en que se bajó el catálogo, firmada (la cola la manda con cada venta)
+        'catalog_synced_at': synced_at.isoformat(),
+        'catalog_stamp': make_catalog_stamp(request.user, synced_at),
         'products': products,
     })
     response['Cache-Control'] = 'no-store'
     return response
 
 
-@login_required
-@permission_required('sales.add_sale', raise_exception=True)
+def _offline_valuation(entry):
+    """
+    SPEC-35 §3.1: la cola nueva manda la hora del equipo, el sello del catálogo (firmado por el
+    servidor) y el total mostrado. Un payload viejo sin esos campos se procesa como antes (LEGACY).
+    """
+    if not any(entry.get(key) for key in ('catalog_stamp', 'catalog_synced_at', 'total_shown')):
+        return {'legacy': True}
+    return {
+        'client_time': entry.get('client_created_at') or entry.get('created_at'),
+        'catalog_stamp': entry.get('catalog_stamp'),
+        'total_shown': entry.get('total_shown'),
+    }
+
+
+@action_required('sync_offline')
 @require_POST
 def sync_sales(request):
     """
@@ -375,8 +395,9 @@ def sync_sales(request):
                     surcharge_amount=entry.get('surcharge_amount'),
                     points_redeemed=entry.get('points_redeemed'),
                     client_uuid=client_uuid,
-                    client_created_at=entry.get('created_at'),
+                    client_created_at=entry.get('client_created_at') or entry.get('created_at'),
                     offline=True,
+                    valuation=_offline_valuation(entry),
                 )
             results.append({
                 'client_uuid': client_uuid,
@@ -460,7 +481,7 @@ def ticket_escpos(request, pk):
     })
 
 
-@action_required('view_own_sales')
+@capability_required('pos.pedido_sena')
 def reservation_list(request):
     """SPEC-POS-08 §8.2: pedidos / apartados con seña pendientes de entrega."""
     reservations = _visible_sales(request.user).filter(status=Sale.STATUS_RESERVED).select_related(
@@ -472,8 +493,7 @@ def reservation_list(request):
     })
 
 
-@login_required
-@permission_required('sales.add_sale', raise_exception=True)
+@capability_required('pos.pedido_sena')
 @require_POST
 def reservation_complete(request, pk):
     sale = get_object_or_404(_visible_sales(request.user), pk=pk)
@@ -492,7 +512,7 @@ def reservation_complete(request, pk):
     return redirect('sales:reservation_list')
 
 
-@action_required('view_own_sales')
+@capability_required('ventas.historial')
 def sale_list(request):
     # SPEC-FIX-25 R1: paginado de a 50 y filtro opcional por fechas (?desde=AAAA-MM-DD&hasta=AAAA-MM-DD)
     sales = _visible_sales(request.user).select_related('user', 'customer', 'payment_method', 'cash_session').prefetch_related('payments__payment_method').order_by('-fecha_hora')
@@ -505,6 +525,14 @@ def sale_list(request):
         sales = sales.filter(fecha_hora__gte=day_start(desde))
     if hasta:
         sales = sales.filter(fecha_hora__lt=day_start(hasta + timedelta(days=1)))
+    # SPEC-35 §3.5: marcas de ventas offline revalorizadas, solo para el Dueño y el Superadmin
+    show_offline = is_owner_or_superadmin(request.user)
+    offline_filter = show_offline and request.GET.get('offline') == 'revisar'
+    if offline_filter:
+        sales = sales.exclude(offline_flags=[]).exclude(offline_flags=[FLAG_LEGACY])
+    sale_id = (request.GET.get('venta') or '').strip()
+    if sale_id.isdigit():  # enlace "Venta #N" del Dashboard
+        sales = sales.filter(pk=int(sale_id))
     page_obj, query_string = paginate(request, sales)
     blind = es_arqueo_ciego(request.user)
     active = CashSession.get_active() if blind else None
@@ -513,9 +541,13 @@ def sale_list(request):
     for sale in page_obj.object_list:
         sale.can_show_receipt = _can_show_receipt(request, sale, active_id, blind, can_view_other_sales)
         sale.mask_amounts = blind and (not can_view_other_sales or _protected_receipt(sale, active_id))
+        sale.offline_review = offline_review(sale) if show_offline else None
     return render(request, 'sales/sale_list.html', {
         # Auditoría 12-11 §9: el reporte consolidado respeta el arqueo ciego también para el Encargado
-        'can_export_sales': es_encargado_o_admin(request.user) and not es_arqueo_ciego(request.user),
+        'can_export_sales': allows(request.user, 'export_sales') and not es_arqueo_ciego(request.user),
+        'can_cancel': has_cap(request.user, 'ventas.anular'),
+        'offline_filter': offline_filter,
+        'can_return': has_cap(request.user, 'ventas.devolver'),
         'sales': page_obj.object_list,
         'page_obj': page_obj,
         'query_string': query_string,
@@ -549,9 +581,10 @@ def whatsapp_ticket(request, pk):
     link = f"https://wa.me/{phone}?text={urllib.parse.quote(resumen)}"
     return redirect(link)
 
-@manager_required
+@capability_required('ventas.devolver')
 def sale_return(request, pk):
-    sale = get_object_or_404(Sale, pk=pk)
+    # SPEC-33: si se le delega al Cajero, solo devuelve sus propias ventas (las que ve en el historial)
+    sale = get_object_or_404(_visible_sales(request.user), pk=pk)
     if sale.is_cancelled:
         messages.error(request, "No se pueden realizar devoluciones de una venta anulada.")
         return redirect('sales:sale_list')
@@ -581,10 +614,11 @@ def sale_return(request, pk):
     return render(request, 'sales/sale_return.html', {'sale': sale})
 
 
-@manager_required
+@capability_required('ventas.anular')
 def sale_cancel(request, pk):
     """SPEC-AUD-STOCK-06 §6.2.7: Anulación de venta con reversión de stock y SALE_CANCEL_IN."""
-    sale = get_object_or_404(Sale, pk=pk)
+    # SPEC-33: si se le delega al Cajero, solo anula sus propias ventas (las que ve en el historial)
+    sale = get_object_or_404(_visible_sales(request.user), pk=pk)
     if request.method == 'POST':
         reason = request.POST.get('reason')
         if not reason or not reason.strip():

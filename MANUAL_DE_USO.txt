@@ -125,40 +125,106 @@ Módulos:
 ★ DISEÑO MODERNO (Propuesta C). Modo oscuro/claro, color de la marca
   configurable, números alineados, adaptable a PC, tablet y celular.
 
-★ RESPALDADO POR 427 PRUEBAS AUTOMÁTICAS, incluida una prueba de "día
+★ RESPALDADO POR 568 PRUEBAS AUTOMÁTICAS, incluida una prueba de "día
   completo en una pollería" de punta a punta.
 
 
 ======================================================================
 3. ROLES Y PERMISOS: QUIÉN PUEDE HACER QUÉ
 ======================================================================
-El sistema tiene tres roles (grupos) más el superusuario técnico.
+El sistema tiene cuatro tipos de usuario: Cajero, Encargado, Dueño
+(grupo Administradores) y Superadmin (el superusuario técnico).
 
-  CAJERO (grupo Cajeros)
-    - Abrir caja, vender en el POS, cobrar, cerrar caja (a ciegas).
-    - Ver historial de ventas y pedidos con seña.
-    - NO accede a: Panel de Caja, BI, herramientas, ranking de
-      proveedores, borrar productos/categorías, devoluciones.
+★ DESDE SPEC-33 LOS PERMISOS SON CONFIGURABLES: el Dueño y el Superadmin
+  deciden, en Configuración → Permisos por rol, qué funciones usan el
+  Encargado y el Cajero (ver sección 18). Los dos tienen el mismo acceso
+  a esa pantalla y cualquiera puede cambiarla. Los cambios valen desde la
+  siguiente acción del empleado, sin cerrar sesión.
 
-  ENCARGADO (grupo Encargados)
-    - Todo lo del cajero + inventario, compras, proveedores, clientes,
-      devoluciones, anulaciones, ajustes de stock, liquidación por
-      vencimiento, reportes de cierre YA cerrados.
-    - Cierra caja a ciegas.
-    - NO accede a: BI (rentabilidad), Ganancia Neta, Herramientas,
-      Caja Grande, Usuarios. No cambia precios ni costos.
+  El Dueño y el Superadmin tienen SIEMPRE todas las funciones de la tabla;
+  sus permisos no se configuran.
 
-  ADMINISTRADOR / DUEÑO (grupo Administradores)
-    - Todo. Ve el esperado de caja y la diferencia antes de cerrar.
-    - Único rol (con el superusuario) que cambia precios y costos.
-    - Caja Grande, Ganancia Neta, BI, Herramientas, Usuarios.
+VALORES DE FÁBRICA (C = Cajero, E = Encargado; ⚠ = pide confirmación)
+  Función                                         C    E    Se puede dar a
+  Ventas
+    Vender en el POS                              sí   sí   C, E
+    Descuento manual y recargo                    sí   sí   C, E
+    Cobrar con Cuenta Corriente (fiado)           sí   sí   C, E
+    Canjear puntos                                sí   sí   C, E
+    Pedidos con seña (crear y entregar)           sí   sí   C, E
+    Ver historial de ventas                       sí   sí   C, E
+    Anular ventas ⚠                               no   sí   C, E
+    Devoluciones parciales ⚠                      no   sí   C, E
+  Caja
+    Abrir caja / Cerrar caja (a ciegas)           sí   sí   C, E
+    Gasto de Caja Chica                           no   sí   C, E
+    Retiro a Caja Fuerte                          no   sí   C, E
+    Pagar a proveedor desde Caja Chica ⚠          no   sí   C, E
+    Panel de Caja (KPIs, historial de turnos)     no   sí   C, E
+    Reportes de cierres                           no   sí   C, E
+  Productos
+    Ver productos (inventario, fichas, kardex)    sí   sí   C, E
+    Crear y editar productos (sin precios)        no   sí   C, E
+    Borrar o desactivar productos ⚠               no   sí   C, E
+    Importar productos ⚠                          no   sí   C, E
+    Exportar inventario y etiquetas               no   sí   solo E
+  Inventario
+    Ingreso rápido (Registrar entrada)            no   sí   C, E
+    Ajustes de stock ⚠ / Bajas y mermas ⚠         no   sí   C, E
+    Liquidación por vencimiento                   no   sí   C, E
+  Compras
+    Compras directas                              no   sí   solo E
+    Recepción por escáner y remitos               sí   sí   C, E
+    Órdenes de compra y asistente                 no   sí   solo E
+    Proveedores y su cuenta corriente             no   sí   C, E
+    Ranking de proveedores ⚠                      no   sí   solo E
+  Clientes
+    Crear y editar clientes                       sí   sí   C, E
+    Registrar pagos de fiado                      sí   sí   C, E
+  Precios
+    Cambiar precio de venta y costo ⚠             no   no   solo E
+    Gestionar listas de precios ⚠                 no   no   solo E
+  Informes
+    Informes / BI ⚠                               no   no   solo E
+    Ganancia Neta ⚠                               no   no   solo E
+    Reportes fiscales (IVA) ⚠                     no   sí   solo E
+  Tesorería
+    Ver Caja Grande ⚠                             no   no   solo E
+    Movimientos en Caja Grande ⚠                  no   no   solo E
 
-  SUPERUSUARIO
-    - Acceso técnico total, incluido el Admin de Django.
+  Dependencias: "Movimientos en Caja Grande" necesita "Ver Caja Grande";
+  editar, borrar, importar y exportar productos necesitan "Ver productos";
+  anular y devolver necesitan "Ver historial"; pagar a proveedor desde
+  Caja Chica necesita "Proveedores". La pantalla las activa o desactiva
+  en cascada y avisa. Exportar inventario, Compras directas y Órdenes de
+  compra muestran costos y márgenes: por eso no se le dan al Cajero.
+
+  Fijas (no se configuran): ver ventas de otros cajeros, ver costos,
+  cobrar con otra lista de precios o descuento sin tope, fijar el límite
+  de crédito de un cliente y fiar sin límite, borrar clientes y los
+  reportes de ventas descargables son del Encargado, el Dueño y el
+  Superadmin. Ver clientes y proveedores, reimprimir tickets y buscar
+  (Ctrl+K) los usa cualquier rol.
+
+NUNCA SE DELEGAN
+  Dueño y Superadmin (los dos, siempre): Usuarios, Permisos por rol,
+  Configuración (incluido el interruptor de arqueo ciego / visible),
+  actualización de precios en lote, "Cerrar igual…" con ventas offline
+  pendientes, ver el esperado y la diferencia del arqueo.
+  Solo Superadmin: descargar backup, Admin de Django, crear
+  superusuarios o modificar cuentas de superusuario.
 
 ★ Los menús que un rol no puede usar NO aparecen en pantalla (ni ocultos
   en el código de la página). Si alguien escribe la dirección a mano, el
-  sistema lo bloquea y lo redirige con un aviso.
+  sistema lo bloquea y lo redirige con un aviso: "No tenés permiso para
+  … Pedile al Dueño que lo habilite."
+
+★ Ventas sin conexión: si al Cajero le quitan un permiso (por ejemplo,
+  fiado) mientras tenía ventas guardadas offline, las que hizo ANTES del
+  cambio se aceptan igual (nunca se pierde una venta) y aparecen en el
+  Dashboard del Dueño en "Ventas sincronizadas con permisos revocados
+  (hoy)". Las fechadas DESPUÉS del cambio (o antes de abrir la caja) se
+  rechazan, igual que con conexión.
 
 
 ======================================================================
@@ -345,6 +411,45 @@ CUANDO VUELVE LA CONEXIÓN
   - Botón "Sincronizar ahora" para forzarlo.
   ★ El servidor recalcula todo (precios, promos, stock): el equipo no
     puede "inventar" un total.
+  ★ PRECIO VIGENTE AL MOMENTO DE VENDER (SPEC-35): una venta offline se
+    valoriza con el precio, las promociones y el costo que tenía el
+    producto CUANDO SE VENDIÓ, según el historial de precios del
+    servidor (no con lo vigente al sincronizar, ni con lo que diga el
+    equipo). Ejemplo: el dueño sube la 7Up de $2.500 a $2.700 mientras
+    un equipo está sin internet; el cajero vende 2 a $2.500 y cobra
+    $5.000 → la venta se graba en $5.000 y el arqueo no da faltante.
+    - El equipo manda la hora de la venta, la hora en que bajó el
+      catálogo (firmada por el servidor) y el precio que mostró.
+    - Si cobró con un catálogo viejo pero ese precio estuvo vigente
+      entre que bajó el catálogo y la venta → se respeta lo cobrado y
+      queda en ámbar ("catálogo desactualizado").
+    - Si el precio no coincide con ninguno válido → se graba con el del
+      servidor y queda en rojo con la diferencia en pesos.
+    - La hora del equipo se acota: nunca después de que llegó al
+      servidor, ni antes de la apertura del turno o de la descarga del
+      catálogo ("hora corregida"). Una venta de más de 72 h
+      (OFFLINE_MAX_AGE_HOURS) se graba igual, con la hora de llegada,
+      en rojo ("venta antigua").
+    - El sello del catálogo vence a las 72 h (OFFLINE_MAX_AGE_HOURS) y
+      la ventana de precios válidos nunca empieza antes de la apertura
+      del turno. Sin sello válido, la venta se graba al precio actual
+      (si el equipo cobró otro, queda en rojo).
+    - Toda venta grabada con un precio que ya no rige queda marcada
+      para revisión ("cobrada con un precio que ya no rige").
+    - Con lista de precios (no tiene historial) se usa la lista actual;
+      si el equipo cobró otro precio, queda marcada ("lista de precios
+      sin historial").
+    - Las promos por día cuentan el día en que se vendió (un "martes
+      −10 %" vendido el martes a las 23:50 lo lleva aunque se
+      sincronice el miércoles). Las promos son por fecha, sin hora.
+    - Limitación: las listas de precios (mayorista, gremio) no tienen
+      historial; se usa la lista actual.
+    - Ventas que quedaron en la cola antes de esta versión: se procesan
+      como antes y se marcan "formato anterior".
+    - Las ventas marcadas las ve solo el Dueño y el Superadmin: ícono en
+      el Historial de ventas, bloque "Revisar ventas offline" en el
+      Dashboard y sección en el reporte de cierre. El cajero no ve nada
+      (arqueo ciego).
   ★ Cada venta lleva un identificador único: si se reenvía, NO se duplica.
   ★ Si una venta del lote falla, las demás se graban igual; la fallida
     queda en cola para reintentar y se muestra el motivo en rojo.
@@ -448,6 +553,12 @@ RESULTADO DEL CIERRE
     kilos/unidades, valorizado y qué cajero.
   - Reporte de cierre en pantalla, PDF y WhatsApp. Queda registro en el
     log de actividad.
+  ★ "Ventas offline con diferencias" (solo Dueño y Superadmin, como la
+    diferencia del arqueo): ventas sin conexión del turno que el
+    servidor revalorizó (catálogo desactualizado, precio no reconocido,
+    hora corregida), con la diferencia contra lo que vio el cliente y el
+    total. Sirve para saber si un faltante se explica por precios (ver
+    sección 8).
 
 PANEL DE CAJA (Encargado/Administrador)
   KPIs del turno, historial de turnos exportable a CSV, retiros, gastos.
@@ -608,6 +719,11 @@ IMPORTAR / EXPORTAR
 KARDEX (por producto)
   Todos los movimientos (entradas, salidas, compras, ventas, ajustes,
   anulaciones) + HISTORIAL DE PRECIOS (venta y costo, usuario y motivo).
+
+ACTUALIZAR PRECIOS EN LOTE (Dueño y Superadmin): menú Productos →
+  "Actualizar precios". Sube o baja precios por categoría, por proveedor
+  o producto por producto, con vista previa y "deshacer lote". Detalle
+  en la sección 18. Para un solo producto, se cambia desde su ficha.
 
 AJUSTE DE STOCK
   Motivos: merma, desposte, vencimiento, conteo físico, rotura, otro.
@@ -770,8 +886,8 @@ alerta de vencimiento, balanza y modo de arqueo (ciego / visible, ver
 sección 10). Cada equipo puede elegir claro u oscuro por su cuenta.
 
 HERRAMIENTAS
-  - Actualización masiva de precios por categoría y porcentaje (acepta
-    "10,5"); queda en el historial de precios.
+  - "Actualizar precios" (abre la pantalla nueva; ver abajo) e
+    "Historial de lotes".
   ★ "Descargar backup" (solo superusuario): funciona con SQLite y con
     PostgreSQL (Render). SQLite → copia comprimida .sqlite3.gz;
     PostgreSQL → volcado .json.gz. Queda registrado quién lo bajó.
@@ -781,6 +897,61 @@ HERRAMIENTAS
     Restaurar un .sqlite3.gz: descomprimirlo y usarlo como db.sqlite3.
   - Por comando (para programarlo, ej. todas las noches):
       python manage.py backup_database --output-dir backups --keep 14
+
+★ ACTUALIZAR PRECIOS (Dueño y Superadmin; no se delega). Menú Productos
+  → "Actualizar precios" (también desde Herramientas):
+  1. Qué productos: casillas de categorías (con cuántos productos
+     activos tiene cada una), buscador por nombre, SKU (BSA-0015) o
+     código de barras (el lector agrega con Enter) y filtro opcional por
+     proveedor ("todo lo de Distrib Sur"). Un producto que entra por dos
+     lados aparece una sola vez. Los desactivados no entran.
+  2. Cuánto y cómo: porcentaje general (acepta "8,5"; negativo = rebaja;
+     de −90 % a +500 %), qué cambia (venta, costo o ambos), redondeo
+     (centavos, al peso, a $10, $50 o $100; hacia arriba o al más
+     cercano) y MOTIVO obligatorio (queda en el historial de cada
+     producto).
+     Ejemplos: $1.499,90 +10 % → $1.649,89; a $10 hacia arriba → $1.650.
+     $1.230 +5 % a $50 → $1.300.
+  3. Vista previa (siempre, antes de aplicar): el % de cada fila se
+     puede cambiar (queda "personalizado") y una fila se puede quitar.
+     "Aplicar % general a todos" descarta los personalizados. Alertas:
+     rojo si vendería a pérdida (precio ≤ costo); ámbar si varía más de
+     50 %, si tiene una promo de precio fijo vigente (la promo no cambia
+     sola) o si está en una lista de precios (la lista no cambia). Un
+     precio que quedaría en $0 bloquea. Se exporta a Excel o PDF.
+  4. Aplicar: confirmación en la misma pantalla. Resultado: "37 precios
+     actualizados · Lote #12", con Imprimir etiquetas, Exportar y
+     Deshacer lote.
+  ! Si alguien cambió un precio entre la vista previa y el aplicar, no se
+    aplica nada y la pantalla dice qué producto cambió: generá la vista
+    previa de nuevo. El mismo lote no se aplica dos veces.
+  - Historial de lotes: fecha, usuario, motivo, cantidad, % y estado
+    (Aplicado / Revertido), con el detalle de cada fila.
+  - Deshacer lote: vuelve cada producto a su precio (y costo) anterior,
+    como "Reversión del lote #N". Solo si ningún producto del lote tuvo
+    otro cambio de precio después (o una compra que movió el costo, si
+    el lote tocó el costo). Una sola vez. Lo puede hacer el Dueño o el
+    Superadmin, aunque el lote lo haya hecho el otro.
+  - Las ventas ya hechas no cambian (ni su costo ni la Ganancia Neta
+    pasada). Las promos y listas de precios no se tocan. El POS toma los
+    precios nuevos en la siguiente carga con conexión.
+  ! Ventas sin conexión hechas ANTES del aumento: al sincronizar, el
+    servidor las cobra con el precio NUEVO (modo offline clásico). Con
+    el modo offline seguro quedan en Conciliación offline por diferencia
+    de precio. Está informado para revisarlo en un spec aparte.
+
+★ PERMISOS POR ROL (Dueño y Superadmin; menú de usuario, junto a
+  Configuración): tabla por área con un interruptor por función para
+  Cajero y Encargado; las columnas Dueño y Superadmin son de referencia
+  ("siempre"). Las celdas con candado no se pueden dar a ese rol.
+  - Arriba dice quién hizo el último cambio y cuándo.
+  - Las funciones con ⚠ piden confirmación en la misma pantalla y
+    explican el riesgo.
+  - "Guardar cambios" muestra el resumen antes de confirmar.
+  - "Restaurar fábrica" vuelve un rol a la tabla de la sección 3.
+  - Cada cambio queda en el log de actividad como PERMISO_ROL_CAMBIADO,
+    con rol, función, antes, después, quién (Dueño o Superadmin) e IP.
+  - En el celular, cada función se ve como una tarjeta.
 
 LOG DE ACTIVIDAD: cierres, canjes, anulaciones y acciones sensibles
 quedan registradas con usuario, fecha e IP (visible en el Admin).
@@ -874,7 +1045,7 @@ PRODUCCIÓN
 
 VERIFICACIÓN
   .venv/bin/python manage.py check
-  .venv/bin/python manage.py test        (427 pruebas)
+  .venv/bin/python manage.py test        (568 pruebas)
   .venv/bin/python manage.py audit_system_bugs   (auditor de 5 capas)
 
 
@@ -904,7 +1075,34 @@ R: Indica el motivo (venta rechazada, sesión vencida, permiso). La venta
    pulsar "Sincronizar ahora".
 
 P: Un cajero no puede cambiar un precio.
-R: Es intencional: solo el Administrador cambia precios y costos.
+R: Es intencional: cambian precios el Dueño y el Superadmin, y el
+   Encargado si se lo habilitan en Permisos por rol. Al Cajero no se le
+   puede dar.
+
+P: ¿Cómo deshago un aumento de precios?
+R: Productos → Actualizar precios → Historial de lotes → abrir el lote
+   → "Deshacer lote". Los precios vuelven a los anteriores y queda en el
+   historial.
+
+P: ¿Por qué no me deja deshacer un lote?
+R: Algún producto del lote tuvo otro cambio de precio después (desde la
+   ficha u otro lote), o una compra le cambió el costo si el lote tocó
+   el costo. La pantalla dice cuáles. Una venta no bloquea: no cambia el
+   precio. Y un lote se deshace una sola vez.
+
+P: El arqueo dio faltante y hubo ventas sin conexión, ¿qué reviso?
+R: Abrí el reporte de cierre del turno (Dueño o Superadmin): la sección
+   "Ventas offline con diferencias" lista las ventas revalorizadas y la
+   suma. En el Dashboard, "Revisar ventas offline" → "Ver ventas" abre el
+   historial filtrado. Ámbar = se respetó lo cobrado con un catálogo
+   viejo (no explica faltante); rojo = el precio no se reconoció y se
+   grabó el del servidor (la diferencia en pesos puede explicar el
+   faltante o el sobrante).
+
+P: Un empleado no ve una función (un botón, un menú).
+R: Su rol no la tiene habilitada. El Dueño o el Superadmin la habilitan
+   en Configuración → Permisos por rol; vale desde su próxima acción, sin
+   cerrar sesión.
 
 P: Vendí más de lo que había en stock.
 R: Correcto, el sistema no frena la venta. Queda un Ajuste Forzoso que el

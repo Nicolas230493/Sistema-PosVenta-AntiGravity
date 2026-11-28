@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from pricing import views as price_views
 
 app_name = 'products'
 
@@ -30,6 +31,16 @@ urlpatterns = [
     path('purchases/new/', views.purchase_create, name='purchase_create'),
     path('purchases/<int:pk>/', views.purchase_detail, name='purchase_detail'),
     path('admin-tools/', views.bulk_price_update, name='admin_tools'),
+    # SPEC-34: Productos → Actualizar precios
+    path('precios/', price_views.price_update, name='price_update'),
+    path('precios/buscar/', price_views.product_search, name='price_update_search'),
+    path('precios/vista-previa/', price_views.price_preview, name='price_update_preview'),
+    path('precios/vista-previa/exportar/', price_views.preview_export, name='price_update_export'),
+    path('precios/aplicar/', price_views.price_apply, name='price_update_apply'),
+    path('precios/lotes/', price_views.batch_list, name='price_batch_list'),
+    path('precios/lotes/<int:pk>/', price_views.batch_detail, name='price_batch_detail'),
+    path('precios/lotes/<int:pk>/exportar/', price_views.batch_export, name='price_batch_export'),
+    path('precios/lotes/<int:pk>/deshacer/', price_views.batch_revert, name='price_batch_revert'),
     path('admin-tools/backup/', views.download_backup, name='download_backup'),
     path('stock-loss/', views.stock_loss_create, name='stock_loss_create'),
     path('bi/', views.business_intelligence, name='bi_dashboard'),

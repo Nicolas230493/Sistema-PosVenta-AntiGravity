@@ -119,7 +119,7 @@ def context(request):
 
 
 @never_cache
-@action_required('sell')
+@action_required('sync_offline')
 @require_POST
 def sync(request, *, live=False):
     enabled()
@@ -163,7 +163,7 @@ def sync(request, *, live=False):
 
 
 @never_cache
-@action_required('sell')
+@action_required('sync_offline')
 @require_POST
 def heartbeat(request):
     enabled()
@@ -188,7 +188,7 @@ def heartbeat(request):
 
 
 @never_cache
-@action_required('sell')
+@action_required('sync_offline')
 @require_POST
 def conflict_status(request):
     enabled()

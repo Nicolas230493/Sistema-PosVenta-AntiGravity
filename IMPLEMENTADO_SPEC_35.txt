@@ -1,0 +1,112 @@
+SPEC-35 — LAS VENTAS OFFLINE SE GRABAN CON EL PRECIO VIGENTE AL MOMENTO DE VENDER
+(archivo SPEC_34_PRECIO_VIGENTE_VENTAS_OFFLINE.md)
+Fecha: 27-11-2026
+Renumerada a 35: el 34 ya lo usa la actualización de precios.
+
+======================================================================
+1. PASO 1: RELEVAMIENTO
+======================================================================
+A) Payload de la sincronización (modo offline clásico)
+   JS static/js/pos-offline.js saleFromForm → cola IndexedDB → POST
+   /api/sales/sync/ (sales.views.sync_sales) en lotes de 10.
+   Antes mandaba: client_uuid, created_at (reloj del equipo), items del
+   carrito (id, name, price, qty, weight, category_id...), payments (o
+   solo el método si es pago único), total_amount, customer_id,
+   price_list, descuento, recargo, puntos, status.
+   Ahora agrega: client_created_at, catalog_synced_at, catalog_stamp
+   (hora del servidor firmada, viene de /pos/api/catalog/), total_shown
+   y unit_price_shown por línea.
+   Modo offline seguro (SEC-006, SECURE_OFFLINE_ENABLED): payload propio
+   con unit_price_snapshot y client_total; si el precio difiere va a
+   Conciliación offline (PRICE_CONFLICT). NO se cambió (ver punto 4).
+
+B) Turno de una venta offline: el turno ABIERTO al sincronizar
+   (CashSession.get_active). Sin cambios.
+
+C) Promociones: create_sale ya usaba la FECHA de created_at para cargar
+   las promos y el día de la semana (si la hora era válida: ni futura ni
+   de más de 7 días). Las promos son por fecha (DateField), sin hora.
+   Ahora se usa la fecha de T_venta (acotado).
+
+D) Costo congelado: SaleDetail.unit_cost = costo del producto al
+   SINCRONIZAR. Ahora: cost_at(producto, T_venta).
+
+E) Caminos que cambian precio o costo y su registro en el historial
+   (PriceLog, con fecha automática):
+   Camino                                  Precio venta     Costo
+   ------------------------------------------------------------------
+   Ficha del producto (ProductForm)        sí (señal)       sí (form)
+   Importación Excel/CSV                   sí (señal)       sí (importer)
+   Compra manual / recepción por escáner   —                sí (receive_stock, CPP)
+   Remito de proveedor                     —                sí (receive_stock)
+   Orden de compra recibida                —                sí (receive_stock)
+   Lote de SPEC-34 y su reversión          sí (señal+lote)  sí (lote)
+   Admin de Django / save() directo        sí (señal)       NO  ← corregido
+   Alta de producto (nuevo)                no aplica (no hay precio anterior;
+                                           price_at usa el actual)
+   Corrección: la señal products.signals.log_price_change ahora registra
+   también el cambio de costo, salvo que el flujo ya lo registre por su
+   cuenta (mark_cost_logged): no hay entradas duplicadas.
+   Índice nuevo: PriceLog(product, price_type, date).
+
+======================================================================
+2. IMPLEMENTACIÓN
+======================================================================
+- pricing/history.py: price_at, cost_at, valid_prices_between.
+- pricing/offline.py: sello del catálogo (django.core.signing, ligado
+  al usuario), acotado de la hora (§3.3), valorización por línea (§3.4),
+  marcas y etiquetas.
+- sales.services.create_sale(valuation=...): solo la sincronización
+  clásica lo usa. Con payload viejo (sin sello, hora de catálogo ni
+  total mostrado) se procesa como antes y se marca LEGACY. Las ventas
+  con conexión no cambian.
+- La diferencia entre lo grabado y lo mostrado va a offline_total_diff.
+  Con pagos mixtos que no cuadran con el total grabado, la diferencia se
+  ajusta en el último medio de pago para no perder la venta.
+- Venta: offline_flags, client_created_at, effective_at,
+  offline_total_diff (migración sales 0022). fecha_hora = T_venta.
+- Log VENTA_OFFLINE_REVALORIZADA por cada venta con marcas a revisar.
+- Dashboard (Dueño y Superadmin): bloque "Revisar ventas offline" con
+  "Ventas offline para revisar (hoy)" (cantidad, suma de diferencias,
+  enlace al historial filtrado ?offline=revisar) y la tarjeta de
+  permisos revocados de SPEC-33.
+- Historial de ventas: ícono en las ventas marcadas (ámbar/rojo), solo
+  Dueño y Superadmin.
+- Reporte de cierre: "Ventas offline con diferencias" con el total,
+  solo Dueño y Superadmin. El cajero no ve marcas en ninguna pantalla,
+  API ni PDF (arqueo ciego, spec 28).
+- Service worker v18. OFFLINE_MAX_AGE_HOURS (por defecto 72) en settings.
+- Manual: secciones 8, 10 y 22.
+
+======================================================================
+3. DECISIONES Y LIMITACIONES
+======================================================================
+- catalog_synced_at lo firma el servidor. Un sello inválido o de otro
+  usuario se ignora: la ventana de precios válidos queda reducida a la
+  hora de la venta (no se puede "elegir" un precio viejo).
+- Sin hora informada por el equipo: se usa la hora de llegada y se marca
+  HORA_CORREGIDA.
+- Listas de precios: no tienen historial ni updated_at. Se usa la lista
+  actual y no se puede saber si cambió: LISTA_SIN_HISTORIAL existe como
+  marca, pero hoy no se activa (limitación documentada).
+- Promociones: son por fecha, sin hora. "Vence a las 12:00" no se puede
+  expresar; la prueba T16 usa una promo que termina el día de la venta y
+  se sincroniza al día siguiente.
+- Las marcas LEGACY se guardan y se ven en el detalle, pero no cuentan
+  como "para revisar".
+
+======================================================================
+4. FUERA DE ESTE SPEC (para revisar)
+======================================================================
+- Modo offline seguro (SEC-006): sigue mandando a Conciliación offline
+  las ventas cuyo precio difiere del vigente. El Administrador las acepta
+  con el precio cobrado. Se podría aplicar la misma valorización por
+  historial para que no hagan falta conciliaciones manuales.
+
+======================================================================
+5. PRUEBAS
+======================================================================
+core/tests_spec35_offline_precios.py: T1–T23 + catálogo con sello.
+Se escribieron antes del código y fallaban (no existía pricing.history).
+El escenario T6 ya estaba demostrado como falla por la prueba del
+hallazgo de SPEC-34 (la venta se grababa en $5.400).

@@ -1,7 +1,7 @@
 from decimal import Decimal
 from django import forms
 from .models import Product, InventoryMovement, Category, PriceLog, ADJUSTMENT_REASONS
-from .signals import can_change_prices, price_change_reason
+from .signals import can_change_prices, mark_cost_logged, price_change_reason
 from .sku import SKU_FORMAT_ERROR, SKU_LOCKED_HELP, duplicate_error, is_valid_sku, normalize_sku, save_with_auto_sku
 
 class CategoryForm(forms.ModelForm):
@@ -93,6 +93,8 @@ class ProductForm(forms.ModelForm):
         is_update = bool(self.instance and self.instance.pk)
         old_stock = self.instance.stock if is_update else None
         old_cost = Product.objects.filter(pk=self.instance.pk).values_list('cost_price', flat=True).first() if is_update else None
+        if is_update:
+            mark_cost_logged(self.instance)  # el costo de la ficha se registra abajo
         with price_change_reason("Edición del producto"):
             if commit and not is_update:
                 product = super().save(commit=False)

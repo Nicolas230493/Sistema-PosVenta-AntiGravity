@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+
+{% block title %}Lote #{{ batch.pk }} de precios | Impulso Smart{% endblock %}
+{% block page_title %}Actualizar precios · Lote #{{ batch.pk }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Lote #{{ batch.pk }}</h2>
+        <p>{{ batch.created_at|date:"d/m/Y H:i" }} · {{ batch.created_by.username }} · {{ target_label }} {{ batch.general_percent }} % · {{ rounding_label }}{% if batch.rounding != 'centavos' %} ({{ direction_label|lower }}){% endif %}</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'products:price_batch_list' %}" class="btn btn-outline-secondary"><i class="bi bi-clock-history me-1"></i>Historial</a>
+        <a href="{% url 'products:price_update' %}" class="btn btn-outline-primary"><i class="bi bi-graph-up-arrow me-1"></i>Nuevo lote</a>
+    </div>
+</div>
+
+<div class="panel mb-3">
+    <div class="panel-body d-flex flex-wrap gap-3 align-items-center justify-content-between">
+        <div>
+            <div class="fw-bold fs-5">{{ rows|length }} precio{{ rows|length|pluralize }} {% if batch.reverted_at %}revertido{{ rows|length|pluralize }}{% else %}actualizado{{ rows|length|pluralize }}{% endif %} · Lote #{{ batch.pk }}</div>
+            <div class="text-muted">Motivo: {{ batch.reason }}</div>
+            {% if batch.reverted_at %}
+            <span class="chip mt-2">Revertido por {{ batch.reverted_by.username }} el {{ batch.reverted_at|date:"d/m/Y H:i" }}</span>
+            {% else %}
+            <span class="chip is-ok mt-2">Aplicado</span>
+            {% endif %}
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{{ labels_url }}" target="_blank" class="btn btn-outline-secondary"><i class="bi bi-tags me-1"></i>Imprimir etiquetas de estos productos</a>
+            <a href="{% url 'products:price_batch_export' pk=batch.pk %}?format=xlsx" class="btn btn-outline-secondary"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+            <a href="{% url 'products:price_batch_export' pk=batch.pk %}?format=pdf" class="btn btn-outline-secondary"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+            {% if not batch.reverted_at %}
+            <button type="button" class="btn btn-outline-danger" id="revert-open"{% if conflicts %} disabled title="Hubo otros cambios después del lote"{% endif %}><i class="bi bi-arrow-counterclockwise me-1"></i>Deshacer lote</button>
+            {% endif %}
+        </div>
+    </div>
+    {% if conflicts and not batch.reverted_at %}
+    <div class="alert alert-warning mx-3 mb-3">
+        <i class="bi bi-exclamation-triangle me-1"></i>No se puede deshacer: estos productos tuvieron otro cambio de precio{% if batch.touches_cost %} o costo{% endif %} después del lote: <strong>{{ conflicts|join:", " }}</strong>.
+    </div>
+    {% endif %}
+    {% if not batch.reverted_at and not conflicts %}
+    <form method="post" action="{% url 'products:price_batch_revert' pk=batch.pk %}" class="alert alert-warning mx-3 mb-3 d-none" id="revert-confirm" role="alert">
+        {% csrf_token %}
+        <div class="fw-semibold mb-2">Cada producto vuelve a su precio{% if batch.touches_cost %} y costo{% endif %} anterior. Queda en el historial como "Reversión del lote #{{ batch.pk }}". Un lote se deshace una sola vez.</div>
+        <button type="submit" class="btn btn-danger fw-bold"><i class="bi bi-arrow-counterclockwise me-1"></i>Sí, deshacer</button>
+        <button type="button" class="btn btn-outline-secondary" id="revert-cancel">Cancelar</button>
+    </form>
+    {% endif %}
+</div>
+
+<div class="panel">
+    <div class="table-responsive">
+        <table class="table mb-0">
+            <thead>
+                <tr><th>SKU</th><th>Producto</th><th class="text-end">%</th>
+                    <th class="text-end">Precio antes → después</th><th class="text-end">Costo antes → después</th><th class="text-end">Margen</th></tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td class="num small">{{ row.product.sku }}</td>
+                    <td>{{ row.product.name }}{% if row.is_custom %} <span class="chip is-accent ms-1">personalizado</span>{% endif %}</td>
+                    <td class="text-end num">{{ row.percent }} %</td>
+                    <td class="text-end num">${{ row.old_price|floatformat:"2g" }} → <strong>${{ row.new_price|floatformat:"2g" }}</strong></td>
+                    <td class="text-end num">${{ row.old_cost|floatformat:"2g" }} → ${{ row.new_cost|floatformat:"2g" }}</td>
+                    <td class="text-end num">{% if row.margin is not None %}{{ row.margin|floatformat:"1" }} %{% else %}—{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+    const open = document.getElementById('revert-open');
+    const box = document.getElementById('revert-confirm');
+    if (!open || !box) return;
+    open.addEventListener('click', () => { box.classList.remove('d-none'); box.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    document.getElementById('revert-cancel').addEventListener('click', () => box.classList.add('d-none'));
+})();
+</script>
+{% endblock %}

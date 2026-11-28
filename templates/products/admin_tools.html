@@ -8,35 +8,18 @@
     <div class="col-md-6">
         <div class="panel h-100">
             <div class="panel-head">
-                <h3 class="section-title"><i class="bi bi-graph-up-arrow"></i>Actualización masiva de precios</h3>
+                <h3 class="section-title"><i class="bi bi-graph-up-arrow"></i>Actualizar precios</h3>
             </div>
             <div class="panel-body">
-                <form method="post" action="{% url 'products:admin_tools' %}">
-                    {% csrf_token %}
-                    <div class="mb-3">
-                        <label class="form-label">Categoría</label>
-                        <select name="category" class="form-select">
-                            <option value="">Todas las categorías</option>
-                            {% for cat in categories %}
-                                <option value="{{ cat.id }}">{{ cat.name }}</option>
-                            {% endfor %}
-                        </select>
-                        <div class="form-text">Si no seleccionas ninguna, se aplicará a TODO el inventario.</div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Porcentaje de aumento (%)</label>
-                        <div class="input-group">
-                            <span class="input-group-text">+</span>
-                            <input type="number" name="percentage" step="0.01" class="form-control num" placeholder="Ej: 15.5" required>
-                            <span class="input-group-text">%</span>
-                        </div>
-                    </div>
-                    <div class="form-actions">
-                        <button type="submit" class="btn btn-primary w-100" data-confirm="¿Estás seguro de actualizar estos precios?">
-                            <i class="bi bi-check2-all me-2"></i>Aplicar aumento
-                        </button>
-                    </div>
-                </form>
+                <p class="text-muted">Subí o bajá precios por categoría, por proveedor o producto por producto, con vista previa, redondeo y la posibilidad de deshacer el lote.</p>
+                <div class="form-actions d-flex flex-wrap gap-2">
+                    <a href="{% url 'products:price_update' %}" class="btn btn-primary flex-grow-1">
+                        <i class="bi bi-graph-up-arrow me-2"></i>Actualizar precios
+                    </a>
+                    <a href="{% url 'products:price_batch_list' %}" class="btn btn-outline-secondary">
+                        <i class="bi bi-clock-history me-1"></i>Historial de lotes
+                    </a>
+                </div>
             </div>
         </div>
     </div>

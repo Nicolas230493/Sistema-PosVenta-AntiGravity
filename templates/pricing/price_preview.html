@@ -1,0 +1,184 @@
+{% extends 'base.html' %}
+{% load l10n %}
+
+{% block title %}Vista previa de precios | Impulso Smart{% endblock %}
+{% block page_title %}Actualizar precios · Vista previa{% endblock %}
+
+{% block extra_css %}
+<style>
+    .pv-summary { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .pv-table td, .pv-table th { vertical-align: middle; white-space: nowrap; }
+    .pv-table td.pv-name { white-space: normal; min-width: 12rem; }
+    .pv-table .pv-pct { width: 6.5rem; min-height: 44px; text-align: right; }
+    .pv-table tr.is-red td { background: rgba(var(--danger-rgb), .10); }
+    .pv-table tr.is-amber td { background: rgba(var(--warn-rgb), .10); }
+    .pv-table tr.is-removed td { opacity: .45; text-decoration: line-through; }
+    .pv-table tr.is-removed td.pv-keep { opacity: 1; text-decoration: none; }
+    .pv-alert { display: block; font-size: .76rem; white-space: normal; }
+    .pv-alert.is-red { color: var(--danger-text); }
+    .pv-alert.is-amber { color: var(--warn-text); }
+    .pv-remove { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; cursor: pointer; }
+    .pv-remove input { width: 1.2rem; height: 1.2rem; }
+    .pv-actions { position: sticky; bottom: 0; z-index: 5; background: var(--surface); border-top: 1px solid var(--line); padding: .85rem 1.15rem; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center; border-radius: 0 0 var(--radius) var(--radius); }
+    .pv-actions .btn, .pv-confirm .btn { min-height: var(--touch); }
+    .pv-confirm { background: rgba(var(--warn-rgb), .14); border-radius: var(--radius-sm); padding: 1rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Vista previa</h2>
+        <p>{{ target_label }} · {{ general }} % general · {{ rounding_label }}{% if rounding != 'centavos' %} ({{ direction_label|lower }}){% endif %}. Todavía no se cambió ningún precio.</p>
+    </div>
+    <a href="{% url 'products:price_update' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Cambiar selección</a>
+</div>
+
+<div class="pv-summary mb-3" id="pv-summary">
+    <span class="chip is-accent num"><i class="bi bi-box-seam"></i>{{ summary.count }} productos</span>
+    <span class="chip is-ok num"><i class="bi bi-arrow-up"></i>{{ summary.up }} suben</span>
+    <span class="chip num"><i class="bi bi-arrow-down"></i>{{ summary.down }} bajan</span>
+    <span class="chip {% if summary.alerts %}is-warn{% endif %} num"><i class="bi bi-exclamation-triangle"></i>{{ summary.alerts }} con alertas</span>
+    {% if summary.blocked %}<span class="chip is-danger num"><i class="bi bi-slash-circle"></i>{{ summary.blocked }} bloqueados</span>{% endif %}
+</div>
+
+<form method="post" action="{% url 'products:price_update_apply' %}" id="pv-form" class="panel">
+    {% csrf_token %}
+    <input type="hidden" name="token" value="{{ token }}">
+    <div class="table-responsive">
+        <table class="table pv-table mb-0">
+            <thead>
+                <tr>
+                    <th>SKU</th><th>Producto</th><th>Categoría</th>
+                    <th class="text-end">{% if touches_price %}Precio actual{% else %}Costo actual{% endif %}</th>
+                    <th class="text-end">%</th>
+                    <th class="text-end">{% if touches_price %}Precio nuevo{% else %}Costo nuevo{% endif %}</th>
+                    <th class="text-end">Diferencia</th>
+                    <th class="text-end">Costo{% if target != 'venta' %} nuevo{% endif %}</th>
+                    <th class="text-end">Margen nuevo</th>
+                    <th class="text-center">Quitar</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr class="pv-row{% if row.severity == 'red' %} is-red{% elif row.severity == 'amber' %} is-amber{% endif %}{% if row.removed %} is-removed{% endif %}"
+                    data-id="{{ row.product.pk|unlocalize }}"
+                    data-price="{{ row.old_price|unlocalize }}" data-cost="{{ row.old_cost|unlocalize }}">
+                    <td class="num small">{{ row.product.sku }}</td>
+                    <td class="pv-name">
+                        <span class="fw-semibold">{{ row.product.name }}</span>
+                        <span class="chip is-accent ms-1{% if not row.is_custom %} d-none{% endif %}" data-custom>personalizado</span>
+                        {% for alert in row.alert_items %}
+                        <span class="pv-alert {% if alert.red %}is-red{% else %}is-amber{% endif %}" data-alert="{{ alert.code }}"><i class="bi bi-exclamation-triangle me-1"></i>{{ alert.text }}</span>
+                        {% endfor %}
+                    </td>
+                    <td class="small">{{ row.product.category.name|default:"—" }}</td>
+                    <td class="text-end num">${% if touches_price %}{{ row.old_price|floatformat:"2g" }}{% else %}{{ row.old_cost|floatformat:"2g" }}{% endif %}</td>
+                    <td class="text-end">
+                        <input type="text" inputmode="decimal" class="form-control form-control-sm num pv-pct" name="pct_{{ row.product.pk|unlocalize }}"
+                               value="{{ row.percent|unlocalize }}" data-general="{{ general|unlocalize }}" aria-label="% para {{ row.product.name }}">
+                    </td>
+                    <td class="text-end num fw-bold" data-new>${% if touches_price %}{{ row.new_price|floatformat:"2g" }}{% else %}{{ row.new_cost|floatformat:"2g" }}{% endif %}</td>
+                    <td class="text-end num" data-diff>{{ row.diff|floatformat:"2g" }}</td>
+                    <td class="text-end num" data-cost-new>${{ row.new_cost|floatformat:"2g" }}</td>
+                    <td class="text-end num" data-margin>{% if row.margin is not None %}{{ row.margin|floatformat:"1" }} %{% else %}—{% endif %}</td>
+                    <td class="text-center pv-keep">
+                        <label class="pv-remove"><input type="checkbox" name="remove_{{ row.product.pk|unlocalize }}"{% if row.removed %} checked{% endif %}><span class="visually-hidden">Quitar {{ row.product.name }}</span></label>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="panel-body border-top">
+        <label class="form-label fw-semibold" for="pv-reason">Motivo (obligatorio)</label>
+        <input type="text" name="reason" id="pv-reason" class="form-control" maxlength="200" required value="{{ reason }}">
+    </div>
+
+    <div class="pv-confirm m-3 d-none" id="pv-confirm" role="alert">
+        <div class="fw-semibold mb-2" id="pv-confirm-text"></div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary fw-bold" id="pv-confirm-yes"><i class="bi bi-check2-circle me-1"></i>Sí, aplicar</button>
+            <button type="button" class="btn btn-outline-secondary" id="pv-confirm-no">Seguir revisando</button>
+        </div>
+    </div>
+
+    <div class="pv-actions">
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-secondary" id="pv-reset"><i class="bi bi-arrow-repeat me-1"></i>Aplicar % general a todos</button>
+            <button type="submit" class="btn btn-outline-secondary" formaction="{% url 'products:price_update_export' %}" name="format" value="xlsx" formnovalidate><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
+            <button type="submit" class="btn btn-outline-secondary" formaction="{% url 'products:price_update_export' %}" name="format" value="pdf" formnovalidate><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button>
+        </div>
+        <button type="button" class="btn btn-primary fw-bold px-4" id="pv-apply"><i class="bi bi-check2-all me-2"></i>Aplicar</button>
+    </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+    'use strict';
+    // Recalcula la fila para la interfaz con la misma regla que pricing/bulk.calcular_precio, en enteros
+    // (centavos y centésimas de %). La autoridad es el servidor: al aplicar recalcula todo.
+    const ROUNDING = '{{ rounding|escapejs }}', DIRECTION = '{{ direction|escapejs }}', TARGET = '{{ target|escapejs }}';
+    const STEPS = { peso: 100, '10': 1000, '50': 5000, '100': 10000 };
+    const touchesPrice = TARGET !== 'costo', touchesCost = TARGET !== 'venta';
+    const money = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const cents = (v) => Math.round(parseFloat(v) * 100);
+    const fmt = (c) => '$' + money.format(c / 100);
+
+    function parsePct(text) {
+        const v = String(text).trim().replace('%', '').replace(',', '.');
+        if (!/^-?\d+(\.\d+)?$/.test(v)) return null;
+        const n = parseFloat(v);
+        return n >= -90 && n <= 500 ? Math.round(n * 100) : null;
+    }
+    function divHalfUp(num, den) { return num >= 0 ? Math.floor((2 * num + den) / (2 * den)) : -Math.floor((-2 * num + den) / (2 * den)); }
+    function calc(c, pctH) {
+        const num = c * (10000 + pctH);              // centavos × 10000
+        if (ROUNDING === 'centavos') return divHalfUp(num, 10000);
+        const den = 10000 * STEPS[ROUNDING];
+        const units = DIRECTION === 'arriba' ? Math.ceil(num / den) : divHalfUp(num, den);
+        return units * STEPS[ROUNDING];
+    }
+
+    const rows = Array.from(document.querySelectorAll('.pv-row'));
+    function update(row) {
+        const input = row.querySelector('.pv-pct');
+        const pctH = parsePct(input.value);
+        input.classList.toggle('is-invalid', pctH === null);
+        row.querySelector('[data-custom]').classList.toggle('d-none', pctH === parsePct(input.dataset.general));
+        if (pctH === null) return;
+        const price = cents(row.dataset.price), cost = cents(row.dataset.cost);
+        const newPrice = touchesPrice ? calc(price, pctH) : price;
+        const newCost = touchesCost && cost > 0 ? calc(cost, pctH) : cost;
+        row.querySelector('[data-new]').textContent = fmt(touchesPrice ? newPrice : newCost);
+        row.querySelector('[data-diff]').textContent = money.format((touchesPrice ? newPrice - price : newCost - cost) / 100);
+        row.querySelector('[data-cost-new]').textContent = fmt(newCost);
+        row.querySelector('[data-margin]').textContent = newPrice > 0 ? (Math.round((newPrice - newCost) * 1000 / newPrice) / 10).toLocaleString('es-AR') + ' %' : '—';
+        row.classList.toggle('is-red', newPrice <= 0 || (newCost > 0 && newPrice <= newCost));
+    }
+    rows.forEach((row) => {
+        row.querySelector('.pv-pct').addEventListener('input', () => update(row));
+        row.querySelector('input[type="checkbox"]').addEventListener('change', (e) => row.classList.toggle('is-removed', e.target.checked));
+    });
+    document.getElementById('pv-reset').addEventListener('click', () => {
+        rows.forEach((row) => { const i = row.querySelector('.pv-pct'); i.value = i.dataset.general; update(row); });
+    });
+
+    const confirmBox = document.getElementById('pv-confirm');
+    document.getElementById('pv-apply').addEventListener('click', () => {
+        const kept = rows.filter((r) => !r.querySelector('input[type="checkbox"]').checked).length;
+        const what = { venta: 'el precio de venta', costo: 'el costo', ambos: 'el precio de venta y el costo' }[TARGET];
+        const reason = document.getElementById('pv-reason').value.trim();
+        document.getElementById('pv-confirm-text').textContent =
+            `Vas a cambiar ${what} de ${kept} producto${kept === 1 ? '' : 's'}. Motivo: ${reason || '(falta el motivo)'}`;
+        document.getElementById('pv-confirm-yes').disabled = !kept || !reason;
+        confirmBox.classList.remove('d-none');
+        confirmBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    document.getElementById('pv-confirm-no').addEventListener('click', () => confirmBox.classList.add('d-none'));
+})();
+</script>
+{% endblock %}

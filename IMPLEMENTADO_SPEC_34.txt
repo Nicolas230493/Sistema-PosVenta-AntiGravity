@@ -1,0 +1,89 @@
+SPEC-34 — ACTUALIZACIÓN DE PRECIOS POR CATEGORÍA O POR PRODUCTO
+(archivo SPEC_33_ACTUALIZACION_DE_PRECIOS.md)
+Fecha: 27-11-2026
+Renumerada a 34: el 33 ya lo usa Permisos por rol (que en su archivo se llamaba 32).
+Depende de SPEC-33 (is_owner_or_superadmin): ya aplicada.
+
+======================================================================
+1. RELEVAMIENTO DE LA PANTALLA VIEJA (Herramientas)
+======================================================================
+- Vista products/views.bulk_price_update (URL products:admin_tools),
+  solo Dueño y Superadmin. Una categoría o "todas", porcentaje con coma
+  (parse_decimal), rechazaba 0 y ≤ −100 %.
+- Cálculo: precio × (1 + %/100) a centavos (quantize, ROUND_HALF_EVEN
+  por defecto de Decimal). Solo precio de venta, sin redondeo a pesos,
+  sin vista previa, sin motivo propio ("Actualización masiva X% (...)").
+- Guardaba producto por producto: la señal dejaba el historial de
+  precios con el usuario. Log "Actualización masiva de precios".
+- Pruebas que la usaban: core/tests_bugs.py BulkPriceUpdateBugTests.
+  · test_comma_percentage_rounds_to_cents_and_logs_history: ADAPTADA a
+    la pantalla nueva (vista previa + aplicar). Verifica lo mismo:
+    "10,55" sobre $1.000 → $1.105,50 y entrada en el historial.
+  · test_invalid_input_does_not_crash: sin cambios (el POST viejo ahora
+    redirige sin tocar precios, sigue siendo 302).
+- La URL products:admin_tools sigue siendo la página Herramientas
+  (backup). El GET muestra el enlace a la pantalla nueva; el POST del
+  formulario viejo redirige a Productos → Actualizar precios sin cambiar
+  nada.
+
+======================================================================
+2. IMPLEMENTACIÓN
+======================================================================
+- pricing/bulk.py: calcular_precio (Decimal, un solo redondeo, centavos
+  HALF_UP, múltiplos de 1/10/50/100 hacia arriba = CEILING o al más
+  cercano = HALF_UP), parse_percent (coma, −90 a +500), select_products
+  (categorías + proveedor + sueltos, sin duplicados ni desactivados),
+  vista previa con alertas, token firmado (django.core.signing, 12 h),
+  apply_batch, revert_batch y exportación Excel/PDF.
+- Modelos products.PriceUpdateBatch / PriceUpdateItem y FK opcional
+  PriceLog.batch (migración products 0026). El lote guarda la huella
+  (sha256) del token: el mismo token no se aplica dos veces.
+- Aplicar: transaction.atomic + select_for_update, recalcula todo en el
+  servidor con los % recibidos (precios del navegador ignorados), compara
+  precio y costo con los vistos en la vista previa (si cambió alguno no
+  aplica nada y dice cuál), todo o nada. Pasa por la barrera de precios
+  normal (el usuario es Dueño o Superadmin); el costo queda como cambio
+  manual, no del sistema.
+- Deshacer: bloquea si algún producto cambió después del lote (precio
+  distinto al que dejó el lote o una entrada posterior en el historial de
+  precios; el costo cuenta solo si el lote tocó el costo). Todo o nada,
+  una sola vez, Dueño o Superadmin indistintamente.
+- Log: PRECIOS_LOTE_APLICADO / PRECIOS_LOTE_REVERTIDO con usuario, tipo
+  (Dueño o Superadmin), cantidad de productos y motivo.
+- Pantallas (pricing/views.py, templates/pricing/): selección y opciones,
+  vista previa editable (JS recalcula la fila en enteros con la misma
+  regla; la autoridad es el servidor), confirmación en línea, resultado
+  con etiquetas (PDF existente), Excel/PDF y deshacer; historial y
+  detalle de lotes. Menú "Actualizar precios" solo para Dueño y
+  Superadmin. Otros roles: redirect con aviso en pantallas, 403 en las
+  acciones (vista previa, aplicar, exportar, deshacer, buscador).
+- Permisos por rol (SPEC-33): la fila de §4.3 ahora dice "Actualización
+  de precios en lote".
+- Manual: secciones 12, 18 y 22.
+
+======================================================================
+3. HALLAZGO §4.5: VENTAS OFFLINE Y PRECIOS
+======================================================================
+- Modo offline clásico (/api/sales/sync/, SECURE_OFFLINE_ENABLED=False):
+  create_sale recalcula con el precio VIGENTE al sincronizar. Una venta
+  hecha sin conexión antes de un aumento se registra con el precio
+  nuevo, aunque el cliente pagó el viejo. El total del sistema no
+  coincide con lo cobrado y el arqueo puede dar una diferencia.
+  Prueba que lo documenta: OfflineFindingTests en
+  core/tests_spec34_precios.py (venta de $2.500 cobrada offline se
+  registra en $2.700).
+- Modo offline seguro (SEC-006): compara el precio declarado con el
+  vigente; si difiere, la operación queda en Conciliación offline
+  (PRICE_CONFLICT) y el Administrador puede aceptarla con el precio
+  cobrado. No se pierde, pero hay que conciliarla a mano.
+- Este spec no cambia ese comportamiento. Propuesta para un spec aparte:
+  en el modo clásico, aceptar el precio con que se cobró (como hace la
+  conciliación del modo seguro) dentro de una ventana de tiempo y
+  dejarlo auditado.
+
+======================================================================
+4. PRUEBAS
+======================================================================
+core/tests_spec34_precios.py: T1–T26 + exportación de la vista previa +
+hallazgo offline. Se escribieron antes del código y fallaban (no existía
+pricing/); después de implementar pasan todas.

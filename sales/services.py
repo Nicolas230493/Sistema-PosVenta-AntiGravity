@@ -10,8 +10,11 @@ from django.db.models import F, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from core.access import require_action
-from core.decorators import es_encargado_o_admin
+from core.access import allows, require_action
+from core.capabilities import CATALOG_BY_CODE, has_cap, log_offline_revoked, require_cap, revoked_at
+from pricing.offline import (
+    FLAG_LEGACY, REVIEW_FLAGS, clamp_sale_time, evaluate_line, parse_client_time, read_catalog_stamp,
+)
 from core.models import ActivityLog
 from customers.models import CurrentAccount, Customer
 from finance.models import CashExpense, CashSession, PaymentMethod
@@ -111,16 +114,63 @@ def _apply_server_promotions(product, qty, unit_price, active_promos, today):
     return price_line(product, qty, unit_price, active_promos, today)[0]
 
 
-def _price_for_product(product, price_list_id):
+def _list_price(product, price_list_id):
+    """Precio del producto en la lista elegida, o None si no tiene (se cobra el precio general)."""
     if price_list_id and price_list_id != 'default':
-        custom_price = ProductPrice.objects.filter(
+        return ProductPrice.objects.filter(
             product=product,
             price_list_id=price_list_id,
             price_list__active=True
         ).values_list('price', flat=True).first()
-        if custom_price is not None:
-            return custom_price
-    return product.price
+    return None
+
+
+def _price_for_product(product, price_list_id):
+    custom_price = _list_price(product, price_list_id)
+    return custom_price if custom_price is not None else product.price
+
+
+def _offline_total_diff(total_shown, final_total):
+    """SPEC-35: total grabado menos el que vio el cliente (None si el equipo no lo mandó)."""
+    try:
+        shown = Decimal(str(total_shown)).quantize(MONEY, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return final_total - shown
+
+
+def _fit_payments_to_total(parsed_payments, final_total, status):
+    """
+    SPEC-35: una venta offline revalorizada nunca se pierde por no cuadrar los pagos con el total
+    grabado (la diferencia queda registrada en offline_total_diff).
+    - Si el total subió, la diferencia va al último medio que no sea Cuenta Corriente (para no pasar
+      el límite de crédito del cliente); si todos lo son, al último.
+    - Si bajó, se descuenta desde el último medio hacia el primero, quitando los que quedan en $0.
+    - Un pedido con seña solo se ajusta si la seña supera el nuevo total.
+    """
+    if not parsed_payments or status not in (Sale.STATUS_COMPLETED, Sale.STATUS_RESERVED):
+        return parsed_payments
+    paid = sum((amount for _, amount, _ in parsed_payments), Decimal('0.00'))
+    diff = final_total - paid
+    if not diff or (status == Sale.STATUS_RESERVED and diff > 0):
+        return parsed_payments
+    payments = list(parsed_payments)
+    if diff > 0:
+        index = next((i for i in range(len(payments) - 1, -1, -1)
+                      if payments[i][0].name != CURRENT_ACCOUNT_METHOD), len(payments) - 1)
+        method, amount, reference = payments[index]
+        payments[index] = (method, amount + diff, reference)
+        return payments
+    remaining = -diff
+    for index in range(len(payments) - 1, -1, -1):
+        if remaining <= 0:
+            break
+        method, amount, reference = payments[index]
+        taken = min(amount, remaining)
+        payments[index] = (method, amount - taken, reference)
+        remaining -= taken
+    kept = [p for p in payments if p[1] > 0]
+    return kept or payments[:1]
 
 
 def _item_quantity(item, product):
@@ -240,7 +290,25 @@ def _add_points(customer_id, points):
 
 def can_override_prices(user):
     """Auditoría 12-11 §1: Encargado y Administrador aplican cualquier descuento o lista de precios."""
-    return user is not None and es_encargado_o_admin(user)
+    return user is not None and allows(user, 'override_prices')
+
+
+def _denied_text(code):
+    return f"No tenés permiso para {CATALOG_BY_CODE[code].label.lower()}. Pedile al Dueño que lo habilite."
+
+
+def _missing_sale_capabilities(user, *, status, discount_amount, surcharge_amount, points_redeemed, payments):
+    """SPEC-33: funciones del POS que usa la venta y el usuario no tiene."""
+    used = ['pos.vender']
+    if discount_amount > 0 or surcharge_amount > 0:
+        used.append('pos.descuento_recargo')
+    if points_redeemed > 0:
+        used.append('pos.canje_puntos')
+    if status == Sale.STATUS_RESERVED:
+        used.append('pos.pedido_sena')
+    if any(method.name == CURRENT_ACCOUNT_METHOD for method, _, _ in payments):
+        used.append('pos.fiado')
+    return [code for code in used if not has_cap(user, code)]
 
 
 def cashier_max_discount_percent():
@@ -276,7 +344,7 @@ def _check_current_account(customer, amount, user=None):
     if customer.limite_credito <= 0:
         # Auditoría 12-11 §3: límite 0 significa "sin tope", así que solo Encargado o Administrador
         # pueden fiar sin límite. Un Cajero necesita que le hayan fijado el límite al cliente.
-        if user is not None and not es_encargado_o_admin(user):
+        if user is not None and not allows(user, 'manage_customer_credit'):
             raise SaleError(f"{customer.full_name} no tiene límite de crédito: un Encargado o Administrador "
                             "tiene que fijarlo en la ficha del cliente para poder fiarle.")
         return
@@ -321,6 +389,7 @@ def complete_reservation(*, sale, user, payments):
     Los pagos impactan en el turno abierto actual.
     """
     require_action(user, 'sell')
+    require_cap(user, 'pos.pedido_sena')
     with transaction.atomic():
         session = CashSession.get_active(for_update=True)
         if not session:
@@ -337,6 +406,8 @@ def complete_reservation(*, sale, user, payments):
         if paid != balance:
             raise SaleError(f"El pago (${paid}) debe cubrir exactamente el saldo pendiente (${balance}).")
 
+        if not has_cap(user, 'pos.fiado') and any(m.name == CURRENT_ACCOUNT_METHOD for m, _, _ in parsed):
+            raise SaleError(_denied_text('pos.fiado'))
         _register_payments(sale, parsed, session, user)
         sale.status = Sale.STATUS_COMPLETED
         sale.save(update_fields=['status', 'is_cancelled'])
@@ -360,7 +431,7 @@ def cancel_sale(*, sale, user, reason, refund_deposit=True):
     turno actual deja de contarse en él). Sin `refund_deposit` el comercio retiene lo cobrado
     y no se toca ninguna caja.
     """
-    require_action(user, 'authorize_return')
+    require_cap(user, 'ventas.anular')
     if not reason or not str(reason).strip():
         raise SaleError("Debe indicar el motivo de la anulación.")
     with transaction.atomic():
@@ -512,7 +583,7 @@ def process_return(*, sale, user, quantities, reason=''):
 
     from .models import SaleReturn, SaleReturnDetail
 
-    require_action(user, 'authorize_return')
+    require_cap(user, 'ventas.devolver')
     with transaction.atomic():
         active_cash = CashSession.get_active(for_update=True)
         sale = Sale.objects.select_for_update(of=('self',)).select_related('customer', 'payment_method').get(pk=sale.pk)
@@ -678,15 +749,19 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 discount_amount=0, surcharge_amount=0, points_redeemed=0,
                 client_uuid=None, client_created_at=None, status=Sale.STATUS_COMPLETED, offline=False,
                 verified_context=None, client_total=None, allow_stock_adjustment=False,
-                accept_declared_prices=False):
+                accept_declared_prices=False, valuation=None):
     """
     Registra una venta completa (o un apartado con seña). Idempotente por `client_uuid`.
     `payments` (SPEC-POS-08) tiene prioridad; si no llega, se cobra todo con `payment_method_id`.
     Devuelve (sale, created). Lanza SaleError ante datos inválidos.
     `accept_declared_prices` (solo la conciliación offline, con el visto bueno de un Administrador):
     usa el precio unitario con el que el equipo cobró en lugar del vigente.
+    `valuation` (SPEC-35, solo la sincronización offline clásica): {'client_time', 'catalog_stamp',
+    'total_shown'} o {'legacy': True}. Valoriza con el precio, las promociones y el costo vigentes
+    cuando se hizo la venta (pricing/offline.py). Las ventas con conexión no lo usan.
     """
-    require_action(user, 'sell')
+    # SPEC-33 §6: una venta ya hecha offline se acepta aunque después le hayan quitado el permiso
+    require_action(user, 'sync_offline' if offline else 'sell')
     if verified_context is not None and verified_context.operator_id != user.pk:
         raise OfflineSaleConflict('OPERATOR_MISMATCH')
     client_uuid = parse_client_uuid(client_uuid)
@@ -767,6 +842,22 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
             if not session:
                 raise SaleError("No hay una caja abierta. Abra la caja para registrar ventas.")
 
+            # SPEC-35 §3.3: hora de la venta acotada; promociones del momento en que se vendió
+            revalue = offline and verified_context is None and valuation is not None and not valuation.get('legacy')
+            offline_flags = [FLAG_LEGACY] if (offline and verified_context is None and valuation is not None
+                                              and valuation.get('legacy')) else []
+            catalog_at = reported_at = None
+            if revalue:
+                reported_at = parse_client_time(valuation.get('client_time'))
+                catalog_at = read_catalog_stamp(valuation.get('catalog_stamp'), user)
+                effective_at, offline_flags = clamp_sale_time(
+                    reported_at, received=timezone.now(), session_start=session.start_date, catalog_at=catalog_at,
+                )
+                created_at = effective_at
+                promo_day = timezone.localtime(effective_at).date()
+                active_promos = load_active_promotions(promo_day)
+            line_costs = []
+
             sale_items = []
             total_items = Decimal('0.00')
             total_tax = Decimal('0.00')
@@ -802,6 +893,14 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                     if remaining < 0 and not allow_stock_adjustment:
                         raise OfflineSaleConflict('STOCK_CONFLICT')
                     remaining_stock[product_id] = remaining
+                line_cost = product.cost_price
+                if revalue:
+                    original_price, line_cost, line_flags = evaluate_line(
+                        product, item, effective_at=effective_at, catalog_at=catalog_at,
+                        list_price=_list_price(product, price_list_id), session_start=session.start_date,
+                    )
+                    offline_flags += [f for f in line_flags if f not in offline_flags]
+                line_costs.append(line_cost)
                 price, subtotal, promo_savings = price_line(product, qty, original_price, active_promos, promo_day)
                 tax_rate = product.tax_rate
                 tax_item = (subtotal - (subtotal / (1 + (tax_rate / 100)))).quantize(Decimal('0.01'))
@@ -820,9 +919,29 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
             if verified_context is not None and final_total != client_total:
                 raise OfflineSaleConflict('PRICE_CONFLICT')
             parsed_payments = parse_payments(payments, payment_method_id, default_amount=final_total) if has_payment_input else []
+            total_diff = None
+            if revalue:
+                total_diff = _offline_total_diff(valuation.get('total_shown'), final_total)
+                parsed_payments = _fit_payments_to_total(parsed_payments, final_total, status)
             if verified_context is not None and any(not method.active for method, _, _ in parsed_payments):
                 raise OfflineSaleConflict('PAYMENT_CONFLICT')
             _validate_payments_total(parsed_payments, final_total, status)
+            revoked = _missing_sale_capabilities(
+                user, status=status, discount_amount=discount_amount, surcharge_amount=surcharge_amount,
+                points_redeemed=points_redeemed, payments=parsed_payments,
+            )
+            if revoked and not offline:
+                raise SaleError(_denied_text(revoked[0]))
+            if revoked:
+                # §6: se acepta lo que se vendió offline ANTES de que le quitaran el permiso. Lo vendido
+                # después (o sin hora creíble) se rechaza igual que una venta con conexión. La hora no
+                # puede ser anterior a la apertura de la caja ni posterior a ahora.
+                now = timezone.now()
+                sale_time = min(max(created_at or now, session.start_date), now)
+                late = [code for code in revoked
+                        if (when := revoked_at(user, code)) is None or sale_time >= when]
+                if late:
+                    raise SaleError(_denied_text(late[0]))
             for method, amount, _ in parsed_payments:
                 if method.name == CURRENT_ACCOUNT_METHOD:
                     _check_current_account(customer, amount, user)
@@ -845,7 +964,18 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 surcharge_amount=surcharge_amount,
                 payment_method=main_method,
                 status=status,
+                offline_flags=offline_flags,
+                client_created_at=reported_at,
+                effective_at=created_at if revalue else None,
+                offline_total_diff=total_diff,
             )
+            if REVIEW_FLAGS & set(offline_flags):
+                ActivityLog.objects.create(
+                    user=user, module='Ventas', action='VENTA_OFFLINE_REVALORIZADA',
+                    details=(f"Venta #{sale.id} | Marcas: {', '.join(offline_flags)} | Hora informada: "
+                             f"{reported_at.isoformat() if reported_at else '-'} | Hora usada: {created_at.isoformat()} | "
+                             f"Total grabado ${final_total} | Diferencia con lo mostrado: ${total_diff if total_diff is not None else '-'}"),
+                )
 
             if created_at:
                 Sale.objects.filter(pk=sale.pk).update(fecha_hora=created_at)
@@ -871,17 +1001,21 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                     details=f"Cliente: {customer.full_name}, Descuento: ${points_discount}"
                 )
 
+            if revoked:
+                log_offline_revoked(user=user, sale=sale, codes=revoked)
+
             # Después del canje de puntos: _register_payments relee el cliente con bloqueo
             _register_payments(sale, parsed_payments, session, user)
 
-            for product, qty, price, tax_rate, tax_item, subtotal in sale_items:
+            for (product, qty, price, tax_rate, tax_item, subtotal), line_cost in zip(sale_items, line_costs):
                 detail = SaleDetail(
                     sale=sale,
                     product=product,
                     quantity=qty,
                     peso_kg=qty if product.unit == 'kg' else None,
                     price=price,
-                    unit_cost=product.cost_price,
+                    # SPEC-35: en una venta offline, el costo vigente cuando se vendió
+                    unit_cost=line_cost,
                     tax_rate=tax_rate,
                     tax_amount=tax_item,
                     subtotal=subtotal,

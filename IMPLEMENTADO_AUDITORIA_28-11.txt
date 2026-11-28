@@ -1,0 +1,55 @@
+AUDITORÍA 28-11: SPEC-33 (PERMISOS POR ROL), SPEC-34 (PRECIOS EN LOTE), SPEC-35 (PRECIO OFFLINE)
+Fecha: 28-11-2026            Rama: main (sobre 5ff5760 + SPEC-33/34/35)
+==========================================================================
+Revisión de código (nivel alto) + revisión de seguridad del trabajo de las tres specs.
+Pruebas nuevas: core/tests_auditoria_specs_33_35.py (una o más por hallazgo).
+Suite completa: 568 pruebas OK (6 omitidas). audit_system_bugs: 0 hallazgos.
+
+!! CAMBIOS QUE NOTA EL PERSONAL
+   - Una venta offline que usa una función quitada (fiado, descuento, seña...) se acepta solo
+     si se hizo ANTES de que el Dueño la quitara; si no, la sincronización la rechaza.
+   - "Exportar inventario", "Compras directas" y "Órdenes de compra" ya no se le pueden dar al
+     Cajero (muestran costos y márgenes). Para el Encargado no cambia nada.
+   - Ventas offline: nueva marca "Cobrada con un precio que ya no rige" para el Dueño.
+   - Dashboard: el enlace "Venta #N" del panel de permisos revocados abre esa venta.
+
+
+SEGURIDAD
+--------------------------------------------------------------------------
+1. Fechar una venta antes de un aumento (ALTA). Con conexión, un Cajero podía mandar por
+   /sales/sync/ una venta con hora anterior al aumento y sin sello de catálogo: se grababa
+   al precio viejo, sin marcas, y se quedaba con la diferencia.
+   pricing/offline.py evaluate_line: sin sello válido se usa el precio actual (rojo si el
+   equipo cobró otro); con sello, toda venta grabada a un precio distinto al de hoy queda
+   con la marca PRECIO_HISTORICO para revisión.
+2. Sello del catálogo sin vencimiento: se podía guardar uno de hace un mes para elegir un
+   precio viejo. Ahora vence a las OFFLINE_MAX_AGE_HOURS (72 h) y la ventana de precios
+   válidos nunca empieza antes de la apertura de la caja.
+3. Permisos revocados en la sincronización: /sales/sync/ aceptaba cualquier función quitada,
+   aun con conexión. core/capabilities.revoked_at + sales/services.create_sale: se acepta solo
+   lo vendido antes del cambio (la hora no puede ser anterior a la apertura de caja).
+4. Anular / devolver: si se delegaba al Cajero, podía anular ventas de otros cajeros.
+   sale_cancel y sale_return cargan la venta desde _visible_sales.
+5. Costos a la vista del Cajero: exportar inventario y las compras muestran costos. Esas tres
+   funciones quedan delegable_a=Encargado.
+
+CORRECCIONES
+--------------------------------------------------------------------------
+6. Compras directas y Órdenes de compra pedían, sin decirlo, "Recepción por escáner":
+   con Recepción apagada daba "Error inesperado". register_purchase / receive_stock reciben
+   la función del flujo que las llama.
+7. Lote de precios: un % inválido por fila al Aplicar daba error 500; ahora muestra el aviso.
+8. Venta offline revalorizada con varios pagos o con seña: ya no se pierde por no cuadrar.
+   La diferencia se reparte desde el último pago (evita Cuenta Corriente al subir).
+9. Lista de precios offline: si el equipo cobró otro precio, marca LISTA_SIN_HISTORIAL.
+10. Pantalla de permisos: apagar un requisito ya no se revierte si la función dependiente
+    quedó tildada (solo se activan requisitos de lo que se prendió en ese pedido).
+11. Dashboard: el nombre del permiso revocado salía cortado ("(fiado"); el enlace a la venta
+    no filtraba (sale_list acepta ?venta=N).
+
+PARA VALIDAR CON EL DUEÑO
+--------------------------------------------------------------------------
+- Punto 5: si se prefiere poder delegar esas funciones al Cajero, la alternativa es ocultar
+  las columnas de costo en las exportaciones y compras para quien no ve costos.
+- Las decisiones de cada IMPLEMENTADO_SPEC_3x.txt siguen pendientes de validar.
+- Pruebas manuales en el navegador sobre la demo: los "Criterios de aceptación" de cada spec.

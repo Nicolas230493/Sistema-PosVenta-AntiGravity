@@ -122,6 +122,8 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    # SPEC-33: memoiza roles y permisos por rol dentro de cada request
+    'core.capabilities.CapabilityMemoMiddleware',
     'core.middleware.CurrentUserMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     # Después de MessageMiddleware: ambos usan messages.error() al redirigir
@@ -147,6 +149,8 @@ TEMPLATES = [
                 'django.template.context_processors.csp',
                 'core.context_processors.global_config_processor',
             ],
+            # SPEC-33 §5.4: filtro {{ request|can:"codigo" }} disponible en todas las plantillas
+            'builtins': ['core.templatetags.capabilities'],
         },
     },
 ]
@@ -306,4 +310,6 @@ LOGGING = {
 # Activar después de migrar y registrar las terminales.
 SECURE_OFFLINE_ENABLED = os.getenv('SECURE_OFFLINE_ENABLED', 'False').lower() in ('1', 'true', 'yes')
 OFFLINE_CONTEXT_HOURS = min(24, max(1, int(os.getenv('OFFLINE_CONTEXT_HOURS', '8'))))
+# SPEC-35 §3.3: una venta offline más vieja que esto se graba con la hora de llegada y queda en rojo
+OFFLINE_MAX_AGE_HOURS = max(1, int(os.getenv('OFFLINE_MAX_AGE_HOURS', '72')))
 OFFLINE_CONTEXT_ISSUANCE_ENABLED = os.getenv('OFFLINE_CONTEXT_ISSUANCE_ENABLED', 'True').lower() in ('1', 'true', 'yes')

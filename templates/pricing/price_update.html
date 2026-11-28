@@ -1,0 +1,196 @@
+{% extends 'base.html' %}
+{% load l10n %}
+
+{% block title %}Actualizar precios | Impulso Smart{% endblock %}
+{% block page_title %}Actualizar precios{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* SPEC-34 §3: pasos 1 y 2. Apto para tablet: controles de 48 px */
+    .pu-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .5rem; }
+    .pu-cat { display: flex; align-items: center; gap: .6rem; min-height: var(--touch); padding: .4rem .75rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); cursor: pointer; }
+    .pu-cat input { width: 1.25rem; height: 1.25rem; flex-shrink: 0; }
+    .pu-cat .chip { margin-left: auto; }
+    .pu-picked { display: flex; flex-wrap: wrap; gap: .4rem; min-height: 2rem; }
+    .pu-picked .chip { min-height: 36px; font-size: .82rem; }
+    .pu-picked .chip button { border: 0; background: transparent; color: inherit; padding: 0 0 0 .25rem; line-height: 1; }
+    .pu-results { position: absolute; z-index: 20; left: 0; right: 0; max-height: 18rem; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
+    .pu-results button { display: flex; width: 100%; gap: .75rem; align-items: center; text-align: left; min-height: var(--touch); padding: .4rem .75rem; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); }
+    .pu-results button:hover, .pu-results button:focus { background: var(--accent-soft); }
+    .pu-form .form-control, .pu-form .form-select { min-height: var(--touch); }
+    .pu-actions .btn { min-height: var(--touch); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Actualizar precios</h2>
+        <p>Por categoría, por proveedor o producto por producto. Siempre ves la vista previa antes de aplicar, y cada lote se puede deshacer.</p>
+    </div>
+    <a href="{% url 'products:price_batch_list' %}" class="btn btn-outline-secondary"><i class="bi bi-clock-history me-1"></i>Historial de lotes</a>
+</div>
+
+<form method="post" action="{% url 'products:price_update_preview' %}" class="pu-form" id="pu-form">
+    {% csrf_token %}
+    <div class="panel mb-3">
+        <div class="panel-head"><h3 class="section-title mb-0"><i class="bi bi-1-circle"></i>Qué productos</h3></div>
+        <div class="panel-body">
+            <label class="form-label fw-semibold">Categorías</label>
+            <div class="pu-cats mb-3">
+                {% for cat in categories %}
+                <label class="pu-cat">
+                    <input type="checkbox" name="categories" value="{{ cat.pk|unlocalize }}"{% if cat.pk|stringformat:"d" in data.categories %} checked{% endif %}>
+                    <span>{{ cat.name }}</span>
+                    <span class="chip num" title="Productos activos">{{ cat.active_count }}</span>
+                </label>
+                {% empty %}
+                <div class="text-muted small">No hay categorías cargadas.</div>
+                {% endfor %}
+            </div>
+
+            <div class="row g-3">
+                <div class="col-md-7 position-relative">
+                    <label class="form-label fw-semibold" for="pu-search">Productos sueltos</label>
+                    <input type="search" id="pu-search" class="form-control" autocomplete="off"
+                           placeholder="Nombre, SKU (BSA-0015) o código de barras — Enter agrega">
+                    <div class="pu-results d-none" id="pu-results" role="listbox"></div>
+                    <div class="pu-picked mt-2" id="pu-picked" aria-live="polite">
+                        {% for p in picked %}
+                        <span class="chip is-accent" data-id="{{ p.pk|unlocalize }}">{{ p.sku }} · {{ p.name }}<input type="hidden" name="products" value="{{ p.pk|unlocalize }}"><button type="button" aria-label="Quitar {{ p.name }}">×</button></span>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label fw-semibold" for="pu-supplier">Filtrar por proveedor (opcional)</label>
+                    <select name="supplier" id="pu-supplier" class="form-select">
+                        <option value="">Todos los proveedores</option>
+                        {% for s in suppliers %}
+                        <option value="{{ s.pk|unlocalize }}"{% if s.pk|stringformat:"d" == data.supplier %} selected{% endif %}>{{ s.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="form-text">Con categorías, solo entran sus productos de ese proveedor. Solo: todo lo de ese proveedor. Los productos desactivados nunca se incluyen.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel mb-3">
+        <div class="panel-head"><h3 class="section-title mb-0"><i class="bi bi-2-circle"></i>Cuánto y cómo</h3></div>
+        <div class="panel-body">
+            <div class="row g-3">
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label fw-semibold" for="pu-percent">Porcentaje general</label>
+                    <div class="input-group">
+                        <input type="text" inputmode="decimal" name="percent" id="pu-percent" class="form-control num" required
+                               value="{{ data.percent }}" placeholder="8,5 o -10">
+                        <span class="input-group-text">%</span>
+                    </div>
+                    <div class="form-text">De −90 % a +500 %. Negativo = rebaja.</div>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label fw-semibold" for="pu-target">Qué precio cambia</label>
+                    <select name="target" id="pu-target" class="form-select">
+                        {% for value, label in targets %}<option value="{{ value }}"{% if value == data.target %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label fw-semibold" for="pu-rounding">Redondeo</label>
+                    <select name="rounding" id="pu-rounding" class="form-select">
+                        {% for value, label in roundings %}<option value="{{ value }}"{% if value == data.rounding %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label fw-semibold" for="pu-direction">Dirección</label>
+                    <select name="direction" id="pu-direction" class="form-select">
+                        {% for value, label in directions %}<option value="{{ value }}"{% if value == data.direction %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                    <div class="form-text">Hacia arriba: el aumento nunca queda por debajo del %.</div>
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="pu-reason">Motivo (obligatorio)</label>
+                    <input type="text" name="reason" id="pu-reason" class="form-control" maxlength="200" required
+                           value="{{ data.reason }}" placeholder="Ej.: Aumento Distrib Sur noviembre">
+                    <div class="form-text">Queda en el historial de precios de cada producto.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="pu-actions d-flex justify-content-end">
+        <button type="submit" class="btn btn-primary fw-bold px-4"><i class="bi bi-eye me-2"></i>Ver vista previa</button>
+    </div>
+</form>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+    'use strict';
+    const input = document.getElementById('pu-search');
+    const results = document.getElementById('pu-results');
+    const picked = document.getElementById('pu-picked');
+    const url = "{% url 'products:price_update_search' %}";
+    let last = [];
+    let timer;
+
+    function has(id) { return !!picked.querySelector(`[data-id="${id}"]`); }
+
+    function add(p) {
+        if (has(p.id)) return;
+        const chip = document.createElement('span');
+        chip.className = 'chip is-accent';
+        chip.dataset.id = p.id;
+        chip.textContent = `${p.sku ? p.sku + ' · ' : ''}${p.name}`;
+        const hidden = document.createElement('input');
+        hidden.type = 'hidden'; hidden.name = 'products'; hidden.value = p.id;
+        const remove = document.createElement('button');
+        remove.type = 'button'; remove.textContent = '×'; remove.setAttribute('aria-label', 'Quitar ' + p.name);
+        chip.append(hidden, remove);
+        picked.appendChild(chip);
+    }
+
+    picked.addEventListener('click', (e) => {
+        if (e.target.tagName === 'BUTTON') e.target.closest('.chip').remove();
+    });
+
+    function render(list) {
+        last = list;
+        results.innerHTML = '';
+        list.forEach((p) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.innerHTML = '<span class="num text-muted small"></span><span class="flex-grow-1"></span><span class="num small"></span>';
+            b.children[0].textContent = p.sku;
+            b.children[1].textContent = p.name + (p.category ? ' · ' + p.category : '');
+            b.children[2].textContent = '$' + p.price;
+            b.addEventListener('click', () => { add(p); input.value = ''; results.classList.add('d-none'); input.focus(); });
+            results.appendChild(b);
+        });
+        results.classList.toggle('d-none', !list.length);
+    }
+
+    async function search(q) {
+        if (q.length < 2) { render([]); return []; }
+        try {
+            const r = await fetch(`${url}?q=${encodeURIComponent(q)}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+            const data = await r.json();
+            render(data.results || []);
+            return data.results || [];
+        } catch (e) { return []; }
+    }
+
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => search(input.value.trim()), 200); });
+    // Lector de códigos: escribe el código y manda Enter; se agrega si hay un resultado exacto o único
+    input.addEventListener('keydown', async (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const list = await search(input.value.trim());
+        const exact = list.filter((p) => p.exact);
+        const pick = exact.length === 1 ? exact[0] : (list.length === 1 ? list[0] : null);
+        if (pick) { add(pick); input.value = ''; render([]); }
+    });
+    document.addEventListener('click', (e) => { if (!results.contains(e.target) && e.target !== input) results.classList.add('d-none'); });
+})();
+</script>
+{% endblock %}

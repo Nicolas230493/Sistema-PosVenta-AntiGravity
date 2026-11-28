@@ -9,6 +9,7 @@ from django.db.models.functions import ExtractHour
 from datetime import datetime, time, timedelta
 
 from core.access import action_required, allows, require_action
+from core.capabilities import capability_required, has_cap, is_owner_or_superadmin, require_cap
 from core.dates import day_start, paginate
 import os
 import json
@@ -32,15 +33,15 @@ from suppliers.services import SupplierError, receive_purchase_order, receive_st
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 from pos_system.settings import BASE_DIR
-from core.decorators import admin_required, es_arqueo_ciego, es_encargado_o_admin, manager_required
+from core.decorators import admin_required, es_arqueo_ciego, manager_required
 from core.exports import safe_dataframe, safe_row
 
-@manager_required
+@capability_required('productos.editar')
 def category_list(request):
     categories = Category.objects.all().annotate(product_count=Count('products'))
     return render(request, 'products/category_list.html', {'categories': categories})
 
-@manager_required
+@capability_required('productos.editar')
 def category_create(request):
     if request.method == 'POST':
         form = CategoryForm(request.POST)
@@ -52,7 +53,7 @@ def category_create(request):
         form = CategoryForm()
     return render(request, 'products/category_form.html', {'form': form, 'title': 'Nueva Categoría'})
 
-@manager_required
+@capability_required('productos.editar')
 def category_update(request, pk):
     category = get_object_or_404(Category, pk=pk)
     if request.method == 'POST':
@@ -66,12 +67,11 @@ def category_update(request, pk):
     return render(request, 'products/category_form.html', {'form': form, 'title': 'Editar Categoría'})
 
 from core.models import ActivityLog
-from core.decorators import es_administrador
 from finance.services import net_profit
 
 logger = logging.getLogger(__name__)
 
-@manager_required
+@capability_required('productos.borrar')
 def category_delete(request, pk):
     category = get_object_or_404(Category, pk=pk)
     if request.method == 'POST':
@@ -85,7 +85,7 @@ def category_delete(request, pk):
         return redirect('products:category_list')
     return render(request, 'products/category_confirm_delete.html', {'category': category})
 
-@action_required('view_inventory')
+@capability_required('productos.ver')
 def product_list(request):
     query = request.GET.get('q')
     status_filter = request.GET.get('status')
@@ -130,7 +130,7 @@ def product_list(request):
 # crear un duplicado barato de un producto (el precio del alta no estaba protegido), cambiarle el
 # código de barras o el PLU, o tocar el stock. El Cajero sigue teniendo el alta rápida por escáner,
 # que deja el producto desactivado y sin precio hasta que el dueño lo revise.
-@manager_required
+@capability_required('productos.editar')
 def product_create(request):
     if request.method == 'POST':
         form = ProductForm(request.POST, user=request.user)
@@ -142,7 +142,7 @@ def product_create(request):
         form = ProductForm(user=request.user)
     return render(request, 'products/product_form.html', {'form': form, 'title': 'Nuevo Producto'})
 
-@manager_required
+@capability_required('productos.editar')
 def product_update(request, pk):
     product = get_object_or_404(Product, pk=pk)
     if request.method == 'POST':
@@ -168,7 +168,7 @@ def product_has_history(product):
     )
 
 
-@manager_required
+@capability_required('productos.borrar')
 def product_delete(request, pk):
     """
     Sin historial, el producto se borra. Con historial se DESACTIVA: deja de ofrecerse en el POS,
@@ -203,7 +203,7 @@ def product_delete(request, pk):
     return render(request, 'products/product_confirm_delete.html', {'product': product, 'has_history': has_history})
 
 
-@manager_required
+@capability_required('productos.borrar')
 @require_POST
 def product_reactivate(request, pk):
     product = get_object_or_404(Product, pk=pk, active=False)
@@ -245,52 +245,22 @@ def download_backup(request):
 
 @admin_required
 def bulk_price_update(request):
-    if not es_administrador(request.user):
+    """
+    Herramientas del Administrador. SPEC-34: la actualización masiva de precios pasó a
+    Productos → Actualizar precios (vista previa, redondeo, motivo y deshacer); el formulario
+    viejo redirige ahí sin cambiar ningún precio.
+    """
+    if not is_owner_or_superadmin(request.user):
         messages.error(request, "Solo administradores pueden actualizar precios masivamente.")
-        return redirect('products:admin_tools')
+        return redirect('dashboard')
     if request.method == 'POST':
-        category_id = request.POST.get('category')
-        percentage = parse_decimal(request.POST.get('percentage'), default=None)  # acepta "10,5"
-        if percentage is None or percentage == 0:
-            messages.error(request, "Ingresá un porcentaje válido (por ejemplo 10 o -5,5).")
-            return redirect('products:admin_tools')
-        if percentage <= -100:
-            messages.error(request, "El porcentaje no puede dejar precios en cero o negativos.")
-            return redirect('products:admin_tools')
-
-        target = "Todos los productos"
-        products = Product.objects.filter(active=True)
-        if category_id:
-            category = Category.objects.filter(id=category_id).first() if str(category_id).isdigit() else None
-            if category is None:
-                messages.error(request, "La categoría elegida no existe.")
-                return redirect('products:admin_tools')
-            target = f"Categoría: {category.name}"
-            products = products.filter(category=category)
-
-        # Producto por producto: precio redondeado a centavos; save() dispara la señal que deja
-        # el cambio en el historial de precios (el .update() anterior la salteaba)
-        factor = 1 + percentage / 100
-        with transaction.atomic(), price_change_reason(f"Actualización masiva {percentage}% ({target})"):
-            for product in products.select_for_update():
-                new_price = (product.price * factor).quantize(Decimal('0.01'))
-                if new_price != product.price:
-                    product.price = new_price
-                    product.save(update_fields=['price'])
-
-        ActivityLog.objects.create(
-            user=request.user,
-            action=f"Actualización masiva de precios ({percentage}%)",
-            module="Productos",
-            details=f"Target: {target}"
-        )
-        messages.success(request, "Precios actualizados.")
-        return redirect('products:admin_tools')
-    categories = Category.objects.all()
-    return render(request, 'products/admin_tools.html', {'categories': categories})
+        messages.info(request, "La actualización masiva de precios ahora está en Productos → Actualizar precios, "
+                               "con vista previa antes de aplicar. No se cambió ningún precio.")
+        return redirect('products:price_update')
+    return render(request, 'products/admin_tools.html')
 
 # Auditoría 12-11 §7: una baja descuenta stock sin venta; solo Encargado o Administrador
-@manager_required
+@capability_required('inventario.bajas')
 def stock_loss_create(request):
     if request.method == 'POST':
         try:
@@ -323,11 +293,8 @@ def stock_loss_create(request):
             messages.error(request, str(e))
     return redirect('products:product_list')
 
-@admin_required
+@capability_required('informes.bi')
 def business_intelligence(request):
-    if not es_administrador(request.user):
-        messages.error(request, "No tenés permiso para acceder a Inteligencia de Ventas.")
-        return redirect('dashboard')
 
     # Inicio del período en hora local (no en UTC: "hoy" empieza a las 00:00 de Argentina)
     period = request.GET.get('period', 'month')
@@ -461,7 +428,7 @@ def _coverage_days(value):
     return min(max(days, 1), 90)
 
 
-@manager_required
+@capability_required('compras.ordenes')
 def order_assistant(request):
     """SPEC-INV-09 §9.1: sugerencia de compra por proveedor según la velocidad de venta de 14 días."""
     coverage_days = _coverage_days(request.POST.get('dias') or request.GET.get('dias'))
@@ -508,7 +475,7 @@ def order_assistant(request):
 from .utils import generate_product_labels
 from io import BytesIO
 
-@manager_required
+@capability_required('productos.exportar')
 def export_labels(request):
     product_ids = request.GET.getlist('products')
     if not product_ids:
@@ -522,7 +489,7 @@ def export_labels(request):
     
     return FileResponse(buffer, as_attachment=False, filename="Etiquetas_Productos.pdf")
 
-@manager_required
+@capability_required('compras.ordenes')
 @require_POST
 def update_purchase_order_status(request, pk):
     order = get_object_or_404(PurchaseOrder, pk=pk)
@@ -569,12 +536,12 @@ def update_purchase_order_status(request, pk):
 
     return redirect('products:purchase_order_list')
 
-@manager_required
+@capability_required('compras.ordenes')
 def purchase_order_list(request):
     orders = PurchaseOrder.objects.select_related('supplier').prefetch_related('details__product')
     return render(request, 'products/purchase_order_list.html', {'orders': orders})
 
-@manager_required
+@capability_required('proveedores.ranking')
 def supplier_ranking(request):
     # 1. Ranking por Volumen de Compra
     volume_ranking = Purchase.objects.values('supplier__name').annotate(
@@ -609,7 +576,7 @@ def supplier_ranking(request):
         'ranking_data': ranking_data
     })
 
-@action_required('view_inventory')
+@capability_required('productos.ver')
 def inventory_history(request):
     """Kardex general. SPEC-UI-12 §12.2: filtros por tipo (?movement_type=AUTO_ADJUST_IN) y día (?date=AAAA-MM-DD)."""
     movements = InventoryMovement.objects.select_related('product', 'user').order_by('-date')
@@ -663,7 +630,7 @@ def _filter_inventory_queryset(request):
 
     return qs
 
-@manager_required
+@capability_required('productos.exportar')
 def export_inventory_excel(request):
     """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario Excel (completo o filtrado por stock bajo)."""
     qs = _filter_inventory_queryset(request)
@@ -684,7 +651,7 @@ def export_inventory_excel(request):
         safe_dataframe(df).to_excel(writer, index=False)
     return response
 
-@manager_required
+@capability_required('productos.exportar')
 def export_inventory_csv(request):
     """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario CSV (completo o filtrado por stock bajo)."""
     products = _filter_inventory_queryset(request)
@@ -721,7 +688,7 @@ def export_inventory_csv(request):
 
     return response
 
-@manager_required
+@capability_required('productos.exportar')
 def export_inventory_pdf(request):
     """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario en PDF valorizado."""
     products = list(_filter_inventory_queryset(request))
@@ -735,7 +702,7 @@ def export_inventory_pdf(request):
     filename = "Inventario_Valorizado_Stock_Bajo.pdf" if is_low else "Inventario_Valorizado_Completo.pdf"
     return FileResponse(buffer, as_attachment=True, filename=filename)
 
-@action_required('view_inventory')
+@capability_required('productos.ver')
 def product_kardex(request, pk):
     """SPEC-AUD-STOCK-06 §6.3.9: Kardex cronológico por producto con saldo histórico."""
     product = get_object_or_404(Product, pk=pk)
@@ -773,7 +740,7 @@ def product_kardex(request, pk):
         'price_history': price_history[:50],
     })
 
-@manager_required
+@capability_required('inventario.ajuste')
 def stock_adjust(request):
     """SPEC-AUD-STOCK-06 §6.2.6: Ajustes manuales auditables con campo reason obligatorio."""
     if request.method == 'POST':
@@ -824,7 +791,7 @@ def stock_adjust(request):
 
 MAX_IMPORT_WARNINGS = 20
 
-@manager_required
+@capability_required('productos.importar')
 def import_inventory_excel(request):
     """Importa productos desde CSV o Excel sin abortar nunca la petición (SPEC-IMP-04)."""
     uploaded = request.FILES.get('excel_file') or request.FILES.get('file')
@@ -843,13 +810,13 @@ def import_inventory_excel(request):
         messages.success(request, f"Importación completada: {created} productos creados, {updated} actualizados, {len(warnings)} filas omitidas.")
     return redirect('products:product_list')
 
-@manager_required
+@capability_required('compras.cargar')
 def purchase_list(request):
     purchases = Purchase.objects.select_related('supplier', 'user').all()
     return render(request, 'products/purchase_list.html', {'purchases': purchases})
 
 
-@manager_required
+@capability_required('compras.cargar')
 def purchase_detail(request, pk):
     purchase = get_object_or_404(Purchase.objects.select_related('supplier', 'user'), pk=pk)
     items = purchase.details.select_related('product').order_by('pk')
@@ -860,7 +827,8 @@ class PurchaseInputError(Exception):
     """Datos de compra inválidos (mensaje apto para mostrar)."""
 
 
-def register_purchase(*, user, supplier_id, invoice_number, items_data, allow_cost=True):
+def register_purchase(*, user, supplier_id, invoice_number, items_data, allow_cost=True,
+                      capability='compras.recepcion'):
     """
     Registra una compra: suma stock, recalcula el costo promedio y deja los movimientos.
     La usan la carga manual (purchase_create) y la Recepción por escáner. Lanza PurchaseInputError.
@@ -869,7 +837,8 @@ def register_purchase(*, user, supplier_id, invoice_number, items_data, allow_co
     Excepción: si el producto todavía no tiene costo (0, p. ej. recién dado de alta por escáner),
     se toma el de la recepción; si no, quedaría con costo 0 y la ganancia saldría inflada.
     """
-    require_action(user, 'receive_stock')
+    # SPEC-33: la carga manual pide «Compras directas»; la recepción por escáner, «Recepción»
+    require_cap(user, capability)
     allow_cost = allow_cost and allows(user, 'view_product_cost')
     try:
         items = json.loads(items_data or '[]')
@@ -895,6 +864,7 @@ def register_purchase(*, user, supplier_id, invoice_number, items_data, allow_co
                 total += subtotal
                 PurchaseDetail.objects.create(purchase=purchase, product=product, quantity=qty, cost_price=cost, subtotal=subtotal)
                 receive_stock(
+                    capability=capability,
                     product=product,
                     quantity=qty,
                     unit_cost=cost,
@@ -911,7 +881,7 @@ def register_purchase(*, user, supplier_id, invoice_number, items_data, allow_co
         raise PurchaseInputError("Datos de la compra inválidos (proveedor, producto, cantidad o costo).")
 
 
-@manager_required
+@capability_required('compras.cargar')
 def purchase_create(request):
     suppliers = Supplier.objects.all()
     products = Product.objects.filter(active=True)
@@ -919,7 +889,7 @@ def purchase_create(request):
         try:
             register_purchase(user=request.user, supplier_id=request.POST.get('supplier_id'),
                               invoice_number=request.POST.get('invoice_number'),
-                              items_data=request.POST.get('items_data'))
+                              items_data=request.POST.get('items_data'), capability='compras.cargar')
             messages.success(request, "Compra registrada exitosamente.")
             return redirect('products:purchase_list')
         except PurchaseInputError as e:
@@ -929,7 +899,7 @@ def purchase_create(request):
             messages.error(request, "Error inesperado al registrar la compra. Quedó registrado para revisión.")
     return render(request, 'products/purchase_form.html', {'suppliers': suppliers, 'products': products})
 
-@manager_required
+@capability_required('inventario.entrada')
 def stock_entry_scanner(request):
     if request.method == 'POST':
         barcode = request.POST.get('barcode')
@@ -1005,7 +975,7 @@ def barcode_lookup(request):
     })
 
 
-@action_required('receive_stock')
+@capability_required('compras.recepcion')
 @require_POST
 def product_quick_create(request):
     """Alta rápida desde el escáner: crea el producto con el código leído ya cargado."""
@@ -1033,7 +1003,7 @@ def product_quick_create(request):
     category = Category.objects.filter(pk=data.get('category_id')).first() if data.get('category_id') else None
     # SPEC-27: el Cajero da de alta sin precio; el producto queda desactivado (no se vende) hasta
     # que el dueño le ponga precio y lo reactive desde Inventario
-    pending_price = not es_encargado_o_admin(request.user)
+    pending_price = not has_cap(request.user, 'productos.editar')
     if pending_price:
         price = Decimal('0')
     product = Product(name=name, barcode=barcode, unit=unit, category=category,
@@ -1054,7 +1024,7 @@ def product_quick_create(request):
     return JsonResponse({'product': _product_payload(product, request.user), 'pending_price': pending_price}, status=201)
 
 
-@action_required('receive_stock')
+@capability_required('compras.recepcion')
 def stock_reception(request):
     """
     Recepción de mercadería por escáner: se arma la lista leyendo códigos y se confirma
@@ -1068,7 +1038,7 @@ def stock_reception(request):
             purchase = register_purchase(user=request.user, supplier_id=request.POST.get('supplier_id'),
                                          invoice_number=request.POST.get('invoice_number'),
                                          items_data=request.POST.get('items_data'),
-                                         allow_cost=es_encargado_o_admin(request.user))
+                                         allow_cost=allows(request.user, 'view_product_cost'))
         except PurchaseInputError as e:
             return JsonResponse({'error': str(e)}, status=400)
         except Exception:
@@ -1076,10 +1046,13 @@ def stock_reception(request):
             return JsonResponse({'error': 'Error inesperado al registrar la recepción. Quedó registrado para revisión.'}, status=500)
         detail = f" por ${purchase.total_amount}" if allows(request.user, 'view_product_cost') else ''
         messages.success(request, f"Recepción registrada: compra #{purchase.id}{detail}.")
-        target = 'products:purchase_list' if es_encargado_o_admin(request.user) else 'products:stock_reception'
+        target = 'products:purchase_list' if has_cap(request.user, 'compras.cargar') else 'products:stock_reception'
         return JsonResponse({'ok': True, 'redirect': reverse(target)})
     return render(request, 'products/stock_reception.html', {
         'suppliers': Supplier.objects.order_by('name'),
         'categories': Category.objects.order_by('name'),
         'unit_choices': Product.UNIT_CHOICES,
+        # Alta rápida con precio (si no, queda pendiente de precio) y costo de lo recibido
+        'can_set_price': has_cap(request.user, 'productos.editar'),
+        'can_set_cost': allows(request.user, 'view_product_cost'),
     })

@@ -52,6 +52,9 @@
                 <tr>
                     <td class="text-nowrap">
                         <span class="chip mono">#{{ sale.id|stringformat:"05d" }}</span>
+                        {% if sale.offline_review %}
+                        <span class="offline-flag chip {% if sale.offline_review.red %}is-danger{% else %}is-warn{% endif %}" title="{{ sale.offline_review.labels|join:' · ' }}{% if sale.offline_review.diff %} · Diferencia: ${{ sale.offline_review.diff }}{% endif %}"><i class="bi bi-cloud-check"></i><span class="visually-hidden">Venta offline para revisar: {{ sale.offline_review.labels|join:', ' }}</span></span>
+                        {% endif %}
                         {% if sale.is_cancelled %}
                             <div class="mt-1"><span class="chip is-danger" title="Motivo: {{ sale.cancel_reason|default:'' }}">Anulada</span></div>
                         {% elif sale.status == 'RESERVED' %}
@@ -80,12 +83,16 @@
                     <td class="text-end">
                         <div class="row-actions">
                             {% if not sale.is_cancelled %}
+                                {% if can_cancel %}
                                 <a href="{% url 'sales:sale_cancel' pk=sale.pk %}" class="btn btn-outline-danger" title="Anular Venta Completa (Reversión de Stock)">
                                     <i class="bi bi-x-circle"></i>
                                 </a>
+                                {% endif %}
+                                {% if can_return %}
                                 <a href="{% url 'sales:sale_return' pk=sale.pk %}" class="btn btn-outline-warning" title="Procesar Devolución">
                                     <i class="bi bi-arrow-counterclockwise"></i>
                                 </a>
+                                {% endif %}
                             {% endif %}
                             {% if sale.can_show_receipt %}
                             <a href="{% url 'sales:ticket_escpos' pk=sale.pk %}?print=0" target="_blank" class="btn btn-outline-secondary" title="Ticket térmico">

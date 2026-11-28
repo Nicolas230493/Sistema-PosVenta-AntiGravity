@@ -197,9 +197,14 @@ class PriceLog(models.Model):
     reason = models.CharField(max_length=255, blank=True, default='', verbose_name="Motivo")
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
     date = models.DateTimeField(auto_now_add=True)
+    # SPEC-34: lote de "Actualizar precios" que hizo (o revirtió) este cambio
+    batch = models.ForeignKey('PriceUpdateBatch', on_delete=models.SET_NULL, null=True, blank=True,
+                              related_name='price_logs', verbose_name="Lote")
 
     class Meta:
         ordering = ['-date']
+        # SPEC-35: price_at / cost_at buscan por producto, tipo y fecha
+        indexes = [models.Index(fields=['product', 'price_type', 'date'], name='pricelog_product_type_date')]
         verbose_name = "Log de Precios"
         verbose_name_plural = "Logs de Precios"
 
@@ -292,3 +297,52 @@ class PurchaseOrderDetail(models.Model):
 
     def __str__(self):
         return f"{self.product.name} ({self.quantity})"
+
+
+
+class PriceUpdateBatch(models.Model):
+    """SPEC-34 §4.1: un lote de "Productos → Actualizar precios" (se puede deshacer una vez)."""
+    TARGETS = [("venta", "Venta"), ("costo", "Costo"), ("ambos", "Ambos")]
+
+    created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+', verbose_name="Creado por")
+    created_at = models.DateTimeField(auto_now_add=True)
+    reason = models.CharField(max_length=200, verbose_name="Motivo")
+    target = models.CharField(max_length=10, choices=TARGETS, verbose_name="Qué precio cambia")
+    general_percent = models.DecimalField(max_digits=6, decimal_places=2, verbose_name="% general")
+    rounding = models.CharField(max_length=20, verbose_name="Redondeo")
+    rounding_direction = models.CharField(max_length=10, verbose_name="Dirección")
+    filters = models.JSONField(default=dict)
+    # Huella del token de la vista previa: el mismo token no se aplica dos veces
+    token_hash = models.CharField(max_length=64, unique=True, editable=False)
+    reverted_at = models.DateTimeField(null=True, blank=True)
+    reverted_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = "Lote de actualización de precios"
+        verbose_name_plural = "Lotes de actualización de precios"
+
+    def __str__(self):
+        return f"Lote #{self.pk}"
+
+    @property
+    def touches_price(self):
+        return self.target in ('venta', 'ambos')
+
+    @property
+    def touches_cost(self):
+        return self.target in ('costo', 'ambos')
+
+
+class PriceUpdateItem(models.Model):
+    batch = models.ForeignKey(PriceUpdateBatch, on_delete=models.CASCADE, related_name="items")
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name='+')
+    percent = models.DecimalField(max_digits=6, decimal_places=2)
+    is_custom = models.BooleanField(default=False)
+    old_price = models.DecimalField(max_digits=12, decimal_places=2)
+    new_price = models.DecimalField(max_digits=12, decimal_places=2)
+    old_cost = models.DecimalField(max_digits=12, decimal_places=2)
+    new_cost = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        ordering = ['id']

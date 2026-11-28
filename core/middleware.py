@@ -6,52 +6,27 @@ from django.contrib.auth import logout
 from django.utils import timezone
 from datetime import timedelta
 
-from core.decorators import es_administrador
+from core.capabilities import is_owner_or_superadmin
 
 class RoleAccessMiddleware:
+    """
+    SPEC-33: lo que antes se restringía acá por grupo (Cajero / Encargado) lo decide ahora cada
+    vista con @capability_required y la matriz de Permisos por rol. Queda la regla fija de §4.3:
+    toda la Gestión de Usuarios (/users/) es del Dueño y el Superadmin.
+    """
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
         if request.user.is_authenticated and not request.user.is_superuser:
-            # Rutas restringidas para Cajeros
-            restricted_for_cajeros = [
-                'finance:cash_dashboard',
-                'products:bi_dashboard',
-                'products:admin_tools',
-                'products:supplier_ranking',
-                'products:product_delete',
-                'products:category_delete',
-                'sales:sale_return', # Solo Supervisores/Admin pueden anular/devolver
-            ]
-            
-            # Rutas restringidas para Supervisores (Encargados)
-            restricted_for_supervisors = [
-                'products:bi_dashboard', # Solo Admin ve utilidades brutas
-                'products:admin_tools', # Solo Admin descarga backups/actualización masiva
-                'finance:profit_report', # Ganancia Neta Real (SPEC-FIN-06 §6.2)
-            ]
-
             try:
                 match = resolve(request.path_info)
             except Resolver404:
                 return self.get_response(request)
-            current_url_name = f"{match.app_name}:{match.url_name}"
-
-            is_cajero = request.user.groups.filter(name__in=['Cajero', 'Cajeros']).exists()
-            is_supervisor = request.user.groups.filter(name__in=['Encargado', 'Encargados']).exists()
-
-            if is_cajero and current_url_name in restricted_for_cajeros:
-                messages.error(request, "Acceso Denegado: Su rol de Cajero no permite esta acción.")
-                return redirect('sales:pos')
-                
-            if is_supervisor and current_url_name in restricted_for_supervisors:
-                messages.error(request, "Acceso Denegado: Solo el Administrador puede ver métricas de rentabilidad.")
-                return redirect('dashboard')
 
             # SPEC-SEC-23 §23.2: toda la Gestión de Usuarios (/users/) es solo para Administradores.
             # Login y logout viven en core, fuera de este espacio de nombres.
-            if match.app_name == 'users' and not es_administrador(request.user):
+            if match.app_name == 'users' and not is_owner_or_superadmin(request.user):
                 messages.error(request, "Acceso Denegado: Solo el Administrador gestiona usuarios.")
                 return redirect('dashboard')
 

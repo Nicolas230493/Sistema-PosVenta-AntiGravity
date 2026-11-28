@@ -6,8 +6,8 @@ from .forms import SupplierForm, SupplierRemitoEntryForm
 from decimal import Decimal, InvalidOperation
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from core.access import action_required
-from core.decorators import es_administrador, es_encargado_o_admin, manager_required
+from core.access import action_required, allows
+from core.capabilities import capability_required, has_cap
 from .models import SupplierAccountMovement
 from .services import SupplierError, receive_stock, register_supplier_payment
 
@@ -16,7 +16,7 @@ def supplier_list(request):
     suppliers = Supplier.objects.all()
     return render(request, 'suppliers/supplier_list.html', {'suppliers': suppliers})
 
-@action_required('manage_suppliers')
+@capability_required('proveedores.gestionar')
 def supplier_create(request):
     if request.method == 'POST':
         form = SupplierForm(request.POST)
@@ -27,7 +27,7 @@ def supplier_create(request):
         form = SupplierForm()
     return render(request, 'suppliers/supplier_form.html', {'form': form, 'title': 'Nuevo Proveedor'})
 
-@action_required('manage_suppliers')
+@capability_required('proveedores.gestionar')
 def supplier_update(request, pk):
     supplier = get_object_or_404(Supplier, pk=pk)
     if request.method == 'POST':
@@ -39,7 +39,7 @@ def supplier_update(request, pk):
         form = SupplierForm(instance=supplier)
     return render(request, 'suppliers/supplier_form.html', {'form': form, 'title': 'Editar Proveedor'})
 
-@manager_required
+@capability_required('proveedores.gestionar')
 def supplier_delete(request, pk):
     supplier = get_object_or_404(Supplier, pk=pk)
     if request.method == 'POST':
@@ -49,7 +49,7 @@ def supplier_delete(request, pk):
         return redirect('suppliers:supplier_list')
     return render(request, 'suppliers/supplier_confirm_delete.html', {'supplier': supplier})
 
-@action_required('receive_stock')
+@capability_required('compras.recepcion')
 def supplier_remito_entry(request, pk=None):
     """SPEC-AUD-STOCK-06 §6.2.5: Carga de mercadería de proveedor o remito incrementa stock y genera PURCHASE_IN."""
     initial = {}
@@ -58,7 +58,7 @@ def supplier_remito_entry(request, pk=None):
         initial['supplier'] = supplier
     # Auditoría 12-11 §7: el costo informado recalcula el costo promedio (y con él la ganancia):
     # solo lo carga Encargado o Administrador; el Cajero ingresa la mercadería al costo vigente.
-    can_set_cost = es_encargado_o_admin(request.user)
+    can_set_cost = allows(request.user, 'view_product_cost')
 
     if request.method == 'POST':
         form = SupplierRemitoEntryForm(request.POST)
@@ -96,7 +96,7 @@ def supplier_remito_entry(request, pk=None):
     return render(request, 'suppliers/supplier_remito_entry.html', {'form': form, 'title': 'Carga de Remito / Mercadería'})
 
 
-@manager_required
+@capability_required('proveedores.gestionar')
 def supplier_account(request, pk):
     """SPEC-SUP-07 §7.2: cuenta corriente del proveedor (deudas por mercadería y pagos)."""
     supplier = get_object_or_404(Supplier, pk=pk)
@@ -109,14 +109,14 @@ def supplier_account(request, pk):
         # SPEC-FIN-22 §22.3: la Caja Grande solo se ofrece al Administrador
         'sources': [
             (value, label) for value, label in SupplierAccountMovement.SOURCES
-            if value == SupplierAccountMovement.SOURCE_CASH
-            or (value in SupplierAccountMovement.TREASURY_SOURCES and es_administrador(request.user))
+            if (value == SupplierAccountMovement.SOURCE_CASH and has_cap(request.user, 'caja.pago_proveedor'))
+            or (value in SupplierAccountMovement.TREASURY_SOURCES and has_cap(request.user, 'tesoreria.operar'))
         ],
         'today': timezone.localdate(),
     })
 
 
-@manager_required
+@capability_required('proveedores.gestionar')
 @require_POST
 def supplier_payment(request, pk):
     supplier = get_object_or_404(Supplier, pk=pk)

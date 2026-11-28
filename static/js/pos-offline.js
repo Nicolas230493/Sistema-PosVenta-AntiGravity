@@ -18,6 +18,12 @@
     const SALE_TIMEOUT_MS = 10000;
     const SYNC_BATCH_SIZE = 10;
     const SYNC_INTERVAL_MS = 30000;
+    const CATALOG_STAMP_KEY = 'impulso-pos-catalog-stamp';
+
+    function catalogStamp() {
+        try { return JSON.parse(localStorage.getItem(CATALOG_STAMP_KEY) || 'null') || {}; }
+        catch (e) { return {}; }
+    }
 
     const form = document.getElementById('pos-form');
     const ui = {
@@ -217,10 +223,17 @@
         let payments = null;
         try { payments = JSON.parse(formData.get('payments_data') || 'null'); } catch (e) { payments = null; }
         const singlePayment = !Array.isArray(payments) || !payments.length;
+        const now = new Date().toISOString();
+        const stamp = catalogStamp();
         return {
             client_uuid: clientUuid,
-            created_at: new Date().toISOString(),
-            items: items,
+            created_at: now,
+            // SPEC-35 §3.1: el servidor valoriza con el precio vigente cuando se vendió
+            client_created_at: now,
+            catalog_synced_at: stamp.at || null,
+            catalog_stamp: stamp.stamp || null,
+            total_shown: totalAmount,
+            items: items.map((item) => ({ ...item, unit_price_shown: Number(item.price).toFixed(2) })),
             payments: singlePayment ? [{ method_id: methodId, amount: totalAmount, reference: '' }] : payments,
             single_payment: singlePayment,
             total_amount: totalAmount,
@@ -302,6 +315,13 @@
             if (!response.ok) return false;
             const data = await response.json();
             setCsrfToken(data.csrf_token);
+            // SPEC-35 §3.1: hora (del servidor, firmada) en que se bajó este catálogo
+            if (data.catalog_stamp) {
+                try { localStorage.setItem(CATALOG_STAMP_KEY, JSON.stringify({ at: data.catalog_synced_at, stamp: data.catalog_stamp })); }
+                catch (e) { /* sin storage: el servidor valoriza con la hora de la venta */ }
+            }
+            // SPEC-33 §5.9: permisos del usuario actual para mostrar u ocultar botones sin conexión
+            if (Array.isArray(data.capabilities) && typeof window.posApplyCaps === 'function') window.posApplyCaps(data.capabilities);
             await withStore(CATALOG_STORE, 'readwrite', (s) => {
                 s.clear();
                 (data.products || []).forEach((p) => s.put(p));

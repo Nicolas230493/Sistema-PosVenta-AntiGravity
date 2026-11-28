@@ -31,9 +31,9 @@
             {% endif %}
         </dl>
         <div class="cash-strip-actions">
-            {% if perms.sales.add_sale %}<a href="{% url 'sales:pos' %}" class="btn btn-primary btn-sm px-3"><i class="bi bi-cart3 me-1"></i>POS</a>{% endif %}
-            {% if es_encargado %}<a href="{% url 'finance:cash_dashboard' %}" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-cash-stack me-1"></i>Caja Chica</a>{% endif %}
-            <a href="{% url 'finance:close_cash' %}" class="btn btn-outline-danger btn-sm px-3"><i class="bi bi-lock me-1"></i>Cerrar Caja</a>
+            {% if request|can:"pos.vender" %}<a href="{% url 'sales:pos' %}" class="btn btn-primary btn-sm px-3"><i class="bi bi-cart3 me-1"></i>POS</a>{% endif %}
+            {% if request|can:"caja.panel" %}<a href="{% url 'finance:cash_dashboard' %}" class="btn btn-outline-primary btn-sm px-3"><i class="bi bi-cash-stack me-1"></i>Caja Chica</a>{% endif %}
+            {% if request|can:"caja.cerrar" %}<a href="{% url 'finance:close_cash' %}" class="btn btn-outline-danger btn-sm px-3"><i class="bi bi-lock me-1"></i>Cerrar Caja</a>{% endif %}
         </div>
     </div>
     {% endif %}
@@ -124,6 +124,42 @@
             </div>
         </div>
     </div>
+
+    <!-- SPEC-35 §3.5 + SPEC-33 §6: "Revisar ventas offline" (solo Dueño y Superadmin) -->
+    {% if ventas_offline_revisar is not None or ventas_permiso_revocado is not None %}
+    <div class="panel mb-3" id="revisar-ventas-offline">
+        <div class="panel-head">
+            <h3 class="section-title mb-0"><i class="bi bi-cloud-check"></i>Revisar ventas offline</h3>
+        </div>
+        <div class="panel-body">
+            {% if ventas_offline_revisar is not None %}
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3" id="offline-review-card">
+                <span class="fw-semibold">Ventas offline para revisar (hoy)</span>
+                <span class="chip num {% if ventas_offline_revisar.red %}is-danger{% elif ventas_offline_revisar.count %}is-warn{% endif %}">{{ ventas_offline_revisar.count }}</span>
+                <span class="text-muted small num">Diferencia con lo cobrado: ${{ ventas_offline_revisar.diff_total|floatformat:"2g" }}</span>
+                {% if ventas_offline_revisar.count %}<a class="btn btn-sm btn-outline-primary ms-auto" href="{% url 'sales:sale_list' %}?offline=revisar">Ver ventas</a>{% endif %}
+            </div>
+            {% endif %}
+            {% if ventas_permiso_revocado is not None %}
+            <div id="revoked-offline-sales">
+                <div class="fw-semibold mb-1">Ventas sincronizadas con permisos revocados (hoy) <span class="chip {% if ventas_permiso_revocado %}is-warn{% endif %} num">{{ ventas_permiso_revocado|length }}</span></div>
+                {% if ventas_permiso_revocado %}
+                <ul class="list-unstyled mb-0">
+                    {% for v in ventas_permiso_revocado %}
+                    <li class="py-1">
+                        {% if v.sale_id %}<a href="{% url 'sales:sale_list' %}?venta={{ v.sale_id|stringformat:"d" }}" class="fw-semibold">Venta #{{ v.sale_id|stringformat:"d" }}</a>{% endif %}
+                        · {{ v.user }} · {{ v.permission }} <span class="text-muted small num">{{ v.time|date:"H:i" }}</span>
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <div class="text-muted small">Ninguna hoy. Las ventas hechas sin conexión se aceptan siempre; si el permiso ya estaba quitado, aparecen acá.</div>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
 
     <!-- SPEC-UI-12 §12.2: acceso rápido a la auditoría de Ajustes Forzosos de Desposte -->
     {% if ve_ajustes_forzosos %}

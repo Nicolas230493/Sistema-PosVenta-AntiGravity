@@ -1,0 +1,251 @@
+{% extends 'base.html' %}
+
+{% block title %}Permisos por rol | Impulso Smart{% endblock %}
+{% block page_title %}Permisos por rol{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* SPEC-33 §5.6: tabla agrupada por área; en pantallas chicas cada función es una tarjeta */
+    .perm-table { width: 100%; border-collapse: collapse; }
+    .perm-table th, .perm-table td { padding: .7rem 1rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .perm-table thead th { font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: var(--surface-2); }
+    .perm-table .perm-area th { background: var(--surface-2); font-weight: 700; font-size: .85rem; color: var(--text); }
+    .perm-table .perm-col { width: 9.5rem; text-align: center; }
+    .perm-table .perm-ref { width: 7rem; text-align: center; color: var(--muted); }
+    .perm-name { font-weight: 600; }
+    .perm-desc { color: var(--muted); font-size: .82rem; }
+    .perm-switch { display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch, 48px); min-width: var(--touch, 48px); }
+    .perm-switch .form-check-input { width: 2.6rem; height: 1.35rem; margin: 0; cursor: pointer; }
+    .perm-lock { display: inline-flex; align-items: center; gap: .3rem; color: var(--muted); font-size: .76rem; }
+    .perm-always { color: var(--ok-text); font-size: .8rem; font-weight: 600; }
+    .perm-never { color: var(--danger-text); font-size: .8rem; font-weight: 600; }
+    .perm-changed { box-shadow: inset 3px 0 0 var(--accent); }
+    .perm-confirm { margin-top: .5rem; padding: .7rem .85rem; border-radius: var(--radius-sm); background: rgba(var(--warn-rgb), .14); color: var(--text); font-size: .85rem; }
+    .perm-confirm .btn { min-height: 40px; }
+    .perm-role-label { display: none; }
+    .perm-summary ul { margin: .5rem 0 0; padding-left: 1.1rem; }
+    .perm-actions { position: sticky; bottom: 0; z-index: 5; background: var(--surface); border-top: 1px solid var(--line); padding: .85rem 1.15rem; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; align-items: center; border-radius: 0 0 var(--radius) var(--radius); }
+    .perm-actions .btn { min-height: var(--touch, 48px); }
+    @media (max-width: 767.98px) {
+        .perm-table thead { display: none; }
+        .perm-table, .perm-table tbody, .perm-table tr, .perm-table td, .perm-table th { display: block; width: 100%; }
+        .perm-table tr.perm-row { border: 1px solid var(--line); border-radius: var(--radius-sm); margin: .6rem .75rem; background: var(--surface); }
+        .perm-table tr.perm-row td { border-bottom: 0; padding: .45rem .85rem; text-align: left; }
+        .perm-table .perm-col, .perm-table .perm-ref { width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between; }
+        .perm-role-label { display: inline; font-weight: 600; color: var(--text); }
+        .perm-table .perm-area th { border-radius: 0; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Permisos por rol</h2>
+        <p>Elegí qué funciones usan el Encargado y el Cajero. El Dueño y el Superadmin tienen siempre todas.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        {% if last_change %}
+        <span class="chip is-accent" id="perm-last-change"><i class="bi bi-clock-history"></i>Último cambio: {{ last_change.updated_by.username }}, {{ last_change.updated_at|date:"d/m H:i" }}</span>
+        {% else %}
+        <span class="chip" id="perm-last-change">Valores de fábrica, sin cambios</span>
+        {% endif %}
+        <a href="{% url 'configuracion' %}" class="btn btn-outline-secondary"><i class="bi bi-gear me-1"></i>Configuración</a>
+    </div>
+</div>
+
+<form method="post" id="perm-form" class="panel">
+    {% csrf_token %}
+    <div class="alert alert-info m-3 mb-0 d-none" id="perm-notices" role="status" aria-live="polite"></div>
+    <div class="table-responsive">
+    <table class="perm-table">
+        <thead>
+            <tr>
+                <th>Función</th>
+                {% for role, label in roles %}<th class="perm-col">{{ label }}</th>{% endfor %}
+                <th class="perm-ref">Dueño</th>
+                <th class="perm-ref">Superadmin</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for area in areas %}
+            <tr class="perm-area"><th colspan="5">{{ area.name }}</th></tr>
+            {% for row in area.rows %}
+            <tr class="perm-row" data-code="{{ row.cap.code }}">
+                <td>
+                    <div class="perm-name">{{ row.cap.label }}{% if row.cap.sensible %} <i class="bi bi-exclamation-triangle text-warn" title="Función sensible: pide confirmación al activarla"></i>{% endif %}</div>
+                    <div class="perm-desc">{{ row.cap.description }}</div>
+                    <div class="perm-confirm d-none" data-confirm-for="{{ row.cap.code }}" role="alert">
+                        <div class="mb-2" data-confirm-text></div>
+                        <button type="button" class="btn btn-sm btn-warning fw-semibold" data-confirm-yes>Sí, habilitar</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-confirm-no>Cancelar</button>
+                    </div>
+                </td>
+                {% for cell in row.cells %}
+                <td class="perm-col">
+                    <span class="perm-role-label">{% if cell.role == 'cajero' %}Cajero{% else %}Encargado{% endif %}</span>
+                    {% if cell.delegable %}
+                    <label class="form-check form-switch perm-switch" title="{% if cell.factory %}De fábrica: habilitada{% else %}De fábrica: deshabilitada{% endif %}">
+                        <input class="form-check-input" type="checkbox" role="switch" name="{{ cell.name }}"
+                               data-role="{{ cell.role }}" data-code="{{ row.cap.code }}" data-label="{{ row.cap.label }}"
+                               data-initial="{{ cell.enabled|yesno:'1,0' }}"
+                               {% if row.cap.sensible %}data-sensitive="1" data-risk="{% for r, text in row.risk.items %}{% if r == cell.role %}{{ text }}{% endif %}{% endfor %}"{% endif %}
+                               {% if cell.enabled %}checked{% endif %}>
+                        <span class="visually-hidden">{{ row.cap.label }} para {{ cell.role }}</span>
+                    </label>
+                    {% else %}
+                    <span class="perm-lock"><i class="bi bi-lock-fill"></i>{{ cell.locked_text }}</span>
+                    {% endif %}
+                </td>
+                {% endfor %}
+                <td class="perm-ref"><span class="perm-role-label">Dueño</span><span class="perm-always"><i class="bi bi-lock-fill me-1"></i>✓ siempre</span></td>
+                <td class="perm-ref"><span class="perm-role-label">Superadmin</span><span class="perm-always"><i class="bi bi-lock-fill me-1"></i>✓ siempre</span></td>
+            </tr>
+            {% endfor %}
+            {% endfor %}
+
+            <tr class="perm-area"><th colspan="5">No se delegan · Dueño y Superadmin</th></tr>
+            {% for name, desc in owner_only %}
+            <tr class="perm-row">
+                <td><div class="perm-name">{{ name }}</div><div class="perm-desc">{{ desc }}</div></td>
+                <td class="perm-col"><span class="perm-role-label">Cajero</span><span class="perm-lock"><i class="bi bi-lock-fill"></i>Solo Dueño y Superadmin</span></td>
+                <td class="perm-col"><span class="perm-role-label">Encargado</span><span class="perm-lock"><i class="bi bi-lock-fill"></i>Solo Dueño y Superadmin</span></td>
+                <td class="perm-ref"><span class="perm-role-label">Dueño</span><span class="perm-always"><i class="bi bi-lock-fill me-1"></i>✓ siempre</span></td>
+                <td class="perm-ref"><span class="perm-role-label">Superadmin</span><span class="perm-always"><i class="bi bi-lock-fill me-1"></i>✓ siempre</span></td>
+            </tr>
+            {% endfor %}
+            <tr class="perm-row">
+                <td colspan="5">
+                    <div class="perm-name"><i class="bi bi-eye-slash me-1"></i>Arqueo ciego o visible</div>
+                    <div class="perm-desc">No se configura acá: lo decide el interruptor «Arqueo de caja» en <a href="{% url 'configuracion' %}">Configuración</a>.</div>
+                </td>
+            </tr>
+
+            <tr class="perm-area"><th colspan="5">No se delegan · Solo Superadmin</th></tr>
+            {% for name, desc in superadmin_only %}
+            <tr class="perm-row">
+                <td><div class="perm-name">{{ name }}</div><div class="perm-desc">{{ desc }}</div></td>
+                <td class="perm-col"><span class="perm-role-label">Cajero</span><span class="perm-lock"><i class="bi bi-lock-fill"></i>Solo Superadmin</span></td>
+                <td class="perm-col"><span class="perm-role-label">Encargado</span><span class="perm-lock"><i class="bi bi-lock-fill"></i>Solo Superadmin</span></td>
+                <td class="perm-ref"><span class="perm-role-label">Dueño</span><span class="perm-never"><i class="bi bi-lock-fill me-1"></i>✗</span></td>
+                <td class="perm-ref"><span class="perm-role-label">Superadmin</span><span class="perm-always"><i class="bi bi-lock-fill me-1"></i>✓ siempre</span></td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+
+    <div class="perm-summary well m-3 d-none" id="perm-summary" role="region" aria-live="polite">
+        <div class="fw-bold"><i class="bi bi-list-check me-1"></i>Vas a cambiar:</div>
+        <ul id="perm-summary-list"></ul>
+        <div class="mt-3 d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary fw-bold" id="perm-confirm-save"><i class="bi bi-check2-circle me-1"></i>Confirmar y guardar</button>
+            <button type="button" class="btn btn-outline-secondary" id="perm-summary-cancel">Seguir editando</button>
+        </div>
+    </div>
+
+    <div class="perm-actions">
+        <div class="d-flex flex-wrap gap-2">
+            {% for role, label in roles %}
+            <button type="submit" form="perm-restore-{{ role }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise me-1"></i>Restaurar fábrica: {{ label }}</button>
+            {% endfor %}
+        </div>
+        <button type="button" class="btn btn-primary fw-bold" id="perm-save"><i class="bi bi-save me-1"></i>Guardar cambios</button>
+    </div>
+</form>
+
+{% for role, label in roles %}
+<form method="post" id="perm-restore-{{ role }}" class="d-none" data-restore-label="{{ label }}">
+    {% csrf_token %}<input type="hidden" name="restore" value="{{ role }}">
+</form>
+{% endfor %}
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+    'use strict';
+    const requires = {{ requires_json|safe }};
+    const labels = {{ labels_json|safe }};
+    const roleNames = { cajero: 'Cajero', encargado: 'Encargado' };
+    const form = document.getElementById('perm-form');
+    const switches = Array.from(form.querySelectorAll('input[type="checkbox"][data-code]'));
+    const find = (role, code) => switches.find((s) => s.dataset.role === role && s.dataset.code === code);
+    const summary = document.getElementById('perm-summary');
+    const summaryList = document.getElementById('perm-summary-list');
+
+    const notices = document.getElementById('perm-notices');
+    function notify(text) {
+        notices.textContent = text;
+        notices.classList.remove('d-none');
+    }
+
+    function markChanged() {
+        switches.forEach((s) => {
+            const td = s.closest('td');
+            td.classList.toggle('perm-changed', (s.checked ? '1' : '0') !== s.dataset.initial);
+        });
+        summary.classList.add('d-none');
+    }
+
+    // Dependencias en cascada (el servidor aplica la misma regla)
+    function cascade(sw) {
+        const role = sw.dataset.role, code = sw.dataset.code;
+        if (sw.checked) {
+            (requires[code] || []).forEach((req) => {
+                const dep = find(role, req);
+                if (dep && !dep.checked) { dep.checked = true; notify(`${roleNames[role]}: también se activó «${labels[req]}».`); }
+            });
+        } else {
+            Object.keys(requires).forEach((child) => {
+                if (requires[child].includes(code)) {
+                    const dep = find(role, child);
+                    if (dep && dep.checked) { dep.checked = false; notify(`${roleNames[role]}: también se desactivó «${labels[child]}».`); }
+                }
+            });
+        }
+    }
+
+    // Confirmación en línea al activar una función sensible (sin ventanas del navegador)
+    switches.forEach((sw) => {
+        sw.addEventListener('change', () => {
+            if (sw.checked && sw.dataset.sensitive === '1' && sw.dataset.initial !== '1') {
+                sw.checked = false;
+                const box = sw.closest('tr').querySelector('.perm-confirm');
+                box.querySelector('[data-confirm-text]').textContent = sw.dataset.risk + ' ¿Habilitarla?';
+                box.classList.remove('d-none');
+                box.querySelector('[data-confirm-yes]').onclick = () => {
+                    sw.checked = true; box.classList.add('d-none'); cascade(sw); markChanged();
+                };
+                box.querySelector('[data-confirm-no]').onclick = () => { box.classList.add('d-none'); sw.focus(); };
+                return;
+            }
+            cascade(sw);
+            markChanged();
+        });
+    });
+
+    // Resumen de cambios antes de guardar
+    document.getElementById('perm-save').addEventListener('click', () => {
+        const changed = switches.filter((s) => (s.checked ? '1' : '0') !== s.dataset.initial);
+        summaryList.innerHTML = '';
+        if (!changed.length) {
+            const li = document.createElement('li');
+            li.textContent = 'No hay cambios para guardar.';
+            summaryList.appendChild(li);
+            document.getElementById('perm-confirm-save').disabled = true;
+        } else {
+            changed.forEach((s) => {
+                const li = document.createElement('li');
+                li.textContent = `${roleNames[s.dataset.role]} · ${s.dataset.label}: ${s.checked ? 'habilitar' : 'quitar'}`;
+                summaryList.appendChild(li);
+            });
+            document.getElementById('perm-confirm-save').disabled = false;
+        }
+        summary.classList.remove('d-none');
+        summary.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    document.getElementById('perm-summary-cancel').addEventListener('click', () => summary.classList.add('d-none'));
+})();
+</script>
+{% endblock %}

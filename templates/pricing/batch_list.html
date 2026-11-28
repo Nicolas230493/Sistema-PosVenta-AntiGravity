@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+
+{% block title %}Historial de lotes de precios | Impulso Smart{% endblock %}
+{% block page_title %}Actualizar precios · Historial{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Historial de lotes</h2>
+        <p>Cada actualización de precios en lote, con quién la hizo y si se deshizo.</p>
+    </div>
+    <a href="{% url 'products:price_update' %}" class="btn btn-primary"><i class="bi bi-graph-up-arrow me-1"></i>Actualizar precios</a>
+</div>
+
+<div class="panel">
+    <div class="table-responsive">
+        <table class="table mb-0">
+            <thead>
+                <tr><th>Lote</th><th>Fecha</th><th>Usuario</th><th>Motivo</th><th>Qué cambió</th>
+                    <th class="text-end">Productos</th><th class="text-end">% general</th><th>Estado</th></tr>
+            </thead>
+            <tbody>
+                {% for b in batches %}
+                <tr>
+                    <td><a href="{% url 'products:price_batch_detail' pk=b.pk %}" class="fw-semibold num">#{{ b.pk }}</a></td>
+                    <td class="num small">{{ b.created_at|date:"d/m/Y H:i" }}</td>
+                    <td>{{ b.created_by.username }}</td>
+                    <td>{{ b.reason }}</td>
+                    <td>{{ b.get_target_display }}</td>
+                    <td class="text-end num">{{ b.item_count }}</td>
+                    <td class="text-end num">{{ b.general_percent }} %</td>
+                    <td>{% if b.reverted_at %}<span class="chip" title="Por {{ b.reverted_by.username }} el {{ b.reverted_at|date:'d/m/Y H:i' }}">Revertido</span>{% else %}<span class="chip is-ok">Aplicado</span>{% endif %}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="8" class="empty-state"><i class="bi bi-clock-history"></i>Todavía no hay lotes.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% include 'includes/pagination.html' %}
+{% endblock %}

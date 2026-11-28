@@ -12,7 +12,7 @@ from django.db import IntegrityError, transaction
 from suppliers.models import Supplier
 
 from .models import Category, PriceLog, Product
-from .signals import can_change_prices, get_current_user, mark_system_price_update, price_change_reason
+from .signals import can_change_prices, get_current_user, mark_cost_logged, mark_system_price_update, price_change_reason
 from .sku import SKU_FORMAT_ERROR, is_valid_sku, normalize_sku, save_with_auto_sku
 
 logger = logging.getLogger(__name__)
@@ -220,7 +220,7 @@ def import_product_row(row, allow_price_changes=True):
         setattr(product, field, value)
     # Importación: flujo del sistema; sin permiso de precios ya se descartaron precio y costo arriba.
     # Un cambio de precio de venta queda en el historial por la señal.
-    mark_system_price_update(product).save()
+    mark_cost_logged(mark_system_price_update(product)).save()
     if product.cost_price != old_cost:
         PriceLog.objects.create(product=product, old_price=old_cost, new_price=product.cost_price,
                                 price_type='COST', reason="Importación de archivo", user=get_current_user())

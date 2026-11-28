@@ -80,13 +80,15 @@
                                         </li>
                                         {% endif %}
                                         {% if order.status == 'RECEIVED' %}
+                                        {% if request|can:"caja.pago_proveedor" %}
                                         <li>
                                             <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
                                                 {% csrf_token %}<input type="hidden" name="status" value="PAID"><input type="hidden" name="source" value="CAJA_CHICA">
                                                 <button type="submit" class="dropdown-item py-2"><i class="bi bi-cash-coin me-2 text-primary"></i>Marcar como Pagado (Caja Chica)</button>
                                             </form>
                                         </li>
-                                        {% if es_admin %}
+                                        {% endif %}
+                                        {% if request|can:"tesoreria.operar" %}
                                         <li>
                                             <form action="{% url 'products:update_purchase_order_status' pk=order.pk %}" method="post">
                                                 {% csrf_token %}<input type="hidden" name="status" value="PAID"><input type="hidden" name="source" value="CAJA_GRANDE_EFECTIVO">
