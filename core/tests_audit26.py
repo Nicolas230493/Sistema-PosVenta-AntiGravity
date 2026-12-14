@@ -32,6 +32,13 @@ class Layer1DataTests(TestCase):
         data_codes = {c for c in found if c not in ('L1-PROMO-PARIDAD',)}
         self.assertEqual(data_codes, set())
 
+    def test_pos_engine_covers_every_promotion_type(self):
+        # SPEC-37: el motor JS (static/js/pos-pricing.js) maneja los 12 tipos, algunos por listas de tipos
+        from core.audit.dyn_finance import check_pos_promotions_parity
+        report = AuditReport()
+        check_pos_promotions_parity(report)
+        self.assertNotIn('L1-PROMO-PARIDAD', codes(report))
+
     def test_sale_total_mismatch(self):
         from sales.models import Sale
         Sale.objects.filter(pk=self.fx.sale.pk).update(total_amount=D('1.00'))
