@@ -21,6 +21,7 @@ urlpatterns = [
     path('suppliers/', include('suppliers.urls')),
     path('products/', include('products.urls')),
     path('pos/', include('sales.urls')),
+    path('promociones/', include('sales.promotions.urls')),
     path('api/sales/sync/', sales_views.sync_sales, name='sales_sync'),
     # SPEC-PWA-11 §11.1: Service Worker y manifiesto en la raíz (alcance '/')
     path('sw.js', sales_views.service_worker, name='service_worker_root'),

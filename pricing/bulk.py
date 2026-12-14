@@ -29,7 +29,7 @@ TOKEN_MAX_AGE = 12 * 3600
 ALERT_TEXTS = {
     'loss': 'Precio menor o igual al costo: venderías a pérdida.',
     'big': 'Variación mayor al 50 %.',
-    'promo': 'Tiene una promoción de precio fijo vigente: la promo no cambia sola.',
+    'promo': 'Tiene un pack, precio especial o combo vigente: la promo no cambia sola.',
     'price_list': 'Está en una lista de precios: la lista no cambia.',
     'blocked': 'El precio nuevo quedaría en $0 o negativo: no se puede aplicar.',
 }
@@ -140,11 +140,15 @@ def select_products(categories=(), supplier=None, products=()):
 # ---------------------------------------------------------------- Vista previa
 
 def _alert_sources(product_ids, today):
-    """Productos con promoción de precio fijo vigente y productos en listas de precios activas."""
+    """
+    Productos con una promo de precio fijo vigente (pack "N por $X", precio especial o combo, SPEC-37) y
+    productos en listas de precios activas.
+    """
     from products.models import Product, ProductPrice
-    from sales.models import Promotion
+    from sales.models import Promotion, PromotionComboItem
 
-    promos = Promotion.objects.filter(active=True, promo_type='FIXED_QTY', start_date__lte=today, end_date__gte=today)
+    promos = Promotion.objects.filter(active=True, promo_type__in=('FIXED_QTY', 'SPECIAL_PRICE'),
+                                      start_date__lte=today, end_date__gte=today)
     promo_products = set(Promotion.products.through.objects.filter(promotion__in=promos, product_id__in=product_ids)
                          .values_list('product_id', flat=True))
     promo_categories = set(Promotion.categories.through.objects.filter(promotion__in=promos)
@@ -152,6 +156,11 @@ def _alert_sources(product_ids, today):
     if promo_categories:
         promo_products |= set(Product.objects.filter(pk__in=product_ids, category_id__in=promo_categories)
                               .values_list('pk', flat=True))
+    if promos.filter(applies_to_all=True).exists():
+        promo_products |= set(product_ids)
+    promo_products |= set(PromotionComboItem.objects.filter(
+        promotion__active=True, promotion__promo_type='COMBO', promotion__start_date__lte=today,
+        promotion__end_date__gte=today, product_id__in=product_ids).values_list('product_id', flat=True))
     listed = set(ProductPrice.objects.filter(product_id__in=product_ids, price_list__active=True)
                  .values_list('product_id', flat=True))
     return promo_products, listed

@@ -1,0 +1,116 @@
+SPEC-37 — PANTALLA DE PROMOCIONES Y OFERTAS PARA ELEGIR EN EL POS
+Fecha: 14-12-2026
+El número 37 estaba libre.
+
+Nota: la spec menciona la "SPEC 36 (factura electrónica)". En este repo la SPEC-36 es "el Superadmin no
+aparece en Usuarios" y todavía no hay ticket fiscal. El prorrateo de los descuentos antes del IVA (§4.3)
+ya se cumple: las promos por venta (monto de compra y medio de pago) se reparten entre las líneas y el
+IVA de cada línea sale de su subtotal ya descontado.
+
+======================================================================
+1. PASO 1: RELEVAMIENTO (cómo estaba antes de la SPEC-37)
+======================================================================
+   Tema                      Antes                                         Ahora
+   ------------------------  --------------------------------------------  ----------------------------------------------
+   Modelo                    sales.Promotion: name, promo_type (PERCENT,   + mode (Automática / Para elegir), 9 tipos nuevos,
+                             FIXED_QTY, DAY_DISCOUNT), products,           applies_to_all, excluded_products, pay_qty,
+                             categories, discount_percentage, fixed_qty,   min_total, payment_method, coupon_code (único),
+                             fixed_price, day_of_week, start/end_date,     group_name, requires_proof, only_group_customers,
+                             active                                        weekdays, start/end_time, combinable, max_discount,
+                                                                           max_uses, one_per_customer, created_by/at.
+                                                                           Nuevos: PromotionComboItem, SalePromotion,
+                                                                           SaleLinePromotion; Customer.promo_group
+   Carga                     Solo Admin de Django                          Menú → Promociones (galería + formulario);
+                                                                           el Admin sigue, con los campos nuevos
+   Cálculo en el servidor    sales.services.price_line, por renglón:       sales/promotions/engine.py (price_sale), por
+                             % y día en cascada sobre el precio; el pack   venta completa. price_line queda como envoltorio
+                             (el ÚLTIMO que coincidía) se cobraba a        de compatibilidad (stress, auditoría)
+                             precio fijo y el resto al precio ya
+                             descontado
+   Cálculo en el POS (JS)    static/js/pos-pricing.js priceLine, copia     priceSale, copia del motor; priceLine queda como
+                             de price_line (BigInt, mitad para arriba)     envoltorio. Paridad: 400 ventas al azar con todos
+                                                                           los tipos (sales/tests_pricing_parity.py)
+   Orden y cascada           % y día en el orden de la consulta (sin       1 precio especial · 2 combos/packs/N×M/2da unidad
+                             ORDER BY); pack: el último que coincidía      (el que más ahorra) · 3 % en cascada por orden de
+                                                                           alta, no combinables solas si ahorran más ·
+                                                                           4 monto de compra y medio de pago · 5 puntos y
+                                                                           descuento manual (fuera del motor)
+   Redondeo                  Sin pack: unitario redondeado × cantidad.     Igual (T1). Las promos por venta y los topes
+                             Con pack: subtotal exacto y unitario =        dejan el unitario = subtotal / cantidad
+                             subtotal / cantidad
+   Validación de unidades    Admin: pack (FIXED_QTY) con producto          Formulario (aviso en vivo y al guardar), Admin y
+                             pesable → error al guardar                    Promotion.full_clean_with_relations(): pack, N×M,
+                                                                           2da unidad y combo solo por unidad
+   Offline                   Promos del DÍA de la venta (fecha local)      Promos del MOMENTO de la venta (fecha y hora; T7).
+                                                                           Las elegidas viajan en la cola y se validan
+   Ticket                    "Promociones −$X" (total genérico)            Cada promo por nombre con su importe,
+                                                                           renglones a precio de lista, "Ahorraste $X"
+                                                                           (ESC/POS 58/80 mm y PDF térmico)
+   Liquidación por venc.     Crea PERCENT "Liquidación por vencimiento:"   Sin cambios; aparece en la pantalla con la
+                                                                           etiqueta "Liquidación"
+   Precios en lote (SPEC-33) Aviso por pack FIXED_QTY vigente              Aviso por pack, precio especial y combo
+
+======================================================================
+2. QUÉ SE HIZO
+======================================================================
+- Modelo + migración sales 0023 (las promos existentes quedan Automática y combinables, con
+  RunPython explícito) y customers 0013 (promo_group).
+- Motor único sales/promotions/engine.py (función pura) + loader.py (relaciones en 4 consultas).
+  create_sale lo usa para toda la venta; graba SalePromotion (nombre, importe, elegida, respaldo,
+  cupón, cliente) y SaleLinePromotion (venta, línea, promo, importe). La suma de SaleLinePromotion es
+  exactamente Sale.promo_discount (T22).
+- Promos para elegir: create_sale recibe chosen_promos [{id, proof}], coupon_code y removed_promos.
+  Con conexión, una que no vale rechaza la venta con el motivo. Offline (sync clásica) se graba sin
+  ella y la venta queda marcada PROMO_NO_VALIDA (se suma a las marcas de revisión de la SPEC-35).
+  En la conciliación segura (SECURE_OFFLINE) el total debe coincidir con el del equipo: si una promo
+  se cae, la venta va a conflicto de precio, como cualquier diferencia de total.
+- Cupones: vigencia, usos (ventas no anuladas: anular devuelve el uso), uso por cliente; mensajes
+  "Cupón vencido el 10/12", "agotado", "ya usó". La fila de la promo se bloquea al validar (dos cajas
+  no gastan el último uso a la vez).
+- Pago mixto con promo por medio de pago: el descuento es % × (parte de la venta que no cubren los
+  otros medios). El POS recalcula hasta que el total queda estable y el servidor hace la misma cuenta.
+- Pantalla Promociones (sales/promotions/views.py, templates/promotions/): listado con pestañas,
+  buscador, filtro, contadores de uso y descuento, duplicar (copia desactivada " (copia)", sin el
+  código de cupón), activar/desactivar, ventas que la usaron; galería de 12 tipos; formulario único
+  con buscador de productos (nombre, SKU, código), exclusiones, combo, vista previa en vivo con el
+  motor del servidor, aviso de pesables y aviso de superposición (no bloquea); Resultados por rango.
+- POS: fila "🏷️ Promos y descuentos" en el cobro (tecla P), aplicadas automáticamente (quitables con
+  permiso), para elegir con su ahorro en esta venta, dato de respaldo, cupón por teclado, lector o
+  cámara (se sumó QR al lector de la cámara). Desglose y renglones con el nombre de cada promo.
+  CACHE_NAME del Service Worker a v19.
+- Permisos (catálogo SPEC-33): promos.ver (E), promos.gestionar (solo E, ⚠), pos.promo_elegir (C, E),
+  pos.promo_quitar (solo E, ⚠). Menú "Promociones" con promos.ver.
+- Dashboard: "🏷️ Promociones Activas" y "Promos que vencen esta semana".
+- Ficha del cliente: "Grupo de descuento" (solo quien fija lista de precios y límite de crédito).
+- Manual: secciones 3 (permisos), 7 (cobro, ticket, atajo P), 16 (reescrita) y 22 (3 preguntas).
+
+======================================================================
+3. PRUEBAS
+======================================================================
+sales/tests_spec37_promos.py: T1–T27 más gallery/preview, aviso de superposición y liquidación en
+Dashboard. Van en sales/ (convención del repo) y no en tests/ (el repo no tiene ese paquete).
+sales/tests_pricing_parity.py: SaleParityTests (400 ventas al azar, todos los tipos, JS = servidor).
+Pruebas anteriores ajustadas:
+- core/tests_fix25 (R3): hasta +5 consultas por venta con promos (3 relaciones precargadas + 2 inserts
+  del registro por promo) y la cantidad no crece al duplicar las promos.
+- core/tests_spec33_permisos: la tabla de fábrica suma las 4 funciones nuevas (migración core 0013 crea
+  sus filas en las bases ya migradas).
+- El formulario del Admin toma el valor por defecto de los campos nuevos si vienen vacíos.
+
+Resultado: python manage.py check sin problemas; makemigrations --check sin cambios;
+python manage.py test --parallel 4 → Ran 622 tests, OK (skipped=6) (antes: 591).
+audit_system_bugs capas 2–5: 0 hallazgos (12 aceptados con motivo). La capa 1 lee la base local, que
+todavía no tiene las migraciones nuevas (sales 0023, customers 0013, core 0013): falla hasta migrarla.
+
+======================================================================
+4. DECISIONES A CONFIRMAR
+======================================================================
+- Precio especial mayor que el de lista: no se aplica (nunca sube el precio).
+- Los % se aplican sobre las unidades que no entraron en un pack o combo (como antes con el 2x1).
+- Combos: se valorizan con el precio especial si lo hay; si un combo y un pack compiten por el mismo
+  producto, gana el que más ahorra.
+- El tope por venta se descuenta al final de su paso: los % posteriores no se recalculan sobre lo
+  devuelto por el tope.
+- Los códigos de cupón viajan al POS (para validar sin conexión): un cajero podría verlos en el
+  código de la página.
+- "Ahorraste" = promos + descuento manual (sin canje de puntos).

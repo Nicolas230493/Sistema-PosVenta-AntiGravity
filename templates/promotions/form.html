@@ -1,0 +1,298 @@
+{% extends 'base.html' %}
+{% load l10n %}
+
+{% block title %}{% if promo %}Editar{% else %}Nueva{% endif %} promoción | Impulso Smart{% endblock %}
+{% block page_title %}Promociones{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* SPEC-37 §3.3: un formulario para todos los tipos; controles de 48 px */
+    .pf .form-control, .pf .form-select, .pf .btn { min-height: var(--touch); }
+    .pf-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .4rem; }
+    .pf-checks label, .pf-toggle { display: flex; align-items: center; gap: .55rem; min-height: var(--touch); padding: .35rem .7rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); cursor: pointer; }
+    .pf-checks input, .pf-toggle input { width: 1.2rem; height: 1.2rem; flex-shrink: 0; }
+    .pf-checks ul { display: contents; list-style: none; }
+    .pf-checks li { list-style: none; }
+    .pf-picked { display: flex; flex-wrap: wrap; gap: .4rem; min-height: 2rem; }
+    .pf-picked .chip { min-height: 36px; }
+    .pf-picked .chip button { border: 0; background: transparent; color: inherit; padding: 0 0 0 .3rem; line-height: 1; }
+    .pf-results { position: absolute; z-index: 20; left: 0; right: 0; max-height: 18rem; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); }
+    .pf-results button { display: flex; width: 100%; gap: .75rem; align-items: center; text-align: left; min-height: var(--touch); padding: .4rem .75rem; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); }
+    .pf-results button:hover, .pf-results button:focus { background: var(--accent-soft); }
+    .pf-preview { padding: .8rem 1rem; border: 1px dashed var(--accent); border-radius: var(--radius-sm); background: var(--accent-soft); }
+    .pf-warn { padding: .6rem .9rem; border-left: 4px solid var(--warn); background: var(--surface-2); border-radius: var(--radius-sm); }
+    .pf-combo-row { display: grid; grid-template-columns: 1fr 6rem; gap: .5rem; margin-bottom: .5rem; position: relative; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2><i class="bi {{ type_icon }} me-2"></i>{% if promo %}Editar «{{ promo.name }}»{% else %}Nueva: {{ type_title }}{% endif %}</h2>
+        <p>Ejemplo: "{{ type_example }}".</p>
+    </div>
+    <a href="{% url 'promotions:list' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Volver</a>
+</div>
+
+<form method="post" class="pf" id="promo-form" novalidate
+      data-promo-type="{{ promo_type }}"
+      data-search-url="{% url 'promotions:product_search' %}"
+      data-preview-url="{% url 'promotions:preview' %}">
+    {% csrf_token %}
+    <input type="hidden" name="promo_type" value="{{ promo_type }}">
+    {% if form.non_field_errors %}<div class="alert alert-danger">{% for e in form.non_field_errors %}<div>{{ e }}</div>{% endfor %}</div>{% endif %}
+
+    <div class="panel mb-3"><div class="panel-body">
+        <label class="form-label fw-semibold" for="{{ form.name.id_for_label }}">{{ form.name.label }}</label>
+        {{ form.name }}
+        {% for e in form.name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div></div>
+
+    <div class="panel mb-3">
+        <div class="panel-head"><h3 class="section-title mb-0"><i class="bi bi-1-circle"></i>Qué incluye</h3></div>
+        <div class="panel-body">
+            {% if promo_type == 'COMBO' %}
+            <p class="text-muted small">Productos del combo (por unidad) y cuántos de cada uno.</p>
+            {% for row in form.combo_rows %}
+            <div class="pf-combo-row" data-combo-row>
+                <div class="position-relative">
+                    <input type="search" class="form-control" data-combo-search autocomplete="off" placeholder="Producto {{ row.index|add:1 }}: nombre, SKU o código" value="{% if row.product %}{{ row.product.name }}{% endif %}" aria-label="Producto {{ row.index|add:1 }} del combo">
+                    <input type="hidden" name="combo_product_{{ row.index }}" value="{% if row.product %}{{ row.product.pk|unlocalize }}{% endif %}">
+                    <div class="pf-results d-none" role="listbox"></div>
+                </div>
+                <input type="number" min="1" step="1" class="form-control num" name="combo_qty_{{ row.index }}" value="{{ row.qty|unlocalize }}" aria-label="Cantidad">
+            </div>
+            {% endfor %}
+            {% else %}
+            <div class="pf-checks mb-3">
+                {% for radio in form.scope %}<label>{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}
+            </div>
+            <div id="pf-scope-some">
+                <label class="form-label fw-semibold">Categorías</label>
+                <div class="pf-checks mb-3">{% for box in form.categories %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% empty %}<span class="text-muted small">No hay categorías.</span>{% endfor %}</div>
+                <div class="position-relative mb-3" data-picker="products">
+                    <label class="form-label fw-semibold" for="pf-search-products">Productos sueltos</label>
+                    <input type="search" id="pf-search-products" class="form-control" autocomplete="off" placeholder="Nombre, SKU (BSA-0015) o código de barras — Enter agrega">
+                    <div class="pf-results d-none" role="listbox"></div>
+                    <div class="pf-picked mt-2" aria-live="polite">
+                        {% for p in picked_products %}<span class="chip is-accent" data-id="{{ p.pk|unlocalize }}">{{ p.name }}<input type="hidden" name="products" value="{{ p.pk|unlocalize }}"><button type="button" aria-label="Quitar {{ p.name }}">×</button></span>{% endfor %}
+                    </div>
+                    {% for e in form.products.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                </div>
+            </div>
+            <div class="position-relative" data-picker="excluded_products">
+                <label class="form-label fw-semibold" for="pf-search-excluded">Productos excluidos <span class="text-muted fw-normal">(opcional: "todo Bebidas menos la 7Up")</span></label>
+                <input type="search" id="pf-search-excluded" class="form-control" autocomplete="off" placeholder="Buscar producto a excluir">
+                <div class="pf-results d-none" role="listbox"></div>
+                <div class="pf-picked mt-2" aria-live="polite">
+                    {% for p in picked_excluded %}<span class="chip is-danger" data-id="{{ p.pk|unlocalize }}">{{ p.name }}<input type="hidden" name="excluded_products" value="{{ p.pk|unlocalize }}"><button type="button" aria-label="Quitar {{ p.name }}">×</button></span>{% endfor %}
+                </div>
+            </div>
+            {% endif %}
+            {% if quantity_type %}
+            <div class="pf-warn mt-3 d-none" id="pf-weighed-warn" role="alert"><i class="bi bi-exclamation-triangle me-1"></i><span></span></div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="panel mb-3">
+        <div class="panel-head"><h3 class="section-title mb-0"><i class="bi bi-2-circle"></i>Valores</h3></div>
+        <div class="panel-body"><div class="row g-3">
+            {% for field in form %}{% if field.name in type_fields %}
+            <div class="col-sm-6 col-lg-4">
+                {% if field.field.widget.input_type == 'checkbox' %}
+                <label class="pf-toggle">{{ field }} {{ field.label }}</label>
+                {% else %}
+                <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% endif %}
+                {% for e in field.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+            </div>
+            {% endif %}{% endfor %}
+            {% if promo_type == 'NXM' %}<div class="col-12 small text-muted">El precio se calcula solo: llevando 3 y pagando 2, cada 3 unidades se cobran 2 al precio vigente.</div>{% endif %}
+            {% if promo_type == 'PAYMENT_METHOD' %}<div class="col-12 small text-muted">En un pago mixto, el descuento se calcula solo sobre la parte pagada con ese medio. Si el cajero cambia el medio, la promo se quita sola.</div>{% endif %}
+        </div></div>
+    </div>
+
+    <div class="panel mb-3">
+        <div class="panel-head"><h3 class="section-title mb-0"><i class="bi bi-3-circle"></i>Vigencia</h3></div>
+        <div class="panel-body"><div class="row g-3">
+            <div class="col-sm-6 col-lg-3">
+                <label class="form-label fw-semibold" for="{{ form.start_date.id_for_label }}">Desde</label>{{ form.start_date }}
+                {% for e in form.start_date.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <label class="form-label fw-semibold" for="{{ form.end_date.id_for_label }}">Hasta</label>{{ form.end_date }}
+                {% for e in form.end_date.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+            </div>
+            {% if uses_schedule %}
+            <div class="col-sm-6 col-lg-3">
+                <label class="form-label fw-semibold" for="{{ form.start_time.id_for_label }}">Desde la hora{% if promo_type != 'HAPPY_HOUR' %} <span class="text-muted fw-normal">(opcional)</span>{% endif %}</label>{{ form.start_time }}
+                {% for e in form.start_time.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <label class="form-label fw-semibold" for="{{ form.end_time.id_for_label }}">Hasta la hora</label>{{ form.end_time }}
+                {% for e in form.end_time.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="col-12">
+                <label class="form-label fw-semibold">Solo estos días <span class="text-muted fw-normal">(ninguno marcado: todos los días)</span></label>
+                <div class="pf-checks">{% for box in form.weekdays %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endfor %}</div>
+            </div>
+            {% endif %}
+        </div></div>
+    </div>
+
+    <div class="panel mb-3">
+        <div class="panel-head"><h3 class="section-title mb-0"><i class="bi bi-4-circle"></i>Modo y límites</h3></div>
+        <div class="panel-body"><div class="row g-3">
+            <div class="col-12">
+                <div class="pf-checks">{% for radio in form.mode %}<label>{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}</div>
+                <div class="small text-muted mt-1">Automática: se aplica sola al vender. Para elegir: el cajero la toca en el cobro (F9 → Promos y descuentos).</div>
+            </div>
+            <div class="col-sm-6 col-lg-4"><label class="pf-toggle">{{ form.combinable }} Combinable con otras promos</label></div>
+            <div class="col-sm-6 col-lg-4"><label class="pf-toggle">{{ form.one_per_customer }} Un uso por cliente</label></div>
+            <div class="col-sm-6 col-lg-4">
+                <label class="form-label fw-semibold" for="{{ form.max_discount.id_for_label }}">Tope de descuento por venta ($)</label>{{ form.max_discount }}
+                {% for e in form.max_discount.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+            </div>
+            <div class="col-sm-6 col-lg-4">
+                <label class="form-label fw-semibold" for="{{ form.max_uses.id_for_label }}">Usos totales</label>{{ form.max_uses }}
+            </div>
+        </div></div>
+    </div>
+
+    <div class="panel mb-3">
+        <div class="panel-head"><h3 class="section-title mb-0"><i class="bi bi-eye"></i>Vista previa</h3></div>
+        <div class="panel-body">
+            {% if promo_type != 'COMBO' %}
+            <div class="d-flex flex-wrap gap-2 mb-2 align-items-end">
+                <div><label class="form-label small" for="pf-preview-qty">Cantidad del ejemplo</label>
+                <input type="text" inputmode="decimal" id="pf-preview-qty" class="form-control num" style="max-width: 8rem" placeholder="auto"></div>
+            </div>
+            {% endif %}
+            <div class="pf-preview num" id="pf-preview" aria-live="polite">Completá los datos para ver un ejemplo.</div>
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Guardar promoción</button>
+        <a href="{% url 'promotions:list' %}" class="btn btn-outline-secondary">Cancelar</a>
+    </div>
+</form>
+<script type="application/json" id="pf-weighed-ids">{{ weighed_json }}</script>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+(function () {
+    'use strict';
+    const form = document.getElementById('promo-form');
+    const searchUrl = form.dataset.searchUrl;
+    const previewUrl = form.dataset.previewUrl;
+    const promoType = form.dataset.promoType;
+    const weighed = new Set(JSON.parse(document.getElementById('pf-weighed-ids').textContent));
+    const quantityTypes = ['FIXED_QTY', 'NXM', 'SECOND_UNIT', 'COMBO'];
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let previewProduct = null;
+
+    async function search(q) {
+        if (q.trim().length < 2) return [];
+        const response = await fetch(`${searchUrl}?q=${encodeURIComponent(q.trim())}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        return response.ok ? (await response.json()).results : [];
+    }
+
+    function bindSearch(input, results, onPick) {
+        let timer = null;
+        let last = [];
+        const render = (items) => {
+            last = items;
+            results.innerHTML = items.map((p, i) => `<button type="button" data-i="${i}"><span class="flex-grow-1">${esc(p.name)}${p.weighed ? ' <span class="chip is-warn">por kg/l/m</span>' : ''}</span><span class="text-muted small">${esc(p.sku)} ${esc(p.category)}</span></button>`).join('')
+                || '<div class="p-2 text-muted small">Sin resultados</div>';
+            results.classList.toggle('d-none', !input.value.trim());
+        };
+        input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(async () => render(await search(input.value)), 200); });
+        input.addEventListener('keydown', async (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            const items = await search(input.value);
+            const exact = items.find((p) => p.exact) || (items.length === 1 ? items[0] : null);
+            if (exact) { onPick(exact); results.classList.add('d-none'); } else render(items);
+        });
+        results.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-i]');
+            if (!btn) return;
+            onPick(last[Number(btn.dataset.i)]);
+            results.classList.add('d-none');
+        });
+        document.addEventListener('click', (e) => { if (!results.contains(e.target) && e.target !== input) results.classList.add('d-none'); });
+    }
+
+    document.querySelectorAll('[data-picker]').forEach((box) => {
+        const name = box.dataset.picker;
+        const input = box.querySelector('input[type=search]');
+        const picked = box.querySelector('.pf-picked');
+        bindSearch(input, box.querySelector('.pf-results'), (p) => {
+            if (!picked.querySelector(`[data-id="${p.id}"]`)) {
+                picked.insertAdjacentHTML('beforeend', `<span class="chip ${name === 'products' ? 'is-accent' : 'is-danger'}" data-id="${p.id}">${esc(p.name)}<input type="hidden" name="${name}" value="${p.id}"><button type="button" aria-label="Quitar ${esc(p.name)}">×</button></span>`);
+            }
+            if (name === 'products') previewProduct = p.id;
+            input.value = '';
+            changed();
+        });
+        picked.addEventListener('click', (e) => { if (e.target.closest('button')) { e.target.closest('.chip').remove(); changed(); } });
+    });
+
+    document.querySelectorAll('[data-combo-row]').forEach((row) => {
+        const input = row.querySelector('[data-combo-search]');
+        const hidden = row.querySelector('input[type=hidden]');
+        bindSearch(input, row.querySelector('.pf-results'), (p) => { hidden.value = p.id; input.value = p.name; changed(); });
+        input.addEventListener('input', () => { if (!input.value.trim()) { hidden.value = ''; changed(); } });
+    });
+
+    // Alcance: con "Todo el negocio" no se eligen categorías ni productos
+    const someBox = document.getElementById('pf-scope-some');
+    function syncScope() {
+        const all = form.querySelector('input[name=scope][value=all]');
+        if (someBox && all) someBox.hidden = all.checked;
+    }
+
+    // Aviso en el formulario (no solo al guardar): pack, 2x1, 2da unidad o combo con un producto por kg/l/m
+    function weighedWarning() {
+        const warn = document.getElementById('pf-weighed-warn');
+        if (!warn) return;
+        const ids = [...form.querySelectorAll('input[name=products], input[name^=combo_product_]')].map((i) => Number(i.value)).filter(Boolean);
+        const bad = ids.filter((id) => weighed.has(id));
+        warn.classList.toggle('d-none', !bad.length || !quantityTypes.includes(promoType));
+        warn.querySelector('span').textContent = bad.length
+            ? 'Hay productos por kg, litro o metro: esta promo solo admite productos por unidad. Para pesables usá un % de descuento.' : '';
+    }
+
+    let previewTimer = null;
+    function changed() {
+        syncScope();
+        weighedWarning();
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(updatePreview, 300);
+    }
+
+    async function updatePreview() {
+        const data = new FormData(form);
+        if (previewProduct) data.set('preview_product', previewProduct);
+        const qty = document.getElementById('pf-preview-qty');
+        if (qty && qty.value.trim()) data.set('preview_qty', qty.value.trim().replace(',', '.'));
+        const box = document.getElementById('pf-preview');
+        try {
+            const response = await fetch(previewUrl, { method: 'POST', body: data, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const result = await response.json();
+            box.textContent = result.ok ? result.text : (result.error || 'No se pudo calcular el ejemplo.');
+        } catch (e) {
+            box.textContent = 'Sin conexión: la vista previa vuelve cuando haya red.';
+        }
+    }
+
+    form.addEventListener('change', changed);
+    form.addEventListener('input', (e) => { if (e.target.type !== 'search') changed(); });
+    changed();
+})();
+</script>
+{% endblock %}

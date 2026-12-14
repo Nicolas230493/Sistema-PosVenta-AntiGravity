@@ -169,6 +169,16 @@ def _revoked_offline_sales(user, start, end):
     return rows
 
 
+def _promo_summary(user, today):
+    if not has_cap(user, 'promos.ver'):
+        return None
+    current = Promotion.objects.filter(active=True, start_date__lte=today, end_date__gte=today)
+    return {
+        'activas': current.count(),
+        'vencen': list(current.filter(end_date__lte=today + timedelta(days=7)).order_by('end_date', 'name')[:8]),
+    }
+
+
 @action_required('view_inventory')
 def dashboard_view(request):
     today = timezone.localdate()
@@ -290,6 +300,8 @@ def dashboard_view(request):
         'descuentos_rapidos': (10, 20, 30, 50),
         'today': today,
         'puede_liquidar': has_cap(request.user, 'inventario.liquidacion'),
+        # SPEC-37 §7: promociones activas y las que vencen esta semana
+        'promos': _promo_summary(request.user, today),
         # SPEC-33 §6: ventas offline aceptadas aunque al usuario ya le habían quitado el permiso
         'ventas_permiso_revocado': _revoked_offline_sales(request.user, today_start, today_end),
         # SPEC-35 §3.5: ventas offline revalorizadas (solo Dueño y Superadmin; el arqueo ciego no las ve)

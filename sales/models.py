@@ -154,35 +154,186 @@ class SaleReturnDetail(models.Model):
         return f"{self.product.name} ({self.quantity})"
 
 class Promotion(models.Model):
+    """
+    SPEC-37: una promoción. El cálculo vive en sales/promotions/engine.py (y su copia en
+    static/js/pos-pricing.js). Campos que se reutilizan según el tipo:
+    - discount_percentage: %, 2da unidad, día, horario, grupo, cupón, medio de pago y monto de compra.
+    - fixed_qty: N (pack "N por $X" y N×M "llevá N"). pay_qty: M ("pagá M").
+    - fixed_price: precio del pack, del combo o precio especial por unidad.
+    """
+    MODE_AUTO = 'AUTO'
+    MODE_CHOOSE = 'CHOOSE'
+    MODES = [(MODE_AUTO, 'Automática'), (MODE_CHOOSE, 'Para elegir en el POS')]
     TYPES = [
         ('PERCENT', 'Descuento Porcentual (%)'),
-        ('FIXED_QTY', 'Precio Fijo por Cantidad (Ej: 2x1)'),
+        ('FIXED_QTY', 'Precio Fijo por Cantidad (Ej: 3 por $5.000)'),
+        ('NXM', '2x1 / 3x2 (Llevá N, pagá M)'),
+        ('SECOND_UNIT', '2da unidad al X %'),
         ('DAY_DISCOUNT', 'Descuento por Día de la Semana'),
+        ('HAPPY_HOUR', 'Horario (happy hour)'),
+        ('SPECIAL_PRICE', 'Precio especial'),
+        ('COMBO', 'Combo'),
+        ('PAYMENT_METHOD', 'Por medio de pago'),
+        ('GROUP', 'Descuento de grupo'),
+        ('COUPON', 'Cupón'),
+        ('CART_TOTAL', 'Por monto de compra'),
     ]
+    # Tipos que se calculan por cantidad de unidades enteras
+    QUANTITY_TYPES = ('FIXED_QTY', 'NXM', 'SECOND_UNIT', 'COMBO')
+    WEEKDAYS = [(0, 'Lunes'), (1, 'Martes'), (2, 'Miércoles'), (3, 'Jueves'), (4, 'Viernes'), (5, 'Sábado'), (6, 'Domingo')]
+    EXPIRY_PREFIX = 'Liquidación por vencimiento'
+
     name = models.CharField(max_length=100, verbose_name="Nombre de la Promo")
     promo_type = models.CharField(max_length=20, choices=TYPES, verbose_name="Tipo de Promo")
-    
+    mode = models.CharField(max_length=10, choices=MODES, default=MODE_AUTO, verbose_name="Modo")
+
     # Aplicación
+    applies_to_all = models.BooleanField(default=False, verbose_name="Todo el negocio")
     products = models.ManyToManyField(Product, blank=True, related_name='promotions', verbose_name="Productos Incluidos")
     categories = models.ManyToManyField('products.Category', blank=True, related_name='promotions', verbose_name="Categorías Incluidas")
-    
+    excluded_products = models.ManyToManyField(Product, blank=True, related_name='excluded_from_promotions',
+                                               verbose_name="Productos excluidos")
+
     # Valores
     discount_percentage = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="Porcentaje Descuento")
     fixed_qty = models.IntegerField(default=0, verbose_name="Cantidad Requerida (Ej: 2)")
+    pay_qty = models.PositiveIntegerField(default=0, verbose_name="Cantidad que se paga (N×M)")
     fixed_price = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Precio Total del Pack")
-    day_of_week = models.IntegerField(null=True, blank=True, choices=[(0, 'Lunes'), (1, 'Martes'), (2, 'Miércoles'), (3, 'Jueves'), (4, 'Viernes'), (5, 'Sábado'), (6, 'Domingo')], verbose_name="Día de Aplicación")
+    day_of_week = models.IntegerField(null=True, blank=True, choices=WEEKDAYS, verbose_name="Día de Aplicación")
+    min_total = models.DecimalField(max_digits=12, decimal_places=2, default=0, verbose_name="Monto mínimo de compra")
+    payment_method = models.ForeignKey(PaymentMethod, on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='promotions', verbose_name="Medio de pago")
+    coupon_code = models.CharField(max_length=40, null=True, blank=True, unique=True, verbose_name="Código de cupón")
+    group_name = models.CharField(max_length=60, blank=True, default='', verbose_name="Grupo (jubilados, docentes…)")
+    requires_proof = models.BooleanField(default=False, verbose_name="Pide dato de respaldo")
+    only_group_customers = models.BooleanField(default=False, verbose_name="Solo clientes de ese grupo")
 
     # Vigencia
     start_date = models.DateField(verbose_name="Fecha Inicio")
     end_date = models.DateField(verbose_name="Fecha Fin")
+    weekdays = models.JSONField(default=list, blank=True, verbose_name="Días de la semana (vacío: todos)")
+    start_time = models.TimeField(null=True, blank=True, verbose_name="Desde la hora")
+    end_time = models.TimeField(null=True, blank=True, verbose_name="Hasta la hora")
     active = models.BooleanField(default=True, verbose_name="Activa")
+
+    # Límites
+    combinable = models.BooleanField(default=True, verbose_name="Combinable con otras promos")
+    max_discount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
+                                       verbose_name="Tope de descuento por venta")
+    max_uses = models.PositiveIntegerField(null=True, blank=True, verbose_name="Usos totales")
+    one_per_customer = models.BooleanField(default=False, verbose_name="Un uso por cliente")
+
+    created_at = models.DateTimeField(auto_now_add=True, null=True, verbose_name="Creada")
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+                                   verbose_name="Creada por")
 
     def __str__(self):
         return f"{self.name} ({self.get_promo_type_display()})"
 
+    @property
+    def is_liquidation(self):
+        return self.name.startswith(self.EXPIRY_PREFIX)
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        errors = {}
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            errors['end_date'] = 'La fecha de fin no puede ser anterior a la de inicio.'
+        uses_percent = self.promo_type not in ('FIXED_QTY', 'NXM', 'SPECIAL_PRICE', 'COMBO')
+        if uses_percent and not (Decimal('0.01') <= (self.discount_percentage or 0) <= Decimal('100')):
+            errors['discount_percentage'] = 'El porcentaje tiene que estar entre 0,01 y 100.'
+        if self.promo_type == 'PAYMENT_METHOD' and (self.discount_percentage or 0) >= 100:
+            errors['discount_percentage'] = 'Por medio de pago, el porcentaje tiene que ser menor a 100.'
+        if self.promo_type in ('FIXED_QTY', 'SPECIAL_PRICE', 'COMBO') and (self.fixed_price or 0) <= 0:
+            errors['fixed_price'] = 'El precio tiene que ser mayor a $0.'
+        if self.promo_type in ('FIXED_QTY', 'NXM') and (self.fixed_qty or 0) < 2:
+            errors['fixed_qty'] = 'La cantidad tiene que ser 2 o más.'
+        if self.promo_type == 'NXM' and not (1 <= (self.pay_qty or 0) < (self.fixed_qty or 0)):
+            errors['pay_qty'] = 'Se paga al menos 1 y menos de lo que se lleva (ej.: llevá 3, pagá 2).'
+        if self.promo_type == 'DAY_DISCOUNT' and self.day_of_week is None:
+            errors['day_of_week'] = 'Elegí el día.'
+        if self.promo_type == 'HAPPY_HOUR' and not (self.start_time and self.end_time):
+            errors['start_time'] = 'Indicá el horario (desde y hasta).'
+        if self.start_time and self.end_time and self.end_time <= self.start_time:
+            errors['end_time'] = 'La hora de fin tiene que ser posterior a la de inicio.'
+        if self.promo_type == 'PAYMENT_METHOD' and not self.payment_method_id:
+            errors['payment_method'] = 'Elegí el medio de pago.'
+        if self.promo_type == 'COUPON' and not (self.coupon_code or '').strip():
+            errors['coupon_code'] = 'Indicá el código del cupón.'
+        if self.promo_type == 'CART_TOTAL' and (self.min_total or 0) <= 0:
+            errors['min_total'] = 'Indicá el monto mínimo de compra.'
+        if self.coupon_code:
+            self.coupon_code = self.coupon_code.strip().upper()
+        if self.max_discount is not None and self.max_discount <= 0:
+            errors['max_discount'] = 'El tope tiene que ser mayor a $0.'
+        if errors:
+            raise ValidationError(errors)
+
+    def weighed_conflicts(self, products=None, combo_products=None):
+        """Productos por kg, litro o metro en una promo por cantidad (pack, N×M, 2da unidad o combo)."""
+        if self.promo_type not in self.QUANTITY_TYPES:
+            return []
+        if self.promo_type == 'COMBO':
+            items = combo_products if combo_products is not None else [i.product for i in self.combo_items.all()]
+        else:
+            items = products if products is not None else list(self.products.all())
+        return [p.name for p in items if p.is_fractional]
+
+    def full_clean_with_relations(self):
+        """clean() más las validaciones que dependen de productos y combos (ya guardados)."""
+        from django.core.exceptions import ValidationError
+        self.full_clean()
+        weighed = self.weighed_conflicts()
+        if weighed:
+            raise ValidationError(
+                'Una promo por cantidad (pack, 2x1, 2da unidad o combo) solo admite productos por unidad. '
+                'Quitá: ' + ', '.join(weighed) + '. Para pesables usá un descuento porcentual.')
+
     class Meta:
         verbose_name = "Promoción"
         verbose_name_plural = "Promociones"
+        ordering = ['id']
+
+
+class PromotionComboItem(models.Model):
+    """SPEC-37: un producto (y su cantidad) de un combo."""
+    promotion = models.ForeignKey(Promotion, on_delete=models.CASCADE, related_name='combo_items')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='combo_items', verbose_name="Producto")
+    quantity = models.PositiveIntegerField(default=1, verbose_name="Cantidad")
+
+    class Meta:
+        verbose_name = "Producto del combo"
+        verbose_name_plural = "Productos del combo"
+        unique_together = [('promotion', 'product')]
+
+
+class SalePromotion(models.Model):
+    """SPEC-37: una promo usada en una venta (lo que sale en el ticket, cupones y respaldo)."""
+    sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name='promotion_uses')
+    promotion = models.ForeignKey(Promotion, on_delete=models.SET_NULL, null=True, related_name='uses')
+    name = models.CharField(max_length=100, verbose_name="Nombre en el ticket")
+    amount = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Descuento")
+    chosen = models.BooleanField(default=False, verbose_name="Elegida en el POS")
+    proof = models.CharField(max_length=120, blank=True, default='', verbose_name="Dato de respaldo")
+    coupon_code = models.CharField(max_length=40, blank=True, default='', verbose_name="Cupón")
+    customer = models.ForeignKey(Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        verbose_name = "Promoción de la venta"
+        verbose_name_plural = "Promociones de la venta"
+        ordering = ['id']
+
+
+class SaleLinePromotion(models.Model):
+    """SPEC-37 §5.2: el descuento de una promo en una línea de la venta."""
+    sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name='line_promotions')
+    detail = models.ForeignKey(SaleDetail, on_delete=models.CASCADE, related_name='promotion_lines')
+    promotion = models.ForeignKey(Promotion, on_delete=models.SET_NULL, null=True, related_name='line_uses')
+    amount = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Descuento")
+
+    class Meta:
+        verbose_name = "Promoción por línea"
+        verbose_name_plural = "Promociones por línea"
 
 
 class POSTerminal(models.Model):

@@ -96,6 +96,15 @@ def generate_thermal_ticket(sale):
     p.line(5*mm, y, 75*mm, y)
     y -= 4*mm
     p.setFont("Helvetica", 7)
+    # SPEC-37 §4.3: cada promo por nombre (ya descontada en los renglones) y lo que ahorró
+    uses = list(sale.promotion_uses.all())
+    if uses:
+        p.drawString(5*mm, y, "Promos aplicadas (ya incluidas):")
+        y -= 4*mm
+    for use in uses:
+        p.drawString(7*mm, y, use.name[:30])
+        p.drawRightString(75*mm, y, f"-${use.amount}")
+        y -= 4*mm
     if sale.discount_amount > 0:
         p.drawString(5*mm, y, "Descuento:")
         p.drawRightString(75*mm, y, f"-${sale.discount_amount}")
@@ -111,6 +120,10 @@ def generate_thermal_ticket(sale):
     y -= 4*mm
     p.setFont("Helvetica", 6)
     p.drawString(5*mm, y, f"IVA Incluido: ${sale.tax_amount}")
+    saved = sum((u.amount for u in sale.promotion_uses.all()), 0) + sale.discount_amount
+    if saved > 0:
+        y -= 4*mm
+        p.drawString(5*mm, y, f"Ahorraste ${saved}")
     
     y -= 6*mm
     p.setFont("Helvetica", 8)

@@ -272,9 +272,17 @@ class R3SaleQueryCountTests(Fix25Base):
                                              start_date=today, end_date=today + timedelta(days=1))
             promo.categories.add(category)
         with_promos = self._count(3)
+        for i in range(10, 20):
+            promo = Promotion.objects.create(name=f'Promo {i}', promo_type='PERCENT', discount_percentage=1,
+                                             start_date=today, end_date=today + timedelta(days=1))
+            promo.categories.add(category)
+        twice_the_promos = self._count(3)
 
-        self.assertLessEqual(with_promos - without_promos, 3)
-        self.assertLessEqual(with_promos, 25)
+        # SPEC-37: +3 relaciones precargadas (productos, categorías, excluidos) y +2 inserts del registro por
+        # promo (SalePromotion y SaleLinePromotion, en bloque). Lo importante: no crece con más promos.
+        self.assertLessEqual(with_promos - without_promos, 5)
+        self.assertEqual(twice_the_promos, with_promos)
+        self.assertLessEqual(with_promos, 30)
 
 
 class R1R5PaginationTests(Fix25Base):

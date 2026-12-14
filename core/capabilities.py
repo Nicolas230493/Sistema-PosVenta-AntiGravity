@@ -64,6 +64,12 @@ CATALOG = (
                'Ventas', True, True),
     Capability('pos.canje_puntos', 'Canjear puntos', 'Descontar puntos del cliente al cobrar.', 'Ventas', True, True),
     Capability('pos.pedido_sena', 'Pedidos con seña', 'Registrar pedidos con seña y entregarlos.', 'Ventas', True, True),
+    # SPEC-37: promociones
+    Capability('pos.promo_elegir', 'Aplicar promos "Para elegir" en el cobro',
+               'Elegir promos y cupones en el panel de cobro (jubilados, promo bancaria, cupón…).', 'Ventas', True, True),
+    Capability('pos.promo_quitar', 'Quitar una promo automática de una venta',
+               'Sacar de la venta una promo que se aplicó sola.', 'Ventas', False, False, delegable_a=E,
+               sensible=True, risk='podrá cobrar sin las promos automáticas o quitarlas a pedido.'),
     Capability('ventas.historial', 'Ver historial de ventas', 'Listado de ventas (el Cajero ve las suyas).',
                'Ventas', True, True),
     Capability('ventas.anular', 'Anular ventas', 'Anular una venta completa y devolver el stock.', 'Ventas',
@@ -126,6 +132,13 @@ CATALOG = (
     Capability('precios.listas', 'Gestionar listas de precios',
                'Reservado: hoy las listas se administran desde el Admin de Django.', 'Precios',
                False, False, delegable_a=E, sensible=True, risk='podrá gestionar las listas de precios.'),
+    # Promociones (SPEC-37)
+    Capability('promos.ver', 'Ver la pantalla de Promociones', 'Promos vigentes, programadas y sus resultados.',
+               'Promociones', False, True),
+    Capability('promos.gestionar', 'Crear, editar, duplicar y desactivar promos',
+               'Cargar ofertas, cupones y descuentos de grupo.', 'Promociones', False, False, delegable_a=E,
+               sensible=True, requires=('promos.ver',),
+               risk='podrá crear descuentos y cupones que bajan el precio de venta.'),
     # Informes
     Capability('informes.bi', 'Informes / BI', 'Tablero de inteligencia de negocio.', 'Informes', False, False,
                delegable_a=E, sensible=True, risk='verá ventas, márgenes y rentabilidad del negocio.'),
@@ -143,7 +156,8 @@ CATALOG = (
 
 CATALOG_BY_CODE = {cap.code: cap for cap in CATALOG}
 _LEGACY_STAFF_EXTRA = frozenset({'informes.ganancia'})
-POS_CAPABILITIES = ('pos.descuento_recargo', 'pos.fiado', 'pos.canje_puntos', 'pos.pedido_sena')
+POS_CAPABILITIES = ('pos.descuento_recargo', 'pos.fiado', 'pos.canje_puntos', 'pos.pedido_sena', 'pos.promo_elegir',
+                    'pos.promo_quitar')
 AREAS = tuple(dict.fromkeys(cap.area for cap in CATALOG))
 
 # §4.3: funciones que nunca se delegan (filas informativas de la pantalla)

@@ -28,10 +28,11 @@ FLAG_OLD = 'VENTA_ANTIGUA'
 FLAG_LIST = 'LISTA_SIN_HISTORIAL'
 FLAG_LEGACY = 'LEGACY'
 FLAG_HISTORIC = 'PRECIO_HISTORICO'
+FLAG_PROMO = 'PROMO_NO_VALIDA'   # SPEC-37 §5.1: una promo elegida offline que no se pudo aplicar
 
 RED_FLAGS = {FLAG_UNKNOWN, FLAG_OLD}
 # Las que el Dueño tiene que revisar (LEGACY solo indica que llegó con el formato anterior)
-REVIEW_FLAGS = {FLAG_STALE, FLAG_UNKNOWN, FLAG_TIME, FLAG_OLD, FLAG_LIST, FLAG_HISTORIC}
+REVIEW_FLAGS = {FLAG_STALE, FLAG_UNKNOWN, FLAG_TIME, FLAG_OLD, FLAG_LIST, FLAG_HISTORIC, FLAG_PROMO}
 FLAG_LABELS = {
     FLAG_STALE: 'Catálogo desactualizado: se respetó el precio cobrado',
     FLAG_UNKNOWN: 'Precio no reconocido: se usó el del servidor',
@@ -40,6 +41,7 @@ FLAG_LABELS = {
     FLAG_LIST: 'Lista de precios sin historial',
     FLAG_LEGACY: 'Formato anterior de la cola offline',
     FLAG_HISTORIC: 'Cobrada con un precio que ya no rige',
+    FLAG_PROMO: 'Se grabó sin una promo elegida que no era válida',
 }
 
 

@@ -160,6 +160,9 @@ def pos_view(request):
                 surcharge_amount=request.POST.get('surcharge_amount'),
                 points_redeemed=request.POST.get('points_redeemed'),
                 client_uuid=request.POST.get('client_uuid'),
+                chosen_promos=request.POST.get('chosen_promos'),
+                coupon_code=request.POST.get('coupon_code'),
+                removed_promos=request.POST.get('removed_promos'),
             )
             if sale.user_id == request.user.pk and sale.status == Sale.STATUS_COMPLETED:
                 if created:
@@ -216,25 +219,9 @@ def _pos_page(request, active_session, csp_nonce=None):
     has_messages = bool(request and messages.get_messages(request))
 
     today = timezone.localdate()
-    active_promos = load_active_promotions(today)
-
-    # Preparar datos de promociones para JS
-    promos_data = []
-    for p in active_promos:
-        promos_data.append({
-            'id': p.id,
-            'name': p.name,
-            'type': p.promo_type,
-            # Importes como texto: static/js/pos-pricing.js los calcula sin coma flotante
-            'discount': str(p.discount_percentage),
-            'fixed_qty': p.fixed_qty,
-            'fixed_price': str(p.fixed_price),
-            'day': p.day_of_week,
-            'start': p.start_date.isoformat(),
-            'end': p.end_date.isoformat(),
-            'product_ids': sorted(p.target_product_ids),
-            'category_ids': sorted(p.target_category_ids)
-        })
+    # SPEC-37: todas las promos vigentes hoy (automáticas y para elegir); la hora y el resto se evalúan en el POS
+    from .promotions.engine import spec_from_model, spec_to_json
+    promos_data = [spec_to_json(spec_from_model(p)) for p in load_active_promotions(today)]
 
     product_prices = {}
     for pp in ProductPrice.objects.filter(price_list__active=True):
@@ -396,6 +383,9 @@ def sync_sales(request):
                     points_redeemed=entry.get('points_redeemed'),
                     client_uuid=client_uuid,
                     client_created_at=entry.get('client_created_at') or entry.get('created_at'),
+                    chosen_promos=entry.get('chosen_promos'),
+                    coupon_code=entry.get('coupon_code'),
+                    removed_promos=entry.get('removed_promos'),
                     offline=True,
                     valuation=_offline_valuation(entry),
                 )
@@ -465,6 +455,25 @@ def web_manifest(request):
     response['Service-Worker-Allowed'] = '/'
     return response
 
+def receipt_promotions(sale):
+    """
+    SPEC-37 §4.3: renglones a precio de lista (subtotal + sus promos) y las promos por nombre. Las ventas
+    anteriores a la SPEC-37 no tienen el detalle por promo: se muestran como antes ("Promociones").
+    """
+    from decimal import ROUND_HALF_UP, Decimal
+    from django.db.models import Sum
+    details = list(sale.details.select_related('product').annotate(promo_amount=Sum('promotion_lines__amount')))
+    uses = list(sale.promotion_uses.all())
+    if not uses:
+        return details, [], None, None
+    for d in details:
+        d.gross = d.subtotal + (d.promo_amount or 0)
+        d.gross_unit = (d.gross / d.quantity).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if d.quantity else d.price
+    gross = sum((d.gross for d in details), 0)
+    saved = sum((u.amount for u in uses), 0) + sale.discount_amount
+    return details, uses, gross, saved
+
+
 @never_cache
 @action_required('reprint_receipt')
 def ticket_escpos(request, pk):
@@ -472,9 +481,12 @@ def ticket_escpos(request, pk):
     sale = _receipt_sale(request, pk)
     # SPEC-OPS-14 §14.2: ?width=58 (también se acepta el parámetro corto ?w=58)
     width = '58' if (request.GET.get('width') or request.GET.get('w')) == '58' else '80'
+    details, promo_uses, gross, saved = receipt_promotions(sale)
     return render(request, 'sales/ticket_escpos.html', {
         'sale': sale,
-        'details': sale.details.select_related('product'),
+        'details': details,
+        # SPEC-37 §4.3: cada promo por nombre con su importe y "Ahorraste $X"
+        'promo_uses': promo_uses, 'gross': gross, 'saved': saved,
         'payments': sale.payments.select_related('payment_method'),
         'width': width,
         'autoprint': request.GET.get('print', '1') != '0',

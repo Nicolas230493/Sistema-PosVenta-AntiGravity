@@ -31,7 +31,8 @@ BASE = Path(settings.BASE_DIR)
 # Tabla del paso 0 (IMPLEMENTADO_SPEC_33.txt): (Cajero, Encargado) que salen de los chequeos de antes
 STEP0 = {
     'pos.vender': (1, 1), 'pos.descuento_recargo': (1, 1), 'pos.fiado': (1, 1), 'pos.canje_puntos': (1, 1),
-    'pos.pedido_sena': (1, 1), 'ventas.historial': (1, 1), 'ventas.anular': (0, 1), 'ventas.devolver': (0, 1),
+    'pos.pedido_sena': (1, 1), 'pos.promo_elegir': (1, 1), 'pos.promo_quitar': (0, 0),  # SPEC-37
+    'promos.ver': (0, 1), 'promos.gestionar': (0, 0), 'ventas.historial': (1, 1), 'ventas.anular': (0, 1), 'ventas.devolver': (0, 1),
     'caja.abrir': (1, 1), 'caja.cerrar': (1, 1), 'caja.gasto': (0, 1), 'caja.retiro_fuerte': (0, 1),
     'caja.pago_proveedor': (0, 1), 'caja.panel': (0, 1), 'caja.reportes_cierre': (0, 1),
     'productos.ver': (1, 1), 'productos.editar': (0, 1), 'productos.borrar': (0, 1),

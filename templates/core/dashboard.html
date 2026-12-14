@@ -52,6 +52,17 @@
         </div>
     {% endif %}
 
+    {% if promos %}
+    <!-- SPEC-37 §7: promociones activas y las que vencen esta semana -->
+    <div class="panel mb-3"><div class="panel-body d-flex flex-wrap gap-3 align-items-center">
+        <a href="{% url 'promotions:list' %}" class="fw-semibold text-decoration-none">🏷️ Promociones Activas: <span class="num">{{ promos.activas }}</span></a>
+        <span class="text-muted">·</span>
+        <span>Promos que vencen esta semana:
+            {% for p in promos.vencen %}<span class="chip is-warn ms-1">{{ p.name }} <span class="num">{{ p.end_date|date:"d/m" }}</span></span>{% empty %}<span class="text-muted">ninguna</span>{% endfor %}
+        </span>
+    </div></div>
+    {% endif %}
+
     <div class="row g-3 mb-3">
         <!-- Resumen Ventas Hoy -->
         <div class="col-12 col-sm-6 col-xl-3">

@@ -1,0 +1,119 @@
+{% extends 'base.html' %}
+{% load l10n %}
+
+{% block title %}Promociones | Impulso Smart{% endblock %}
+{% block page_title %}Promociones{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* SPEC-37 §3.1: listado por pestañas, tarjetas con tipo, alcance, fechas, modo y resultados */
+    .promo-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; }
+    .promo-tabs a { display: inline-flex; align-items: center; gap: .4rem; min-height: var(--touch); padding: .4rem .9rem; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text); text-decoration: none; background: var(--surface); }
+    .promo-tabs a.is-active { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+    .promo-filters { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+    .promo-filters .form-control, .promo-filters .form-select, .promo-filters .btn { min-height: var(--touch); }
+    .promo-filters .form-control { flex: 1 1 16rem; }
+    .promo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: .75rem; }
+    .promo-card { display: flex; flex-direction: column; gap: .5rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+    .promo-card-head { display: flex; gap: .65rem; align-items: flex-start; }
+    .promo-card-icon { flex-shrink: 0; width: 2.5rem; height: 2.5rem; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); font-size: 1.2rem; }
+    .promo-card h3 { font-size: 1rem; margin: 0; overflow-wrap: anywhere; }
+    .promo-card .promo-type { font-size: .82rem; color: var(--text-muted); }
+    .promo-card .promo-scope { font-size: .88rem; overflow-wrap: anywhere; }
+    .promo-card .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .promo-stats { display: flex; gap: 1rem; font-size: .85rem; color: var(--text-muted); }
+    .promo-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; }
+    .promo-actions .btn, .promo-actions form { min-height: var(--touch); }
+    .promo-actions .btn { display: inline-flex; align-items: center; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Promociones</h2>
+        <p>Ofertas automáticas y promos para elegir en el cobro (jubilados, promo bancaria, cupones).</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'promotions:results' %}" class="btn btn-outline-secondary"><i class="bi bi-bar-chart me-1"></i>Resultados</a>
+        {% if can_manage %}
+        <a href="{% url 'promotions:gallery' %}" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>Nueva promoción</a>
+        {% endif %}
+    </div>
+</div>
+
+<nav class="promo-tabs" aria-label="Estado de las promociones">
+    {% for key, label, count in tabs %}
+    <a href="?tab={{ key }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if kind %}&tipo={{ kind }}{% endif %}" class="{% if key == tab %}is-active{% endif %}"{% if key == tab %} aria-current="page"{% endif %}>
+        {{ label }} <span class="chip num">{{ count }}</span>
+    </a>
+    {% endfor %}
+</nav>
+
+<form method="get" class="promo-filters" role="search">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Buscar por nombre, producto, SKU, código de barras o cupón" aria-label="Buscar promociones">
+    <select name="tipo" class="form-select w-auto" aria-label="Filtrar por tipo">
+        <option value="">Todos los tipos</option>
+        {% for code, label in types %}<option value="{{ code }}"{% if code == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-outline-secondary"><i class="bi bi-search me-1"></i>Buscar</button>
+</form>
+
+{% if page.object_list %}
+<div class="promo-grid">
+    {% for promo in page %}
+    <article class="promo-card">
+        <div class="promo-card-head">
+            <span class="promo-card-icon"><i class="bi {{ promo.icon }}" aria-hidden="true"></i></span>
+            <div class="min-w-0">
+                <h3>{{ promo.name }}</h3>
+                <div class="promo-type">{{ promo.get_promo_type_display }}</div>
+            </div>
+        </div>
+        <div class="chips">
+            {% if promo.mode == 'CHOOSE' %}<span class="chip is-warn"><i class="bi bi-hand-index me-1"></i>Para elegir</span>{% else %}<span class="chip is-ok"><i class="bi bi-lightning-charge me-1"></i>Automática</span>{% endif %}
+            {% if promo.is_liquidation %}<span class="chip is-danger">Liquidación</span>{% endif %}
+            {% if promo.coupon_code %}<span class="chip is-accent">Cupón {{ promo.coupon_code }}</span>{% endif %}
+            {% if not promo.combinable %}<span class="chip">No combinable</span>{% endif %}
+            {% if promo.start_time and promo.end_time %}<span class="chip num">{{ promo.start_time|time:"H:i" }} a {{ promo.end_time|time:"H:i" }}</span>{% endif %}
+        </div>
+        <div class="promo-scope">{{ promo.scope_text }}</div>
+        <div class="small num text-muted">{{ promo.start_date|date:"d/m/Y" }} al {{ promo.end_date|date:"d/m/Y" }}</div>
+        <div class="promo-stats">
+            <span><i class="bi bi-receipt me-1"></i><span class="num">{{ promo.use_count }}</span> venta{{ promo.use_count|pluralize }}</span>
+            <span><i class="bi bi-piggy-bank me-1"></i>descuento <span class="num">${{ promo.discount_total|floatformat:"2g" }}</span></span>
+        </div>
+        <div class="promo-actions">
+            <a href="{% url 'promotions:sales' promo.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-list-ul me-1"></i>Ventas</a>
+            {% if can_manage %}
+            <a href="{% url 'promotions:edit' promo.pk %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil me-1"></i>Editar</a>
+            <form method="post" action="{% url 'promotions:duplicate' promo.pk %}" class="d-inline">{% csrf_token %}
+                <button class="btn btn-sm btn-outline-secondary h-100"><i class="bi bi-copy me-1"></i>Duplicar</button>
+            </form>
+            <form method="post" action="{% url 'promotions:toggle' promo.pk %}" class="d-inline">{% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="btn btn-sm {% if promo.active %}btn-outline-danger{% else %}btn-outline-success{% endif %} h-100">
+                    <i class="bi {% if promo.active %}bi-pause-circle{% else %}bi-play-circle{% endif %} me-1"></i>{% if promo.active %}Desactivar{% else %}Activar{% endif %}
+                </button>
+            </form>
+            {% endif %}
+        </div>
+    </article>
+    {% endfor %}
+</div>
+{% if page.has_other_pages %}
+<nav class="d-flex justify-content-center gap-2 mt-3" aria-label="Páginas">
+    {% if page.has_previous %}<a class="btn btn-outline-secondary" href="?tab={{ tab }}&q={{ q|urlencode }}&tipo={{ kind }}&page={{ page.previous_page_number }}">Anterior</a>{% endif %}
+    <span class="align-self-center num">{{ page.number }} / {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a class="btn btn-outline-secondary" href="?tab={{ tab }}&q={{ q|urlencode }}&tipo={{ kind }}&page={{ page.next_page_number }}">Siguiente</a>{% endif %}
+</nav>
+{% endif %}
+{% else %}
+<div class="panel"><div class="empty-state">
+    <i class="bi bi-percent"></i>
+    {% if q or kind %}No hay promociones con ese filtro.{% else %}No hay promociones en esta pestaña.{% endif %}
+    {% if can_manage and tab == 'vigentes' and not q %}<div class="mt-2"><a href="{% url 'promotions:gallery' %}" class="btn btn-primary">Crear la primera</a></div>{% endif %}
+</div></div>
+{% endif %}
+{% endblock %}

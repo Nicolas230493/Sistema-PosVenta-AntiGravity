@@ -244,7 +244,15 @@
             discount_amount: formData.get('discount_amount') || '0',
             surcharge_amount: formData.get('surcharge_amount') || '0',
             points_redeemed: formData.get('points_redeemed') || '0',
+            // SPEC-37: promos elegidas en el cobro (el servidor las valida con la hora de la venta)
+            chosen_promos: parseList(formData.get('chosen_promos')),
+            coupon_code: formData.get('coupon_code') || '',
+            removed_promos: parseList(formData.get('removed_promos')),
         };
+    }
+
+    function parseList(value) {
+        try { const list = JSON.parse(value || '[]'); return Array.isArray(list) ? list : []; } catch (e) { return []; }
     }
 
     function syncPayload(entry) {
@@ -591,6 +599,8 @@
             customer_id: sale.customer_id, sale_status: sale.status,
             price_list: sale.price_list, discount_amount: sale.discount_amount,
             surcharge_amount: sale.surcharge_amount, points_redeemed: sale.points_redeemed,
+            chosen_promos: (sale.chosen_promos || []).map((p) => ({ id: p.id, proof: String(p.proof || '') })),
+            coupon_code: sale.coupon_code || '', removed_promos: sale.removed_promos || [],
         };
     }
 

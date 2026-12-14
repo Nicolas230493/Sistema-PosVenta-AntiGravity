@@ -112,6 +112,11 @@
                 <i class="bi bi-graph-up-arrow"></i> Actualizar precios
             </a>
             {% endif %}
+            {% if request|can:"promos.ver" %}
+            <a class="nav-link {% if ns == 'promotions' %}active{% endif %}" href="{% url 'promotions:list' %}">
+                <i class="bi bi-percent"></i> Promociones
+            </a>
+            {% endif %}
             {% if request|can:"productos.editar" %}
             <a class="nav-link {% if ns == 'products' and 'category' in un %}active{% endif %}" href="{% url 'products:category_list' %}">
                 <i class="bi bi-tags"></i> Categorías

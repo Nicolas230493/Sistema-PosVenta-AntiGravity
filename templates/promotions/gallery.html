@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+
+{% block title %}Nueva promoción | Impulso Smart{% endblock %}
+{% block page_title %}Nueva promoción{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* SPEC-37 §3.2: galería de tipos con tarjetas grandes y un ejemplo en cada una */
+    .type-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .75rem; }
+    .type-card { display: flex; flex-direction: column; gap: .35rem; min-height: 8.5rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text); text-decoration: none; transition: border-color .15s, background .15s; }
+    .type-card:hover, .type-card:focus-visible { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+    .type-card i { font-size: 1.6rem; color: var(--accent); }
+    .type-card strong { font-size: 1.05rem; }
+    .type-card .example { font-size: .9rem; color: var(--text-muted); }
+    .type-card .chip { align-self: flex-start; margin-top: auto; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>¿Qué tipo de oferta?</h2>
+        <p>Elegí el tipo; en el paso siguiente indicás a qué productos aplica y las fechas.</p>
+    </div>
+    <a href="{% url 'promotions:list' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Volver</a>
+</div>
+<div class="type-grid">
+    {% for card in cards %}
+    <a class="type-card" href="{% url 'promotions:create' card.code %}">
+        <i class="bi {{ card.icon }}" aria-hidden="true"></i>
+        <strong>{{ card.title }}</strong>
+        <span class="example">"{{ card.example }}"</span>
+        <span class="chip {% if card.mode == 'Para elegir' %}is-warn{% else %}is-ok{% endif %}">{{ card.mode }}</span>
+    </a>
+    {% endfor %}
+</div>
+{% endblock %}

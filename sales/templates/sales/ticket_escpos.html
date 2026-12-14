@@ -49,15 +49,23 @@
         {% for d in details %}
         <tr><td colspan="2" class="item-name">{{ d.product.name|default:"Prod. eliminado" }}</td></tr>
         <tr>
+            {% if promo_uses %}
+            <td>{{ d.quantity|floatformat:"-3" }}{% if d.product.unit == 'kg' %} kg{% endif %} x ${{ d.gross_unit }}</td>
+            <td class="right">${{ d.gross }}</td>
+            {% else %}
             <td>{{ d.quantity|floatformat:"-3" }}{% if d.product.unit == 'kg' %} kg{% endif %} x ${{ d.price }}</td>
             <td class="right">${{ d.subtotal }}</td>
+            {% endif %}
         </tr>
         {% endfor %}
     </table>
     <div class="sep"></div>
 
     <table>
-        {% if sale.promo_discount > 0 %}<tr><td>Promociones</td><td class="right">-${{ sale.promo_discount }}</td></tr>{% endif %}
+        {% if promo_uses %}
+        <tr><td>Subtotal</td><td class="right">${{ gross }}</td></tr>
+        {% for use in promo_uses %}<tr><td class="item-name">{{ use.name }}</td><td class="right">-${{ use.amount }}</td></tr>{% endfor %}
+        {% elif sale.promo_discount > 0 %}<tr><td>Promociones</td><td class="right">-${{ sale.promo_discount }}</td></tr>{% endif %}
         {% if sale.discount_amount > 0 %}<tr><td>Descuento</td><td class="right">-${{ sale.discount_amount }}</td></tr>{% endif %}
         {% if sale.points_discount > 0 %}<tr><td>Canje puntos</td><td class="right">-${{ sale.points_discount }}</td></tr>{% endif %}
         {% if sale.surcharge_amount > 0 %}<tr><td>Recargo</td><td class="right">${{ sale.surcharge_amount }}</td></tr>{% endif %}
@@ -79,6 +87,7 @@
         {% endif %}
     </table>
     <div class="sep"></div>
+    {% if saved %}<div class="center bold">Ahorraste ${{ saved }}</div><div class="sep"></div>{% endif %}
     <div class="center">¡Gracias por su compra!</div>
 
     <div class="toolbar no-print">

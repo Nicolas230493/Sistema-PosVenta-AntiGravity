@@ -13,6 +13,8 @@ class Customer(models.Model):
     limite_credito = models.DecimalField(max_digits=10, decimal_places=2, default=0, validators=[MinValueValidator(0)], verbose_name="Límite de Crédito")
     # SPEC-CRM-10 §10.1: segmento comercial (Minorista, Mayorista/Gastronómico, VIP...)
     price_list = models.ForeignKey('products.PriceList', on_delete=models.SET_NULL, null=True, blank=True, related_name='customers', verbose_name="Lista de Precios")
+    # SPEC-37: grupo para descuentos de grupo (jubilados, docentes…); vacío si no pertenece a ninguno
+    promo_group = models.CharField(max_length=60, blank=True, default="", verbose_name="Grupo de descuento")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Registro")
 
     def __str__(self):

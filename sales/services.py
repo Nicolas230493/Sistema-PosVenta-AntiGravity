@@ -13,14 +13,16 @@ from django.utils.dateparse import parse_datetime
 from core.access import allows, require_action
 from core.capabilities import CATALOG_BY_CODE, has_cap, log_offline_revoked, require_cap, revoked_at
 from pricing.offline import (
-    FLAG_LEGACY, REVIEW_FLAGS, clamp_sale_time, evaluate_line, parse_client_time, read_catalog_stamp,
+    FLAG_LEGACY, FLAG_PROMO, REVIEW_FLAGS, clamp_sale_time, evaluate_line, parse_client_time, read_catalog_stamp,
 )
 from core.models import ActivityLog
 from customers.models import CurrentAccount, Customer
 from finance.models import CashExpense, CashSession, PaymentMethod
 from products.models import InventoryMovement, Product, ProductPrice
 
-from .models import Promotion, Sale, SaleDetail, SalePayment
+from .models import Promotion, Sale, SaleDetail, SaleLinePromotion, SalePayment, SalePromotion
+from .promotions.engine import CartLine, SaleContext, price_sale, spec_from_model
+from .promotions.loader import attach_relations, load_promotions
 
 QTY_PLACES = Decimal('0.001')
 MONEY = Decimal('0.01')
@@ -52,61 +54,25 @@ def _decimal(value, default='0'):
 
 def load_active_promotions(today):
     """
-    SPEC-FIX-25 R3: promociones vigentes con sus productos y categorías precargados
-    (3 consultas por venta en lugar de 2 por promoción y por renglón).
+    SPEC-FIX-25 R3 / SPEC-37: promociones vigentes con sus relaciones precargadas (sales/promotions/loader.py).
     """
-    promos = list(Promotion.objects.filter(active=True, start_date__lte=today, end_date__gte=today))
-    ids = [p.id for p in promos]
-    product_ids, category_ids = {}, {}
-    for promo_id, product_id in Promotion.products.through.objects.filter(promotion_id__in=ids).values_list('promotion_id', 'product_id'):
-        product_ids.setdefault(promo_id, set()).add(product_id)
-    for promo_id, category_id in Promotion.categories.through.objects.filter(promotion_id__in=ids).values_list('promotion_id', 'category_id'):
-        category_ids.setdefault(promo_id, set()).add(category_id)
-    for promo in promos:
-        promo.target_product_ids = product_ids.get(promo.id, set())
-        promo.target_category_ids = category_ids.get(promo.id, set())
-    return promos
+    return load_promotions(today)
 
 
 def price_line(product, qty, unit_price, active_promos, today):
     """
-    Precio de un renglón con las promociones vigentes. Devuelve (precio_unitario, subtotal, ahorro).
-    `active_promos` viene de load_active_promotions().
-
-    - PERCENT y DAY_DISCOUNT (el día que corresponde) descuentan sobre el precio unitario, en orden.
-    - FIXED_QTY (pack, p. ej. 2x1): cada pack completo cuesta fixed_price y lo que sobra se cobra al
-      precio unitario. El subtotal es exacto (3 de $800 con 2x1 = $1.600, no $1.599,99); el precio
-      unitario guardado es subtotal / cantidad redondeado.
-    Redondeo: mitad para arriba, a centavos.
-    La misma cuenta está en static/js/pos-pricing.js: si se cambia una, se cambia la otra.
+    Compatibilidad (stress y pruebas viejas): precio de un renglón solo, con las promociones automáticas
+    vigentes. Devuelve (precio_unitario, subtotal, ahorro). La cuenta está en sales/promotions/engine.py.
     """
-    qty = Decimal(qty).quantize(QTY_PLACES)
-    price = Decimal(unit_price)
-    weekday = today.weekday()
-    pack = None
-
-    for promo in active_promos:
-        is_target = product.id in promo.target_product_ids or (
-            product.category_id is not None and product.category_id in promo.target_category_ids
-        )
-        if not is_target:
-            continue
-
-        if promo.promo_type == 'PERCENT' or (promo.promo_type == 'DAY_DISCOUNT' and promo.day_of_week == weekday):
-            price -= price * (promo.discount_percentage / Decimal('100'))
-        elif promo.promo_type == 'FIXED_QTY' and promo.fixed_qty > 0 and qty >= promo.fixed_qty:
-            packs = qty // promo.fixed_qty
-            pack = (packs, qty - packs * promo.fixed_qty, promo.fixed_price)
-
-    if pack and qty > 0:
-        packs, rest, pack_price = pack
-        subtotal = (packs * pack_price + rest * price).quantize(MONEY, rounding=ROUND_HALF_UP)
-        unit = (subtotal / qty).quantize(MONEY, rounding=ROUND_HALF_UP)
-    else:
-        unit = price.quantize(MONEY, rounding=ROUND_HALF_UP)
-        subtotal = (unit * qty).quantize(MONEY, rounding=ROUND_HALF_UP)
-    savings = (Decimal(unit_price) * qty).quantize(MONEY, rounding=ROUND_HALF_UP) - subtotal
-    return unit, subtotal, savings
+    from datetime import datetime, time as dtime
+    line = CartLine(key=0, product_id=product.id, category_id=product.category_id,
+                    fractional=bool(getattr(product, 'is_fractional', False)),
+                    qty=Decimal(qty).quantize(QTY_PLACES), list_price=Decimal(unit_price))
+    when = datetime.combine(today, timezone.localtime().time()) if not isinstance(today, datetime) else today
+    result = price_sale([line], [spec_from_model(p, i + 1) for i, p in enumerate(active_promos)], SaleContext(when=when),
+                        with_available=False)
+    r = result.lines[0]
+    return r.unit, r.subtotal, r.savings
 
 
 def _apply_server_promotions(product, qty, unit_price, active_promos, today):
@@ -297,9 +263,14 @@ def _denied_text(code):
     return f"No tenés permiso para {CATALOG_BY_CODE[code].label.lower()}. Pedile al Dueño que lo habilite."
 
 
-def _missing_sale_capabilities(user, *, status, discount_amount, surcharge_amount, points_redeemed, payments):
+def _missing_sale_capabilities(user, *, status, discount_amount, surcharge_amount, points_redeemed, payments,
+                               chose_promos=False, removed_promos=False):
     """SPEC-33: funciones del POS que usa la venta y el usuario no tiene."""
     used = ['pos.vender']
+    if chose_promos:
+        used.append('pos.promo_elegir')
+    if removed_promos:
+        used.append('pos.promo_quitar')
     if discount_amount > 0 or surcharge_amount > 0:
         used.append('pos.descuento_recargo')
     if points_redeemed > 0:
@@ -745,11 +716,133 @@ def parse_client_uuid(value):
         raise SaleError("client_uuid inválido.")
 
 
+def _id_set(value):
+    if isinstance(value, str):
+        try:
+            value = json.loads(value) if value.strip() else []
+        except ValueError:
+            raise SaleError("Datos de promociones inválidos.")
+    try:
+        return {int(v) for v in (value or [])}
+    except (TypeError, ValueError):
+        raise SaleError("Datos de promociones inválidos.")
+
+
+def parse_chosen_promos(value):
+    """SPEC-37: [{'id': 3, 'proof': 'DNI 12.345.678'}] (lista o JSON) → {3: 'DNI 12.345.678'}."""
+    if value is None:
+        return {}
+    if isinstance(value, str):
+        try:
+            value = json.loads(value) if value.strip() else []
+        except ValueError:
+            raise SaleError("Datos de promociones inválidos.")
+    if not isinstance(value, (list, tuple)):
+        raise SaleError("Datos de promociones inválidos.")
+    chosen = {}
+    for entry in value:
+        if not isinstance(entry, dict):
+            raise SaleError("Datos de promociones inválidos.")
+        try:
+            pid = int(entry.get('id'))
+        except (TypeError, ValueError):
+            raise SaleError("Datos de promociones inválidos.")
+        chosen[pid] = str(entry.get('proof') or '').strip()[:120]
+    return chosen
+
+
+class _PromoList(list):
+    invalid = False
+
+
+def coupon_problem(promo, code, customer, day):
+    """Motivo por el que un cupón no se puede usar (None si se puede). Cuenta los usos en ventas no anuladas."""
+    if promo is None or promo.promo_type != 'COUPON':
+        return f"El cupón {code} no existe."
+    if not promo.active:
+        return f"El cupón {code} está desactivado."
+    if day < promo.start_date:
+        return f"Cupón válido desde el {promo.start_date:%d/%m}."
+    if day > promo.end_date:
+        return f"Cupón vencido el {promo.end_date:%d/%m}."
+    uses = SalePromotion.objects.filter(promotion=promo, sale__is_cancelled=False)
+    if promo.max_uses is not None and uses.count() >= promo.max_uses:
+        return f"El cupón {code} está agotado ({promo.max_uses} uso{'s' if promo.max_uses != 1 else ''})."
+    if promo.one_per_customer:
+        if not customer or is_default_customer(customer):
+            return f"El cupón {code} es de un uso por cliente: elegí el cliente antes de cobrar."
+        if uses.filter(customer=customer).exists():
+            return f"Este cliente ya usó el cupón {code}."
+    return None
+
+
+def _promotions_for_sale(day, chosen, coupon_code, customer, when, *, strict):
+    """
+    Promos vigentes del día más las elegidas y el cupón, validados. Con `strict` (venta con conexión) una
+    elegida inexistente o un cupón inválido rechaza la venta; sin `strict` se ignoran y la lista queda
+    marcada (invalid = True) para la revisión offline.
+    """
+    promos = _PromoList(load_promotions(day))
+    known = {p.id for p in promos}
+    missing = [pid for pid in chosen if pid not in known]
+    if missing:
+        extra = {p.id: p for p in Promotion.objects.filter(pk__in=missing)}
+        for pid in missing:
+            promo = extra.get(pid)
+            if promo is None or not promo.active:
+                if strict:
+                    raise SaleError(f"La promo elegida (#{pid}) no existe o está desactivada.")
+            elif strict:
+                raise SaleError(f"La promo «{promo.name}» no está vigente hoy.")
+            chosen.pop(pid, None)
+            promos.invalid = True
+    for promo in promos:
+        if promo.id in chosen and promo.mode != Promotion.MODE_CHOOSE:
+            chosen.pop(promo.id)
+    if coupon_code:
+        promo = Promotion.objects.select_for_update().filter(coupon_code__iexact=coupon_code).first()
+        problem = coupon_problem(promo, coupon_code, customer, day)
+        if problem:
+            if strict:
+                raise SaleError(problem)
+            return _invalid([p for p in promos if (p.coupon_code or '').upper() != coupon_code])
+    return promos
+
+
+def _invalid(promos):
+    result = _PromoList(promos)
+    result.invalid = True
+    return result
+
+
+def _record_promotions(sale, details, priced, ctx, coupon_code, customer):
+    """SPEC-37 §5.2: SaleLinePromotion por línea y promo; SalePromotion por promo (ticket, cupón, respaldo)."""
+    rows = []
+    for detail, line in zip(details, priced.lines):
+        for pid, amount in line.alloc.items():
+            if amount:
+                rows.append(SaleLinePromotion(sale=sale, detail=detail, promotion_id=pid, amount=amount))
+    SaleLinePromotion.objects.bulk_create(rows)
+    coupon_ids = set()
+    if ctx.coupons:
+        coupon_ids = set(Promotion.objects.filter(coupon_code__iexact=coupon_code).values_list('id', flat=True))
+    SalePromotion.objects.bulk_create([
+        SalePromotion(
+            sale=sale, promotion_id=pid, name=priced.names.get(pid, '')[:100], amount=amount,
+            chosen=pid in ctx.chosen or pid in coupon_ids, proof=ctx.chosen.get(pid, ''),
+            coupon_code=coupon_code if pid in coupon_ids else '',
+            customer=customer if customer and not is_default_customer(customer) else None,
+        )
+        for pid, amount in priced.per_promo.items()
+    ])
+
+
 def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_id=None, price_list_id=None,
                 discount_amount=0, surcharge_amount=0, points_redeemed=0,
                 client_uuid=None, client_created_at=None, status=Sale.STATUS_COMPLETED, offline=False,
                 verified_context=None, client_total=None, allow_stock_adjustment=False,
-                accept_declared_prices=False, valuation=None):
+                accept_declared_prices=False, valuation=None, chosen_promos=None, coupon_code=None,
+                removed_promos=None):
     """
     Registra una venta completa (o un apartado con seña). Idempotente por `client_uuid`.
     `payments` (SPEC-POS-08) tiene prioridad; si no llega, se cobra todo con `payment_method_id`.
@@ -759,6 +852,9 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
     `valuation` (SPEC-35, solo la sincronización offline clásica): {'client_time', 'catalog_stamp',
     'total_shown'} o {'legacy': True}. Valoriza con el precio, las promociones y el costo vigentes
     cuando se hizo la venta (pricing/offline.py). Las ventas con conexión no lo usan.
+    SPEC-37: `chosen_promos` ([{'id', 'proof'}] o JSON), `coupon_code` y `removed_promos` (automáticas
+    quitadas) son las promos que eligió el cajero. Se validan acá: con conexión, una que no vale rechaza la
+    venta con el motivo; offline, se graba sin ella y se marca para revisión (PROMO_NO_VALIDA).
     """
     # SPEC-33 §6: una venta ya hecha offline se acepta aunque después le hayan quitado el permiso
     require_action(user, 'sync_offline' if offline else 'sell')
@@ -826,10 +922,12 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
         if customer.points < points_redeemed:
             raise SaleError(f"El cliente no tiene suficientes puntos ({customer.points}).")
 
-    # Una venta offline se cobró con las promociones del día en que se hizo, no del día en que sincroniza
+    # Una venta offline se cobró con las promociones del momento en que se hizo, no del de la sincronización
     created_at = _parse_client_created_at(client_created_at)
-    promo_day = timezone.localtime(created_at).date() if created_at else timezone.localdate()
-    active_promos = load_active_promotions(promo_day)
+    promo_at = timezone.localtime(created_at) if created_at else timezone.localtime()
+    chosen = parse_chosen_promos(chosen_promos)
+    coupon_code = str(coupon_code or '').strip().upper()[:40]
+    removed = _id_set(removed_promos)
 
     try:
         with transaction.atomic():
@@ -854,14 +952,13 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                     reported_at, received=timezone.now(), session_start=session.start_date, catalog_at=catalog_at,
                 )
                 created_at = effective_at
-                promo_day = timezone.localtime(effective_at).date()
-                active_promos = load_active_promotions(promo_day)
+                promo_at = timezone.localtime(effective_at)
             line_costs = []
 
             sale_items = []
+            cart_lines = []
             total_items = Decimal('0.00')
             total_tax = Decimal('0.00')
-            total_promo_disc = Decimal('0.00')
 
             # Una sola instancia por producto: si el carrito trae varias líneas del mismo producto
             # (p. ej. una venta sincronizada desde el modo offline), cada descuento de stock parte
@@ -901,14 +998,49 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                     )
                     offline_flags += [f for f in line_flags if f not in offline_flags]
                 line_costs.append(line_cost)
-                price, subtotal, promo_savings = price_line(product, qty, original_price, active_promos, promo_day)
+                cart_lines.append(CartLine(key=len(cart_lines), product_id=product.id, category_id=product.category_id,
+                                           fractional=bool(product.is_fractional), qty=qty, list_price=original_price))
+                sale_items.append((product, qty))
+
+            # SPEC-37: promociones (automáticas y elegidas) con el motor único
+            # Solo los medios (y sus montos si es un pago mixto): con un medio, toda la venta va por él
+            early_payments = parse_payments(payments, payment_method_id, default_amount='1') if has_payment_input else []
+            itemized = len(early_payments) > 1
+            promo_ctx = SaleContext(
+                when=promo_at,
+                payments=[(m.id, a if itemized else None) for m, a, _ in early_payments],
+                chosen=dict(chosen), customer_group=(customer.promo_group if customer else '') or '',
+                removed=removed, adjust=surcharge_amount - discount_amount - points_discount,
+            )
+            promo_models = _promotions_for_sale(promo_at.date(), chosen, coupon_code, customer, promo_at,
+                                                strict=not offline)
+            if coupon_code and coupon_code in {(p.coupon_code or '').upper() for p in promo_models}:
+                promo_ctx.coupons = {coupon_code}
+            specs = [spec_from_model(p) for p in promo_models]
+            priced = price_sale(cart_lines, specs, promo_ctx, with_available=False)
+            if priced.dropped:
+                names = {p.id: p.name for p in promo_models}
+                if not offline:
+                    pid, reason = next(iter(priced.dropped.items()))
+                    raise SaleError(f"La promo «{names.get(pid, pid)}» {reason}.")
+                for pid in priced.dropped:
+                    promo_ctx.chosen.pop(pid, None)
+                    if pid in {p.id for p in promo_models if (p.coupon_code or '').upper() == coupon_code}:
+                        promo_ctx.coupons = set()
+                priced = price_sale(cart_lines, specs, promo_ctx, with_available=False)
+                offline_flags = offline_flags + ([FLAG_PROMO] if FLAG_PROMO not in offline_flags else [])
+            if getattr(promo_models, 'invalid', None):
+                offline_flags = offline_flags + ([FLAG_PROMO] if FLAG_PROMO not in offline_flags else [])
+            total_promo_disc = priced.savings
+            priced_items = []
+            for (product, qty), line in zip(sale_items, priced.lines):
+                subtotal = line.subtotal
                 tax_rate = product.tax_rate
                 tax_item = (subtotal - (subtotal / (1 + (tax_rate / 100)))).quantize(Decimal('0.01'))
-
                 total_items += subtotal
                 total_tax += tax_item
-                total_promo_disc += promo_savings
-                sale_items.append((product, qty, price, tax_rate, tax_item, subtotal))
+                priced_items.append((product, qty, line.unit, tax_rate, tax_item, subtotal))
+            sale_items = priced_items
 
             _check_manual_discount(user, discount_amount, total_items)
             final_total = total_items - discount_amount - points_discount + surcharge_amount
@@ -929,6 +1061,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
             revoked = _missing_sale_capabilities(
                 user, status=status, discount_amount=discount_amount, surcharge_amount=surcharge_amount,
                 points_redeemed=points_redeemed, payments=parsed_payments,
+                chose_promos=bool(promo_ctx.chosen or promo_ctx.coupons), removed_promos=bool(removed),
             )
             if revoked and not offline:
                 raise SaleError(_denied_text(revoked[0]))
@@ -973,7 +1106,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 ActivityLog.objects.create(
                     user=user, module='Ventas', action='VENTA_OFFLINE_REVALORIZADA',
                     details=(f"Venta #{sale.id} | Marcas: {', '.join(offline_flags)} | Hora informada: "
-                             f"{reported_at.isoformat() if reported_at else '-'} | Hora usada: {created_at.isoformat()} | "
+                             f"{reported_at.isoformat() if reported_at else '-'} | Hora usada: {created_at.isoformat() if created_at else '-'} | "
                              f"Total grabado ${final_total} | Diferencia con lo mostrado: ${total_diff if total_diff is not None else '-'}"),
                 )
 
@@ -1007,6 +1140,7 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
             # Después del canje de puntos: _register_payments relee el cliente con bloqueo
             _register_payments(sale, parsed_payments, session, user)
 
+            details = []
             for (product, qty, price, tax_rate, tax_item, subtotal), line_cost in zip(sale_items, line_costs):
                 detail = SaleDetail(
                     sale=sale,
@@ -1022,7 +1156,9 @@ def create_sale(*, user, cart, payment_method_id=None, payments=None, customer_i
                 )
                 detail.keep_subtotal = True
                 detail.save()
+                details.append(detail)
                 apply_stock_for_sale(product, qty, sale, user)
+            _record_promotions(sale, details, priced, promo_ctx, coupon_code, customer)
     except IntegrityError:
         # Carrera por el mismo client_uuid (p. ej. reintento durante un micro-corte)
         if client_uuid:

@@ -165,6 +165,22 @@ def commercial_payload(raw):
     points = str(raw.get('points_redeemed', 0))
     if not re.fullmatch(r'[0-9]{1,9}', points):
         raise ValueError
+    # SPEC-37: promos elegidas en el cobro, cupón y automáticas quitadas
+    chosen = raw.get('chosen_promos') or []
+    if not isinstance(chosen, list) or len(chosen) > 20:
+        raise ValueError
+    chosen_rows = []
+    for entry in chosen:
+        proof = entry.get('proof', '') if isinstance(entry, dict) else None
+        if not isinstance(proof, str) or len(proof) > 120:
+            raise ValueError
+        chosen_rows.append({'id': identifier(entry['id']), 'proof': proof})
+    coupon = raw.get('coupon_code') or ''
+    if not isinstance(coupon, str) or not re.fullmatch(r'[A-Za-z0-9_-]{0,40}', coupon):
+        raise ValueError
+    removed = raw.get('removed_promos') or []
+    if not isinstance(removed, list) or len(removed) > 20:
+        raise ValueError
     return {
         'items': rows, 'payments': payment_rows,
         'client_total': amount(raw['client_total']),
@@ -173,6 +189,7 @@ def commercial_payload(raw):
         'discount_amount': amount(raw.get('discount_amount', 0)),
         'surcharge_amount': amount(raw.get('surcharge_amount', 0)),
         'points_redeemed': int(points), 'sale_status': status, 'created_at_client': date,
+        'chosen_promos': chosen_rows, 'coupon_code': coupon.upper(), 'removed_promos': [identifier(x) for x in removed],
     }
 
 
@@ -292,6 +309,8 @@ def _register(context, op_id, payload, *, live=False, accept=False):
         client_uuid=op_id, verified_context=context, client_total=Decimal(payload['client_total']),
         allow_stock_adjustment=True, offline=not live,
         accept_declared_prices=accept,
+        chosen_promos=payload.get('chosen_promos') or [], coupon_code=payload.get('coupon_code') or '',
+        removed_promos=payload.get('removed_promos') or [],
         client_created_at=(payload.get('created_at_client') or None) if accept else None,
     )
     return sale

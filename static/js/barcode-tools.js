@@ -11,7 +11,8 @@
     const ZXING_URL = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
     // Auditoría 12-11 §10: integridad SRI; si el CDN sirve otro archivo, el navegador no lo ejecuta
     const ZXING_SRI = 'sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkMYXOg9+n6sB';
-    const NATIVE_FORMATS = ['ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e'];
+    // SPEC-37: qr_code para los cupones impresos con QR
+    const NATIVE_FORMATS = ['ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e', 'qr_code'];
     const REPEAT_WINDOW_MS = 1500;
 
     // SPEC-32: un código escaneado coincide con un SKU sin distinguir mayúsculas (bsa-0015 = BSA-0015)
@@ -193,7 +194,7 @@
                 const hints = new Map();
                 hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [
                     Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.CODE_128,
-                    Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E,
+                    Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.QR_CODE,
                 ]);
                 reader = new Z.BrowserMultiFormatReader(hints);
                 reader.decodeFromStream(stream, video, (result) => { if (result) handle(result.getText()); });

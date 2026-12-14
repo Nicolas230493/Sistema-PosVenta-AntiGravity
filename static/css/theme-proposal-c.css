@@ -1015,3 +1015,19 @@ html.pos-kiosk .kiosk-btn .kiosk-off { display: none; }
 .pos-pay .modal-footer > form { display: flex; align-items: stretch; gap: .6rem; width: 100%; margin: 0; }
 .pos-pay .pos-pay-back { flex: 0 0 auto; white-space: nowrap; }
 .pos-pay .pos-confirm.btn { flex: 1 1 auto; position: relative; min-height: clamp(52px, 7vh, 60px); padding-inline: 3.25rem; line-height: 1.15; }
+
+/* SPEC-37 §4.1: panel "Promos y descuentos" dentro del cobro (sin ventana emergente) */
+.pos-promos { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); margin: .5rem 0; }
+.pos-promos-toggle { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: var(--touch); padding: 0 .7rem; border: 0; background: transparent; color: var(--text); font-weight: 600; text-align: left; }
+.pos-promos-toggle > span:nth-of-type(1) { flex-grow: 1; }
+.pos-promos-toggle[aria-expanded="true"] { border-bottom: 1px solid var(--line); }
+.pos-promos-body { padding: .5rem .7rem .7rem; display: grid; gap: .35rem; }
+.pos-promos-title { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-top: .35rem; }
+.pos-promo-row { display: flex; align-items: center; gap: .5rem; min-height: var(--touch); flex-wrap: wrap; }
+.pos-promo-row .btn { min-height: 40px; }
+.pos-promo-row input { flex: 1 1 12rem; min-height: 40px; }
+.pos-promo-pick { display: flex; align-items: center; gap: .5rem; width: 100%; min-height: var(--touch); padding: .3rem .7rem; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+.pos-promo-pick:hover, .pos-promo-pick:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.pos-promo-pick .num { color: var(--ok-text); font-weight: 700; }
+.pos-promos-coupon { display: flex; gap: .4rem; margin-top: .35rem; }
+.pos-promos-coupon .form-control, .pos-promos-coupon .btn { min-height: var(--touch); }

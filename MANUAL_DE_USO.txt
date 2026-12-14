@@ -152,6 +152,8 @@ VALORES DE FÁBRICA (C = Cajero, E = Encargado; ⚠ = pide confirmación)
     Cobrar con Cuenta Corriente (fiado)           sí   sí   C, E
     Canjear puntos                                sí   sí   C, E
     Pedidos con seña (crear y entregar)           sí   sí   C, E
+    Aplicar promos "Para elegir" en el cobro      sí   sí   C, E
+    Quitar una promo automática de una venta ⚠    no   no   solo E
     Ver historial de ventas                       sí   sí   C, E
     Anular ventas ⚠                               no   sí   C, E
     Devoluciones parciales ⚠                      no   sí   C, E
@@ -184,6 +186,9 @@ VALORES DE FÁBRICA (C = Cajero, E = Encargado; ⚠ = pide confirmación)
   Precios
     Cambiar precio de venta y costo ⚠             no   no   solo E
     Gestionar listas de precios ⚠                 no   no   solo E
+  Promociones
+    Ver la pantalla de Promociones                no   sí   C, E
+    Crear, editar, duplicar y desactivar ⚠        no   no   solo E
   Informes
     Informes / BI ⚠                               no   no   solo E
     Ganancia Neta ⚠                               no   no   solo E
@@ -374,17 +379,36 @@ COBRO
   - El total se achica solo para que montos grandes no se corten.
   - Cuenta Corriente (fiado): respeta el límite de crédito del cliente.
   - Descuento manual o recargo.
-  - Las promociones vigentes se aplican solas (sección 16).
+  - Las promociones automáticas se aplican solas (sección 16).
+  ★ PROMOS Y DESCUENTOS (fila 🏷️ del cobro, o la tecla P con el cobro
+    abierto): se abre una lista en el mismo panel con
+      · "Aplicadas automáticamente": las que se aplicaron solas, con su
+        importe (quitarlas necesita el permiso "Quitar una promo
+        automática").
+      · "Para elegir": solo las que aplican a ESTA venta (productos del
+        carrito, día, horario, medio de pago y cliente), con cuánto ahorra
+        cada una ("Jubilados 10 % → −$1.250"). Un toque la aplica y otro
+        la quita. Las de grupo pueden pedir un dato de respaldo (ej.:
+        "DNI 12.345.678"), que queda guardado en la venta.
+      · "Código de cupón": se tipea o se escanea (lector o cámara; el
+        cupón impreso puede tener código de barras o QR). Si no sirve,
+        dice por qué ("Cupón vencido el 10/12").
+    Una promo por medio de pago se quita sola, con aviso, si se cambia el
+    medio. En un pago mixto descuenta solo sobre lo pagado con ese medio.
+  - El desglose del cobro muestra cada promo por nombre.
 
 TICKET
   ★ Ticket térmico ESC/POS de 58 u 80 mm (el ancho se recuerda en cada
     equipo), se imprime automáticamente. También ticket PDF y envío por
     WhatsApp al cliente.
+  ★ Cada promo sale por nombre con su importe ("2x1 Bebidas −$2.700") y al
+    final "Ahorraste $X" (promos más descuento manual).
 
 ATAJOS DE TECLADO
     F2  → ir al buscador
     F9  → abrir el cobro; con el cobro abierto, confirmar la venta
     ← → → en el cobro, cambiar el medio de pago
+    P   → en el cobro, abrir o cerrar "Promos y descuentos"
     Esc → limpiar búsqueda; en el cobro, volver a la venta
 
 En celular aparece un botón flotante de "carrito".
@@ -831,18 +855,103 @@ LISTAS DE PRECIOS
 ======================================================================
 16. PROMOCIONES Y LIQUIDACIÓN POR VENCIMIENTO
 ======================================================================
-Tipos de promoción (se cargan en el Admin, por producto o categoría, con
-fechas de inicio y fin):
-  - Descuento porcentual (%)
-  - Precio fijo por cantidad (2x1, 3 por $X)
-  - Descuento por día de la semana
-★ Se aplican solas en el servidor al vender (también a ventas offline).
+Menú → Promociones (SPEC-37). La ve quien tenga "Ver la pantalla de
+Promociones" (de fábrica: Encargado, Dueño y Superadmin); crear y editar
+es del Dueño y el Superadmin, y se le puede dar al Encargado.
+
+LISTADO
+  Pestañas: Vigentes hoy · Programadas · Vencidas · Desactivadas.
+  Cada tarjeta muestra el tipo, a qué aplica, las fechas, si es
+  Automática o Para elegir, y cuántas ventas la usaron y cuánto
+  descuento dio (ventas no anuladas). Buscador por nombre, producto,
+  SKU, código de barras o cupón, y filtro por tipo.
+  Acciones: Ventas (las que la usaron), Editar, Duplicar ("repetir la
+  promo del mes pasado": la copia queda desactivada, con " (copia)") y
+  Activar / Desactivar. Las de liquidación por vencimiento llevan la
+  etiqueta "Liquidación".
+
+NUEVA PROMOCIÓN: se elige el tipo en la galería
+  Tipo                    Ejemplo                            Modo
+  % de descuento          15 % en Lácteos                    Automática
+  Pack / N por $X         3 por $5.000                       Automática
+  2x1 / 3x2 (N×M)         Llevá 3, pagá 2 (precio solo)      Automática
+  2da unidad al X %       2da al 50 %                        Automática
+  Día de la semana        Martes 10 % en Panadería           Automática
+  Horario (happy hour)    De 18 a 20 h, 20 % en Facturas     Automática
+  Precio especial         Coca 1,5 L a $2.200 esta semana    Automática
+  Combo                   Pollo + papas + gaseosa $9.900     Automática
+  Por medio de pago       10 % pagando con Mercado Pago      Para elegir*
+  Descuento de grupo      Jubilados 10 % los miércoles       Para elegir
+  Cupón                   Código VERANO10: 10 %              Para elegir
+  Por monto de compra     Superando $30.000, 5 % en todo     Automática
+  * La de medio de pago también puede ser automática: se aplica sola
+    cuando se cobra con ese medio.
+
+EL FORMULARIO (igual para todos; cambian los valores del tipo)
+  - Nombre: sale en el ticket.
+  - Qué incluye: categorías, productos sueltos (buscador por nombre,
+    SKU BSA-0015 o código de barras) o Todo el negocio. Opcional:
+    productos excluidos ("todo Bebidas menos la 7Up").
+  - Vigencia: desde / hasta (por día), y si el tipo lo usa, horario
+    (de 18:00 a 20:00 incluye las 19:59 y no las 20:00) y días.
+  - Modo: Automática o Para elegir en el POS.
+  - Límites: tope de descuento por venta, usos totales, un uso por
+    cliente. Combinable sí/no.
+  - Vista previa en vivo: "Ejemplo: 3 × 7Up 1.5 L ($2.700 c/u) = $8.100
+    → con la promo $5.400, ahorro $2.700".
+  ! Pack, 2x1, 2da unidad y combo solo con productos por unidad: el
+    formulario avisa si hay uno por kg, litro o metro. Para pesables usá
+    un % de descuento.
+  - Al guardar avisa si un producto ya tiene otra promo en esas fechas
+    ("La 7Up ya tiene «2x1 Bebidas»"). Es un aviso: no bloquea.
+
+ORDEN DEL CÁLCULO (cuando se juntan varias)
+  1. Precio especial: reemplaza el precio de lista (o de la lista del
+     cliente) si es menor.
+  2. Packs, N×M, 2da unidad y combos. Si compiten por el mismo producto
+     se usa el que MÁS ahorra. Lo que no completa un pack se cobra a
+     precio normal (3 alfajores de $800 con 2x1 = $1.600).
+  3. Porcentajes (automáticos y elegidos): uno sobre otro, en cascada
+     (−10 % y −20 % = −28 %), sobre las unidades que no entraron en un
+     pack. Una promo NO combinable se aplica sola si ahorra más que la
+     suma de las otras.
+  4. Por monto de compra y por medio de pago: sobre el subtotal ya
+     descontado.
+  5. Canje de puntos y descuento manual del cajero, al final.
+  - Ninguna línea queda por debajo de $0. El tope por venta se respeta
+    en cada promo.
+  - Cada descuento se guarda por línea y por promo (para los reportes).
+  ★ El servidor recalcula todo, también offline: una venta sin conexión
+    lleva las promos (y el horario) del momento en que se hizo. Una promo
+    elegida que no vale se rechaza con el motivo; si la venta era
+    offline, se graba sin ella y queda marcada para revisión.
+
+CUPONES
+  Se valida la vigencia, los usos que quedan y el uso por cliente (para
+  "un uso por cliente" hay que elegir el cliente). Anular la venta
+  devuelve el uso.
+
+DESCUENTO DE GRUPO
+  Puede pedir un dato de respaldo (texto libre: "DNI 12.345.678") que
+  queda en la venta. Si se marca "Solo clientes de ese grupo", solo
+  aparece cuando el cliente tiene ese grupo en su ficha (Clientes →
+  Grupo de descuento).
+
+RESULTADOS (Promociones → Resultados)
+  Por promo y rango de fechas: ventas, unidades, descuento total, venta
+  total con la promo y margen con el costo congelado de cada venta.
+  Las anuladas no cuentan. El Dashboard muestra 🏷️ Promociones Activas y
+  "Promos que vencen esta semana".
 
 ★ LIQUIDACIÓN POR VENCIMIENTO
   El Dashboard lista los productos vencidos o por vencer (según los días
   de alerta) con botones -10 / -20 / -30 / -50 %. Crea una promoción
-  "Liquidación por vencimiento" válida hasta la fecha de vencimiento.
+  "Liquidación por vencimiento" válida hasta la fecha de vencimiento,
+  que aparece en Promociones con la etiqueta "Liquidación".
   El precio de lista NO se toca.
+
+★ El Admin de Django (Superadmin) sigue teniendo las promociones, con los
+  mismos campos.
 
 
 ======================================================================
@@ -1112,6 +1221,26 @@ R: Algún producto del lote tuvo otro cambio de precio después (desde la
    ficha u otro lote), o una compra le cambió el costo si el lote tocó
    el costo. La pantalla dice cuáles. Una venta no bloquea: no cambia el
    precio. Y un lote se deshace una sola vez.
+
+P: ¿Por qué no se aplicó la promo?
+R: Revisar en Promociones que esté en "Vigentes hoy" y activa; que el
+   producto esté incluido y no excluido; el día y el horario; que sea
+   Automática (las "Para elegir" se tocan en el cobro: F9 → Promos y
+   descuentos); el medio de pago si es por medio de pago; y si es no
+   combinable, que no haya otra que ahorre más. En los packs, que la
+   cantidad alcance (2x1 necesita 2 unidades).
+
+P: ¿Cómo hago un 2x1?
+R: Promociones → Nueva promoción → "2x1 / 3x2 (N×M)" → Llevá 2, pagá 1
+   → elegir los productos o la categoría y las fechas → Guardar. El
+   precio se calcula solo. Solo productos por unidad.
+
+P: ¿Cómo cargo una promo bancaria?
+R: Promociones → Nueva promoción → "Por medio de pago" → el % y el
+   medio (ej.: Mercado Pago). Para elegir: el cajero la toca en el cobro.
+   Automática: se aplica sola al cobrar con ese medio. Si el cliente
+   paga una parte en efectivo, el descuento es solo sobre lo pagado con
+   la tarjeta o billetera.
 
 P: El arqueo dio faltante y hubo ventas sin conexión, ¿qué reviso?
 R: Abrí el reporte de cierre del turno (Dueño o Superadmin): la sección

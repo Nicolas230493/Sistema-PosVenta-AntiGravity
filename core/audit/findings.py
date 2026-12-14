@@ -66,6 +66,52 @@ ACCEPTED = [
                    'campo indica que son unidades enteras. Para pesables se usa descuento porcentual.'),
     },
     {
+        'code': 'L2-TRUNCA',
+        'file': 'sales/models.py',
+        'detail_contains': 'pay_qty = models.PositiveIntegerField',
+        'reason': ('Revisado 14-12 (SPEC-37): cantidades de un pack, N×M o combo, que por definición son unidades '
+                   'enteras ("llevá 3, pagá 2"). El formulario, el Admin y el modelo rechazan esas promos con '
+                   'productos por kg, litro o metro.'),
+    },
+    {
+        'code': 'L2-TRUNCA',
+        'file': 'sales/models.py',
+        'detail_contains': 'quantity = models.PositiveIntegerField(default=1, verbose_name="Cantidad")',
+        'reason': ('Revisado 14-12 (SPEC-37): cantidades de un pack, N×M o combo, que por definición son unidades '
+                   'enteras ("llevá 3, pagá 2"). El formulario, el Admin y el modelo rechazan esas promos con '
+                   'productos por kg, litro o metro.'),
+    },
+    {
+        'code': 'L2-TRUNCA',
+        'file': 'sales/promotions/engine.py',
+        'detail_contains': "qty=int(get('fixed_qty') or 0), pay=int(get('pay_qty') or 0)",
+        'reason': ('Revisado 14-12 (SPEC-37): cantidades de un pack, N×M o combo, que por definición son unidades '
+                   'enteras ("llevá 3, pagá 2"). El formulario, el Admin y el modelo rechazan esas promos con '
+                   'productos por kg, litro o metro.'),
+    },
+    {
+        'code': 'L2-TRUNCA',
+        'file': 'sales/promotions/forms.py',
+        'detail_contains': "int(row['qty'])",
+        'reason': ('Revisado 14-12 (SPEC-37): cantidades de un pack, N×M o combo, que por definición son unidades '
+                   'enteras ("llevá 3, pagá 2"). El formulario, el Admin y el modelo rechazan esas promos con '
+                   'productos por kg, litro o metro.'),
+    },
+    {
+        'code': 'L2-TRUNCA',
+        'file': 'static/js/pos-pricing.js',
+        'detail_contains': 'Math.trunc(Number(promo.fixed_qty) || 0)',
+        'reason': ('Revisado 14-12 (SPEC-37): cantidades de un pack, N×M o combo, que por definición son unidades '
+                   'enteras ("llevá 3, pagá 2"). El formulario, el Admin y el modelo rechazan esas promos con '
+                   'productos por kg, litro o metro.'),
+    },
+    {
+        'code': 'L2-TRUNCA',
+        'file': 'sales/promotions/views.py',
+        'detail_contains': 'return str(int(qty)) if qty == qty.to_integral_value()',
+        'reason': 'Revisado 14-12 (SPEC-37): solo da formato al texto de la vista previa; int() se usa cuando la cantidad ya es entera.',
+    },
+    {
         'code': 'L5-CAJA-CERRADA-COLA',
         'file': 'sales/services.py',
         'detail_contains': 'No hay una caja abierta',

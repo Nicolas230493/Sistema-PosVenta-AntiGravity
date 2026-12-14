@@ -130,6 +130,7 @@
                                 data-balance="{{ customer.balance|unlocalize }}"
                                 data-price-list="{{ customer.price_list_id|default:'default' }}"
                                 data-points="{{ customer.points|unlocalize }}"
+                                data-promo-group="{{ customer.promo_group }}"
                                 {% if customer.id == default_customer.id %}selected{% endif %}>
                             {{ customer.full_name }} {% if customer.balance > 0 %}(Deuda: ${{ customer.balance }}){% endif %}
                         </option>
@@ -227,6 +228,29 @@
                 </div>
                 <div class="pos-breakdown d-none" id="pos-breakdown"></div>
 
+                {% if pos_can.promo_elegir %}
+                <!-- SPEC-37 §4.1: promos "Para elegir" que aplican a esta venta, cupón y las automáticas aplicadas -->
+                <div class="pos-promos" id="promo-panel-row" data-cap="pos.promo_elegir">
+                    <button type="button" class="pos-promos-toggle" id="promo-toggle" aria-expanded="false" aria-controls="promo-panel">
+                        <i class="bi bi-tags" aria-hidden="true"></i><span>🏷️ Promos y descuentos</span>
+                        <span class="chip num" id="promo-count"></span>
+                        <span class="kbd d-none d-md-inline" aria-label="Atajo P">P</span>
+                    </button>
+                    <div class="pos-promos-body" id="promo-panel" hidden>
+                        <div id="promo-auto"></div>
+                        <div id="promo-chosen"></div>
+                        <div id="promo-available"></div>
+                        <div class="pos-promos-coupon">
+                            <label for="coupon-input" class="visually-hidden">Código de cupón</label>
+                            <input type="text" id="coupon-input" class="form-control" autocomplete="off" maxlength="40" placeholder="Código de cupón (tipeá o escaneá)">
+                            <button type="button" class="btn btn-outline-primary" id="coupon-apply">Aplicar</button>
+                            <button type="button" class="btn btn-outline-secondary" id="coupon-scan" title="Leer el código con la cámara" aria-label="Leer el cupón con la cámara"><i class="bi bi-camera"></i></button>
+                        </div>
+                        <div class="small" id="promo-msg" aria-live="polite"></div>
+                    </div>
+                </div>
+                {% endif %}
+
                 <!-- Cobro (SPEC-POS-08 §8.1). SPEC-POS-UI-29 §29.1: fila de 3 medios frecuentes + fila de secundarios y Pago mixto -->
                 <div>
                     <div class="pay-grid" id="quick-pay" role="group" aria-label="Medios de pago frecuentes"></div>
@@ -277,6 +301,9 @@
                     <input type="hidden" name="payment_method" id="form-payment-method">
                     <input type="hidden" name="payments_data" id="form-payments-data">
                     <input type="hidden" name="sale_status" id="form-sale-status" value="COMPLETED">
+                    <input type="hidden" name="chosen_promos" id="form-chosen-promos" value="[]">
+                    <input type="hidden" name="coupon_code" id="form-coupon-code" value="">
+                    <input type="hidden" name="removed_promos" id="form-removed-promos" value="[]">
                     <button type="button" class="btn btn-outline-secondary pos-pay-back" data-bs-dismiss="modal">
                         <i class="bi bi-arrow-left me-1"></i>Volver<span class="kbd ms-2 d-none d-md-inline">Esc</span>
                     </button>
@@ -528,10 +555,12 @@
     function hasActivePromo(btn, today) {
         const productId = Number(btn.dataset.id);
         const categoryId = btn.dataset.categoryId === '' ? null : Number(btn.dataset.categoryId);
+        // SPEC-37: solo las automáticas por producto o categoría (las de toda la venta no marcan productos)
         return promotions.some(promo => {
-            if (promo.start && today.iso < promo.start) return false;
-            if (promo.end && today.iso > promo.end) return false;
-            if (promo.type === 'DAY_DISCOUNT' && Number(promo.day) !== today.weekday) return false;
+            if (promo.mode === 'CHOOSE' || promo.type === 'COUPON' || promo.all) return false;
+            if (!ImpulsoPricing.isCurrent(promo, { ...today, time: ImpulsoPricing.localNow().time })) return false;
+            if ((promo.excluded_ids || []).includes(productId)) return false;
+            if (promo.type === 'COMBO') return (promo.combo || []).some(([pid]) => Number(pid) === productId);
             return (promo.product_ids || []).includes(productId)
                 || (categoryId != null && (promo.category_ids || []).includes(categoryId));
         });
@@ -759,19 +788,86 @@
         if (e.target.matches('.qty-input') && e.key === 'Enter') { e.preventDefault(); e.target.blur(); skuScanner.focus(); }
     });
 
-    // Promociones: misma cuenta que el servidor (static/js/pos-pricing.js ↔ sales/services.price_line).
-    // Tipos: PERCENT, DAY_DISCOUNT y FIXED_QTY, por producto o por categoría (promo.category_ids).
+    // ---------- SPEC-37: promociones (static/js/pos-pricing.js ↔ sales/promotions/engine.py) ----------
+    // Automáticas: se aplican solas. Para elegir: el cajero las toca en el cobro (panel "Promos y descuentos").
+    let chosenPromos = {};          // { id: dato de respaldo }
+    let couponCode = '';
+    let couponExtra = null;         // cupón validado online que no estaba en la lista del POS
+    const removedPromos = new Set();
+    let lastPriced = null;
+    let promoPanelOpen = false;
+    let updating = false;
+    const promoById = new Map(promotions.map((p) => [Number(p.id), p]));
+    const hasPaymentPromos = () => allPromotions().some((p) => p.type === 'PAYMENT_METHOD');
+    const allPromotions = () => (couponExtra && !promoById.has(Number(couponExtra.id)) ? [...promotions, couponExtra] : promotions);
+    const promoName = (id) => (promoById.get(Number(id)) || (couponExtra && Number(couponExtra.id) === Number(id) ? couponExtra : {})).name || 'Promo';
+
+    function customerGroup() {
+        const opt = customerSelect.options[customerSelect.selectedIndex];
+        return opt ? (opt.dataset.promoGroup || '') : '';
+    }
+
+    function promoContext(extraCents) {
+        const itemized = payments.length > 1;
+        return {
+            now: ImpulsoPricing.localNow(),
+            payments: payments.filter((p) => p.method_id).map((p) => [String(p.method_id), itemized ? (parseFloat(p.amount) || 0).toFixed(2) : null]),
+            chosen: chosenPromos, coupons: couponCode ? [couponCode] : [], customerGroup: customerGroup(),
+            removed: [...removedPromos], adjust: (Number(extraCents) / 100).toFixed(2),
+        };
+    }
+
+    function serializePromos() {
+        document.getElementById('form-chosen-promos').value = JSON.stringify(Object.entries(chosenPromos).map(([id, proof]) => ({ id: Number(id), proof })));
+        document.getElementById('form-coupon-code').value = couponCode;
+        document.getElementById('form-removed-promos').value = JSON.stringify([...removedPromos]);
+    }
+
+    function priceCart(extraCents) {
+        const lines = cart.map((item) => ({ productId: item.id, categoryId: item.category_id, fractional: Boolean(item.fractional), price: item.price, qty: itemQuantity(item) }));
+        let priced = ImpulsoPricing.priceSale(lines, allPromotions(), promoContext(extraCents));
+        // Una promo elegida que dejó de aplicar (cambió el medio de pago, el carrito o la hora) se quita sola con aviso
+        const dropped = Object.keys(priced.dropped);
+        if (dropped.length) {
+            dropped.forEach((id) => {
+                const promo = promoById.get(Number(id)) || couponExtra || {};
+                if (promo.type === 'COUPON' && couponCode) { couponCode = ''; couponExtra = null; }
+                delete chosenPromos[id];
+                feedback(`Se quitó «${promoName(id)}»: ${priced.dropped[id]}.`, 'warn');
+            });
+            priced = ImpulsoPricing.priceSale(lines, allPromotions(), promoContext(extraCents));
+        }
+        return priced;
+    }
+
     function updateCart() {
         let itemsCents = 0n;
         let promoCents = 0n;
         const rows = [];
-        const today = ImpulsoPricing.localToday();
+        // Descuento, puntos y recargo a centavos, como el servidor
+        const centsOf = (value) => ImpulsoPricing.toCents(ImpulsoPricing.toFixed(value || 0));
+        const discountCents = centsOf(document.getElementById('discount-input').value);
+        const pointsCents = centsOf(pointsDiscountInput.value);
+        const surchargeCents = centsOf(document.getElementById('surcharge-input').value);
+        const extraCents = surchargeCents - discountCents - pointsCents;
+        let priced = priceCart(extraCents);
+        // Pago mixto con promo por medio de pago: el descuento depende de los montos, y el último medio
+        // completa el total; se recalcula hasta que quede estable (como lo recalcula el servidor)
+        if (payments.length > 1 && hasPaymentPromos() && saleMode === 'COMPLETED') {
+            for (let i = 0; i < 4; i++) {
+                const total = priced.totalCents + extraCents;
+                currentTotal = Math.max(0, ImpulsoPricing.centsToNumber(total));
+                autofillPayments();
+                const again = priceCart(extraCents);
+                if (again.totalCents === priced.totalCents) break;
+                priced = again;
+            }
+        }
+        lastPriced = priced;
 
         cart.forEach((item, index) => {
             const quantity = itemQuantity(item);
-            const line = ImpulsoPricing.priceLine(
-                { productId: item.id, categoryId: item.category_id, price: item.price, qty: quantity },
-                promotions, today);
+            const line = priced.lines[index];
             const itemPrice = ImpulsoPricing.centsToNumber(line.unitCents);
             const lineTotal = ImpulsoPricing.centsToNumber(line.subtotalCents);
             const promoApplied = line.labels.map(label => `<span class="promo-flag">${escapeHtml(label)}</span>`).join('');
@@ -813,11 +909,6 @@
         if (fresh) fresh.scrollIntoView({ block: 'nearest' });
         lastAddedId = null;
 
-        // Descuento, puntos y recargo a centavos, como el servidor
-        const centsOf = (value) => ImpulsoPricing.toCents(ImpulsoPricing.toFixed(value || 0));
-        const discountCents = centsOf(document.getElementById('discount-input').value);
-        const pointsCents = centsOf(pointsDiscountInput.value);
-        const surchargeCents = centsOf(document.getElementById('surcharge-input').value);
         const totalCents = itemsCents - discountCents - pointsCents + surchargeCents;
         const subtotal_items = ImpulsoPricing.centsToNumber(itemsCents);
         const promoTotal = ImpulsoPricing.centsToNumber(promoCents);
@@ -837,12 +928,13 @@
         // Desglose solo cuando hay algo que explicar
         const breakdown = document.getElementById('pos-breakdown');
         const parts = [];
-        if (promoTotal > 0.004) parts.push(['Promociones', -promoTotal]);
+        // SPEC-37 §4.3: cada promo por nombre
+        priced.perPromo.forEach((value, id) => { if (value > 0n) parts.push([promoName(id), -ImpulsoPricing.centsToNumber(value)]); });
         if (discount) parts.push(['Descuento', -discount]);
         if (pointsDiscount) parts.push(['Puntos', -pointsDiscount]);
         if (surcharge) parts.push(['Recargo', surcharge]);
         if (parts.length) parts.unshift(['Subtotal', subtotal_items + promoTotal]);
-        breakdown.innerHTML = parts.map(([label, value]) => `<div><span>${label}</span><span class="num">${value < 0 ? '−' : ''}${fmtMoney(Math.abs(value))}</span></div>`).join('');
+        breakdown.innerHTML = parts.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><span class="num">${value < 0 ? '−' : ''}${fmtMoney(Math.abs(value))}</span></div>`).join('');
         breakdown.classList.toggle('d-none', !parts.length);
 
         // SPEC-POS-UI-31: resumen sobre el total del carrito (el detalle está en el panel de cobro)
@@ -856,12 +948,150 @@
         cartAdjust.classList.toggle('is-surcharge', adjustCents > 0n);
         document.getElementById('mobile-cart-text').textContent = units ? `${units} ítem${units > 1 ? 's' : ''} · ${fmtMoney(currentTotal)}` : 'Carrito vacío';
 
-        renderPayments();
+        updating = true;
+        try { renderPayments(); } finally { updating = false; }
+        serializePromos();
+        renderPromoPanel();
         document.getElementById('cart-data').value = JSON.stringify(cart);
 
         document.getElementById('form-points-redeemed').value = document.getElementById('points-to-redeem').value || 0;
         document.getElementById('form-points-discount').value = pointsDiscount;
     }
+
+    // ---------- SPEC-37 §4.1: panel "Promos y descuentos" del cobro ----------
+    const promoPanel = document.getElementById('promo-panel');
+    const promoToggle = document.getElementById('promo-toggle');
+    const promoMsg = document.getElementById('promo-msg');
+    let proofFor = null;    // promo esperando el dato de respaldo
+
+    function promoMessage(text, kind) {
+        if (!promoMsg) return;
+        promoMsg.className = 'small mt-1 ' + (kind === 'error' ? 'text-danger' : kind === 'ok' ? 'text-ok' : 'text-muted');
+        promoMsg.textContent = text || '';
+    }
+
+    function setPromoPanel(open) {
+        if (!promoPanel) return;
+        promoPanelOpen = open;
+        promoPanel.hidden = !open;
+        promoToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) renderPromoPanel();
+    }
+
+    function renderPromoPanel() {
+        if (!promoPanel || !lastPriced) return;
+        const money = (c) => fmtMoney(ImpulsoPricing.centsToNumber(c));
+        const canRemove = window.posCan('pos.promo_quitar');
+        const auto = [];
+        const chosen = [];
+        lastPriced.perPromo.forEach((value, id) => {
+            const promo = promoById.get(Number(id)) || couponExtra || {};
+            const picked = promo.type === 'COUPON' || Object.prototype.hasOwnProperty.call(chosenPromos, String(id));
+            (picked ? chosen : auto).push({ id, name: promoName(id), value, promo });
+        });
+        const available = lastPriced.available;
+        document.getElementById('promo-count').textContent = available.length ? `${available.length} disponible${available.length > 1 ? 's' : ''}` : (chosen.length ? `${chosen.length} aplicada${chosen.length > 1 ? 's' : ''}` : '');
+        const row = (html) => `<div class="pos-promo-row">${html}</div>`;
+        document.getElementById('promo-auto').innerHTML = (auto.length || removedPromos.size)
+            ? '<div class="pos-promos-title">Aplicadas automáticamente</div>'
+              + auto.map((p) => row(`<span class="flex-grow-1">${escapeHtml(p.name)}</span><span class="num">−${money(p.value)}</span>`
+                + (canRemove ? `<button type="button" class="btn btn-sm btn-outline-danger" data-promo-remove="${p.id}" aria-label="Quitar ${escapeHtml(p.name)}">Quitar</button>` : ''))).join('')
+              + [...removedPromos].map((id) => row(`<span class="flex-grow-1 text-muted text-decoration-line-through">${escapeHtml(promoName(id))}</span><button type="button" class="btn btn-sm btn-outline-secondary" data-promo-restore="${id}">Volver a aplicar</button>`)).join('')
+            : '';
+        document.getElementById('promo-chosen').innerHTML = chosen.length
+            ? '<div class="pos-promos-title">Elegidas</div>' + chosen.map((p) => row(`<span class="flex-grow-1">${escapeHtml(p.name)}${chosenPromos[p.id] ? ` <span class="text-muted small">(${escapeHtml(chosenPromos[p.id])})</span>` : ''}${p.promo.type === 'COUPON' ? ` <span class="chip">${escapeHtml(couponCode)}</span>` : ''}</span><span class="num">−${money(p.value)}</span><button type="button" class="btn btn-sm btn-outline-danger" data-promo-unpick="${p.id}" aria-label="Quitar ${escapeHtml(p.name)}">Quitar</button>`)).join('')
+            : '';
+        document.getElementById('promo-available').innerHTML = available.length
+            ? '<div class="pos-promos-title">Para elegir</div>' + available.map((a) => (proofFor === a.id
+                ? row(`<span class="flex-grow-1">${escapeHtml(a.name)}</span><input type="text" class="form-control form-control-sm" id="promo-proof-input" maxlength="120" placeholder="Dato de respaldo (ej.: DNI 12.345.678)" aria-label="Dato de respaldo para ${escapeHtml(a.name)}"><button type="button" class="btn btn-sm btn-primary" data-promo-proof="${a.id}">Aplicar</button>`)
+                : `<button type="button" class="pos-promo-pick" data-promo-pick="${a.id}"><span class="flex-grow-1 text-start">${escapeHtml(a.name)}${a.requires_proof ? ' <i class="bi bi-person-vcard" title="Pide dato de respaldo"></i>' : ''}</span><span class="num">−${money(a.savingCents)}</span></button>`)).join('')
+            : (chosen.length || auto.length ? '' : '<div class="text-muted small">No hay promos para elegir que apliquen a esta venta.</div>');
+        const proofInput = document.getElementById('promo-proof-input');
+        if (proofInput && document.activeElement !== proofInput) proofInput.focus();
+    }
+
+    function pickPromo(id, proof) {
+        chosenPromos[String(id)] = proof || '';
+        proofFor = null;
+        promoMessage(`Se aplicó «${promoName(id)}».`, 'ok');
+        updateCart();
+    }
+
+    if (promoPanel) {
+        promoToggle.addEventListener('click', () => setPromoPanel(!promoPanelOpen));
+        promoPanel.addEventListener('click', (e) => {
+            const pick = e.target.closest('[data-promo-pick]');
+            if (pick) {
+                const id = Number(pick.dataset.promoPick);
+                const info = lastPriced.available.find((a) => a.id === id);
+                if (info && info.requires_proof) { proofFor = id; renderPromoPanel(); return; }
+                pickPromo(id, '');
+                return;
+            }
+            const proofBtn = e.target.closest('[data-promo-proof]');
+            if (proofBtn) {
+                const value = (document.getElementById('promo-proof-input').value || '').trim();
+                if (!value) { promoMessage('Esta promo pide un dato de respaldo (por ejemplo, el DNI).', 'error'); return; }
+                pickPromo(Number(proofBtn.dataset.promoProof), value);
+                return;
+            }
+            const unpick = e.target.closest('[data-promo-unpick]');
+            if (unpick) {
+                const id = unpick.dataset.promoUnpick;
+                const promo = promoById.get(Number(id)) || couponExtra || {};
+                if (promo.type === 'COUPON') { couponCode = ''; couponExtra = null; }
+                delete chosenPromos[id];
+                promoMessage(`Se quitó «${promoName(id)}».`);
+                updateCart();
+                return;
+            }
+            const remove = e.target.closest('[data-promo-remove]');
+            if (remove && window.posCan('pos.promo_quitar')) { removedPromos.add(Number(remove.dataset.promoRemove)); updateCart(); return; }
+            const restore = e.target.closest('[data-promo-restore]');
+            if (restore) { removedPromos.delete(Number(restore.dataset.promoRestore)); updateCart(); }
+        });
+        promoPanel.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && e.target.id === 'promo-proof-input') { e.preventDefault(); promoPanel.querySelector('[data-promo-proof]').click(); }
+            if (e.key === 'Enter' && e.target.id === 'coupon-input') { e.preventDefault(); applyCoupon(e.target.value); }
+        });
+
+        // Cupón: con conexión lo valida el servidor (vigencia, usos, uso por cliente); sin conexión, la lista del POS
+        async function applyCoupon(raw) {
+            const code = String(raw || '').trim().toUpperCase();
+            if (!code) { promoMessage('Escribí o escaneá el código del cupón.', 'error'); return; }
+            const local = promotions.find((p) => p.type === 'COUPON' && String(p.coupon || '').toUpperCase() === code);
+            let promo = local || null;
+            if (navigator.onLine && !{{ offline_shell|yesno:"true,false" }}) {
+                try {
+                    const customer = document.getElementById('customer-select').value || '';
+                    const response = await fetch(`{% if not offline_shell %}{% url 'promotions:coupon_check' %}{% endif %}?code=${encodeURIComponent(code)}&customer=${encodeURIComponent(customer)}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                    const result = await response.json();
+                    if (!result.ok) { promoMessage(result.error || 'Cupón inválido.', 'error'); return; }
+                    promo = result.promo;
+                } catch (e) { /* sin red: se usa la lista guardada */ }
+            }
+            if (!promo) { promoMessage(`El cupón ${code} no existe.`, 'error'); return; }
+            couponExtra = promoById.has(Number(promo.id)) ? null : promo;
+            couponCode = code;
+            document.getElementById('coupon-input').value = '';
+            updateCart();
+            if (couponCode) promoMessage(`Cupón ${code} aplicado.`, 'ok');
+        }
+        document.getElementById('coupon-apply').addEventListener('click', () => applyCoupon(document.getElementById('coupon-input').value));
+        document.getElementById('coupon-scan').addEventListener('click', () => {
+            if (!window.ImpulsoBarcode) { promoMessage('La cámara no está disponible en este equipo.', 'error'); return; }
+            ImpulsoBarcode.openCamera({ title: 'Leer el cupón', onCode: (code) => applyCoupon(code) });
+        });
+        payModalEl.addEventListener('keydown', (e) => {
+            // P dentro del cobro abre o cierra el panel (no mientras se escribe)
+            if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey && !isTypingTarget(document.activeElement)) {
+                e.preventDefault();
+                setPromoPanel(!promoPanelOpen);
+                if (promoPanelOpen) { const first = promoPanel.querySelector('button, input'); if (first) first.focus(); }
+            }
+        });
+    }
+    customerSelect.addEventListener('change', () => updateCart());
 
     // ---------- Cobro con múltiples medios / seña ----------
     const paymentMethods = [{% for pm in payment_methods %}{ id: '{{ pm.id }}', name: '{{ pm.name|escapejs }}' }{% if not forloop.last %}, {% endif %}{% endfor %}]
@@ -992,7 +1222,13 @@
         renderPayments();
     }
 
+    // SPEC-37: con promos por medio de pago, cambiar el medio o los montos cambia el total
     function renderPayments() {
+        if (!updating && hasPaymentPromos() && typeof updateCart === 'function') { updateCart(); return; }
+        renderPaymentRows();
+    }
+
+    function renderPaymentRows() {
         autofillPayments();
         paymentRowsEl.innerHTML = '';
         const showRows = payments.length > 1 || saleMode === 'RESERVED';
@@ -1132,6 +1368,11 @@
         if (saleMode === 'RESERVED') payments[0].manual = true;
         document.getElementById('discount-input').value = 0;
         document.getElementById('surcharge-input').value = 0;
+        chosenPromos = {};
+        couponCode = '';
+        couponExtra = null;
+        removedPromos.clear();
+        serializePromos();
         resetPoints();
         clearSearch();
         closePay();   // al cerrarse, el foco vuelve al buscador

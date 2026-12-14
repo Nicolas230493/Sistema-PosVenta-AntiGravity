@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+
+{% block title %}Resultados de promociones | Impulso Smart{% endblock %}
+{% block page_title %}Promociones{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Resultados de promociones</h2>
+        <p>Ventas no anuladas que usaron cada promo. El margen usa el costo congelado de cada venta.</p>
+    </div>
+    <a href="{% url 'promotions:list' %}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Promociones</a>
+</div>
+
+<form method="get" class="d-flex flex-wrap gap-2 align-items-end mb-3">
+    <div><label class="form-label small" for="r-desde">Desde</label><input type="date" id="r-desde" name="desde" value="{{ start|date:'Y-m-d' }}" class="form-control" style="min-height: var(--touch)"></div>
+    <div><label class="form-label small" for="r-hasta">Hasta</label><input type="date" id="r-hasta" name="hasta" value="{{ end|date:'Y-m-d' }}" class="form-control" style="min-height: var(--touch)"></div>
+    <button class="btn btn-primary" style="min-height: var(--touch)"><i class="bi bi-funnel me-1"></i>Ver</button>
+</form>
+
+<div class="kpi-grid mb-3">
+    <div class="kpi is-accent"><div class="kpi-label"><i class="bi bi-piggy-bank"></i>Descuento total</div><div class="kpi-value num">${{ totals.discount|floatformat:"2g" }}</div></div>
+    <div class="kpi"><div class="kpi-label"><i class="bi bi-percent"></i>Promos usadas</div><div class="kpi-value num">{{ rows|length }}</div></div>
+</div>
+
+<div class="panel">
+    <div class="table-responsive">
+        <table class="table align-middle mb-0">
+            <thead><tr>
+                <th>Promoción</th><th class="text-end">Ventas</th><th class="text-end">Unidades</th>
+                <th class="text-end">Descuento</th><th class="text-end">Venta total con la promo</th>
+                <th class="text-end">Venta de los productos</th><th class="text-end">Margen</th>
+            </tr></thead>
+            <tbody>
+            {% for row in rows %}
+            <tr>
+                <td>{% if row.id %}<a href="{% url 'promotions:sales' row.id %}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</td>
+                <td class="text-end num">{{ row.sales }}</td>
+                <td class="text-end num">{{ row.units|floatformat:"-3g" }}</td>
+                <td class="text-end num">${{ row.discount|floatformat:"2g" }}</td>
+                <td class="text-end num">${{ row.sale_total|floatformat:"2g" }}</td>
+                <td class="text-end num">${{ row.revenue|floatformat:"2g" }}</td>
+                <td class="text-end num {% if row.margin < 0 %}text-danger{% endif %}">${{ row.margin|floatformat:"2g" }}{% if row.margin_pct is not None %} <span class="text-muted">({{ row.margin_pct|floatformat:1 }} %)</span>{% endif %}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7"><div class="empty-state"><i class="bi bi-bar-chart"></i>Ninguna venta usó promociones en este período.</div></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
