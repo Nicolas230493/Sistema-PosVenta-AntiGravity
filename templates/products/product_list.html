@@ -50,6 +50,21 @@
     </div>
 </div>
 
+{% if pending_import %}
+<div class="alert alert-warning d-flex flex-wrap align-items-center gap-2" id="import-pending">
+    <i class="bi bi-hourglass-split"></i>
+    <span class="flex-grow-1">La importación de <strong>{{ pending_import.filename }}</strong> quedó sin terminar:
+        <span class="num">{{ pending_import.position|unlocalize }} de {{ pending_import.total|unlocalize }}</span> filas.</span>
+    <button type="button" class="btn btn-warning" data-import-resume="{{ pending_import.pk|unlocalize }}"
+            data-batch-url="{% url 'products:import_batch' pending_import.pk %}"
+            data-finish-url="{% url 'products:import_finish' pending_import.pk %}">Continuar</button>
+    <form method="post" action="{% url 'products:import_discard' pending_import.pk %}" class="m-0">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline-secondary">Descartar</button>
+    </form>
+</div>
+{% endif %}
+
 <div class="panel mb-3">
     <div class="panel-body">
         <div class="d-flex flex-wrap gap-2 align-items-center">
@@ -98,23 +113,125 @@
 {% if request|can:"productos.importar" %}
 <div class="modal fade" id="importModal" tabindex="-1">
     <div class="modal-dialog">
-        <form method="post" action="{% url 'products:import_inventory_excel' %}" enctype="multipart/form-data" class="modal-content">
+        <form method="post" action="{% url 'products:import_inventory_excel' %}" enctype="multipart/form-data" class="modal-content"
+              id="import-form" data-start-url="{% url 'products:import_start' %}">
             {% csrf_token %}
             <div class="modal-header">
                 <h5 class="modal-title fw-bold">Carga Masiva de Productos</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" id="import-close"></button>
             </div>
             <div class="modal-body">
-                <p class="text-muted small">Selecciona un archivo CSV (coma o punto y coma) o Excel (.xlsx) para importar o actualizar productos. Las filas con errores se omiten y se informan sin detener la carga.</p>
-                <input type="file" name="excel_file" class="form-control" accept=".csv, .txt, .xlsx, .xls" required>
+                <p class="text-muted small">Selecciona un archivo CSV (coma o punto y coma) o Excel (.xlsx) para importar o actualizar productos. Las filas con errores se omiten y se informan sin detener la carga. Los archivos grandes se procesan en tandas: no cierres esta ventana hasta que termine.</p>
+                <input type="file" name="excel_file" class="form-control" accept=".csv, .txt, .xlsx, .xls" required id="import-file">
+                <div class="mt-3 d-none" id="import-progress">
+                    <div class="progress" role="progressbar" aria-label="Avance de la importación" style="height: 1.25rem;">
+                        <div class="progress-bar" id="import-bar" style="width: 0%"></div>
+                    </div>
+                    <div class="small mt-2 num" id="import-status" aria-live="polite"></div>
+                </div>
+                <div class="alert alert-danger small mt-3 mb-0 d-none" id="import-error" role="alert"></div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                <button type="submit" class="btn btn-success px-4">Iniciar importación</button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="import-cancel">Cancelar</button>
+                <button type="button" class="btn btn-warning d-none" id="import-retry">Reintentar</button>
+                <button type="submit" class="btn btn-success px-4" id="import-submit">Iniciar importación</button>
             </div>
         </form>
     </div>
 </div>
+<script nonce="{{ csp_nonce }}">
+(function () {
+    // Importación en tandas (14-12-2026): se sube el archivo una vez y se piden tandas cortas hasta terminar.
+    const form = document.getElementById('import-form');
+    if (!form || !window.fetch) return;  // sin fetch queda el envío clásico de un solo paso
+    const csrf = form.querySelector('[name=csrfmiddlewaretoken]').value;
+    const $ = (id) => document.getElementById(id);
+    const fmt = (n) => Number(n).toLocaleString('es-AR');
+    let job = null;
+    let running = false;
+
+    function busy(on) {
+        running = on;
+        $('import-submit').disabled = on;
+        $('import-file').disabled = on;
+        $('import-cancel').disabled = on;
+        $('import-close').disabled = on;
+    }
+    function fail(text) {
+        $('import-error').textContent = text;
+        $('import-error').classList.remove('d-none');
+        $('import-retry').classList.toggle('d-none', !job);
+        busy(false);
+    }
+    function show(data) {
+        const pct = data.total ? Math.round(data.position * 100 / data.total) : 100;
+        $('import-progress').classList.remove('d-none');
+        $('import-bar').style.width = pct + '%';
+        $('import-status').textContent = 'Importando… ' + fmt(data.position) + ' de ' + fmt(data.total) + ' filas (' +
+            fmt(data.created) + ' creados, ' + fmt(data.updated) + ' actualizados, ' + fmt(data.omitted) + ' omitidas)';
+    }
+    async function post(url, body) {
+        const response = await fetch(url, {method: 'POST', body: body, credentials: 'same-origin',
+                                           headers: {'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest'}});
+        let data = null;
+        try { data = await response.json(); } catch (e) { /* respuesta no JSON (sesión vencida, error) */ }
+        if (!response.ok || !data) throw new Error((data && data.error) || 'El servidor respondió ' + response.status + '.');
+        return data;
+    }
+    async function loop() {
+        $('import-error').classList.add('d-none');
+        $('import-retry').classList.add('d-none');
+        busy(true);
+        try {
+            let data;
+            do {
+                data = await post(job.batch_url);
+                show(data);
+            } while (!data.done);
+            $('import-status').textContent = 'Importación terminada. Cargando el resultado…';
+            window.location.href = job.finish_url;
+        } catch (e) {
+            fail('Se cortó la importación: ' + e.message + ' Lo ya importado quedó guardado; tocá Reintentar para seguir desde ahí.');
+        }
+    }
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (running) return;
+        const file = $('import-file').files[0];
+        if (!file) return;
+        const body = new FormData();
+        body.append('excel_file', file);
+        busy(true);
+        $('import-progress').classList.remove('d-none');
+        $('import-status').textContent = 'Leyendo el archivo…';
+        try {
+            const data = await post(form.dataset.startUrl, body);
+            job = data;
+            show(data);
+        } catch (e) {
+            $('import-progress').classList.add('d-none');
+            return fail(e.message);
+        }
+        loop();
+    });
+    $('import-retry').addEventListener('click', loop);
+    window.addEventListener('beforeunload', (event) => { if (running) { event.preventDefault(); event.returnValue = ''; } });
+
+    const resume = document.querySelector('[data-import-resume]');
+    if (resume) {
+        resume.addEventListener('click', () => {
+            job = {batch_url: resume.dataset.batchUrl, finish_url: resume.dataset.finishUrl};
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('importModal')).show();
+            $('import-file').closest('div').querySelector('p').classList.add('d-none');
+            $('import-file').classList.add('d-none');
+            $('import-submit').classList.add('d-none');
+            $('import-status').textContent = 'Continuando…';
+            $('import-progress').classList.remove('d-none');
+            loop();
+        });
+    }
+})();
+</script>
 {% endif %}
 
 <!-- TABLA DE PRODUCTOS -->

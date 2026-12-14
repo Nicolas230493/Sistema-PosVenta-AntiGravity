@@ -444,11 +444,11 @@ class StockControlIntegralSpecTests(TestCase):
         res_csv = self.client.get(reverse('products:export_inventory_csv'))
         self.assertEqual(res_csv.status_code, 200)
         self.assertIn('text/csv', res_csv['Content-Type'])
-        self.assertIn('Producto Exportable', res_csv.content.decode('utf-8-sig'))
+        self.assertIn('Producto Exportable', b''.join(res_csv.streaming_content).decode('utf-8-sig'))
 
         res_csv_low = self.client.get(reverse('products:export_inventory_csv') + '?low_stock=1')
         self.assertEqual(res_csv_low.status_code, 200)
-        self.assertIn('Producto Exportable', res_csv_low.content.decode('utf-8-sig'))
+        self.assertIn('Producto Exportable', b''.join(res_csv_low.streaming_content).decode('utf-8-sig'))
 
         # 3. PDF Valorizado (completo y filtrado)
         res_pdf = self.client.get(reverse('products:export_inventory_pdf'))

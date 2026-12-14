@@ -346,3 +346,33 @@ class PriceUpdateItem(models.Model):
 
     class Meta:
         ordering = ['id']
+
+
+class ProductImportJob(models.Model):
+    """Importación de productos en tandas (14-12-2026): el archivo se lee una vez y las filas se procesan
+    en tandas cortas que pide el navegador, para no vencer el tiempo de la petición y poder continuar."""
+    PENDING = 'PENDING'
+    DONE = 'DONE'
+    STATUS_CHOICES = [(PENDING, 'En curso'), (DONE, 'Terminada')]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='product_import_jobs')
+    filename = models.CharField(max_length=255)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=PENDING)
+    rows = models.JSONField(default=list, help_text="Filas pendientes [nº de línea, {campo: valor}]; se vacía al terminar.")
+    total = models.PositiveIntegerField(default=0)
+    position = models.PositiveIntegerField(default=0)
+    created = models.PositiveIntegerField(default=0)
+    updated = models.PositiveIntegerField(default=0)
+    prices_skipped = models.PositiveIntegerField(default=0)
+    warnings = models.JSONField(default=list)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-id']
+        verbose_name = "Importación de productos"
+        verbose_name_plural = "Importaciones de productos"
+
+    def __str__(self):
+        return f"{self.filename} ({self.position} de {self.total})"

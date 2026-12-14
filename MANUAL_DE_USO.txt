@@ -736,8 +736,22 @@ IMPORTAR / EXPORTAR
   → Consejo: antes de importar algo grande, exportar el inventario a
     Excel (botón Exportar) como respaldo, y probar con un archivo de 3-5
     filas.
+  ★ ARCHIVOS GRANDES: no hay límite de productos. El archivo se sube una
+    vez y se procesa en TANDAS cortas, con una barra que muestra
+    "Importando… 1.200 de 5.000 filas". Dejar la ventana abierta hasta
+    que termine (unos 1.000 productos cada 5-10 segundos).
+  → Si se corta (se cerró la pestaña, se cayó la conexión), lo ya
+    importado queda guardado. Al volver a Productos aparece el aviso
+    "La importación de <archivo> quedó sin terminar" con:
+      · Continuar: sigue desde la última fila hecha.
+      · Descartar: deja lo ya importado y no sigue.
+    Dentro de la ventana, el botón "Reintentar" hace lo mismo que
+    Continuar.
 
-  - Exportar inventario: Excel, CSV, PDF y Excel avanzado.
+  - Exportar inventario: Excel, CSV, PDF y Excel avanzado. Tampoco hay
+    límite de productos: la base se lee en tandas y el CSV empieza a
+    descargarse enseguida. El PDF valorizado es el más lento (unos 13 s
+    con 20.000 productos); para revisar o editar, mejor Excel o CSV.
   - Etiquetas de productos con código de barras en PDF.
 
 KARDEX (por producto)

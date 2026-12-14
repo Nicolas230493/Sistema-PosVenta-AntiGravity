@@ -3,7 +3,7 @@ from django.urls import reverse
 from django.db.models import Q, F, Sum, Count, ProtectedError
 from django.db import transaction
 from django.utils import timezone
-from django.http import HttpResponse, FileResponse, JsonResponse
+from django.http import HttpResponse, FileResponse, JsonResponse, StreamingHttpResponse
 from django.contrib import messages
 from django.db.models.functions import ExtractHour
 from datetime import datetime, time, timedelta
@@ -17,6 +17,7 @@ import logging
 import pandas as pd
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+import codecs
 import csv
 from .models import Product, InventoryMovement, Category, StockLoss, Purchase, PurchaseDetail, PurchaseOrder, PurchaseOrderDetail, LOSS_REASONS, MOVEMENT_TYPES
 from .forms import ProductForm, InventoryMovementForm, CategoryForm, StockAdjustmentForm
@@ -24,6 +25,8 @@ from .sku import save_with_auto_sku
 from django.core.exceptions import ValidationError
 from .barcodes import resolve_code
 from .importers import import_products, parse_decimal
+from . import import_jobs
+from .models import ProductImportJob
 from .signals import price_change_reason
 from .services import DEFAULT_COVERAGE_DAYS, purchase_suggestions
 from .utils import generate_product_labels, generate_inventory_valuation_pdf
@@ -124,7 +127,16 @@ def product_list(request):
         'show_inactive': show_inactive,
         'inactive_count': Product.objects.filter(active=False).count(),
         'can_view_cost': allows(request.user, 'view_product_cost'),
+        'pending_import': _pending_import(request),
     })
+
+
+def _pending_import(request):
+    """Importación en tandas que quedó sin terminar (se cerró la pestaña o se cortó la conexión)."""
+    if not has_cap(request.user, 'productos.importar'):
+        return None
+    return ProductImportJob.objects.filter(user=request.user, status=ProductImportJob.PENDING).only(
+        'id', 'filename', 'position', 'total').first()
 
 # Auditoría 12-11 §2: alta y edición completas solo para Encargado o Administrador. Un Cajero podía
 # crear un duplicado barato de un producto (el precio del alta no estaba protegido), cambiarle el
@@ -630,69 +642,85 @@ def _filter_inventory_queryset(request):
 
     return qs
 
+EXPORT_CHUNK = 2000  # exportación en tandas: filas que se leen de la base por vez
+EXCEL_COLUMNS = ('sku', 'barcode', 'name', 'category__name', 'description', 'unit', 'price', 'cost_price',
+                 'stock', 'min_stock', 'expiry_date', 'supplier__name')
+
+
+def _is_low_stock_export(request):
+    return (request.GET.get('low_stock') in ('1', 'true', 'True')
+            or request.GET.get('status') in ('low', 'warning', 'danger'))
+
+
 @capability_required('productos.exportar')
 def export_inventory_excel(request):
-    """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario Excel (completo o filtrado por stock bajo)."""
-    qs = _filter_inventory_queryset(request)
-    products = qs.values(
-        'sku', 'barcode', 'name', 'category__name', 'description',
-        'unit', 'price', 'cost_price', 'stock', 'min_stock', 'expiry_date', 'supplier__name'
-    )
-    df = pd.DataFrame(list(products))
-    if not df.empty:
-        df['Valuacion Costo'] = df['stock'] * df['cost_price']
-        df['Valuacion Venta'] = df['stock'] * df['price']
+    """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario Excel (completo o filtrado por stock bajo).
+    14-12-2026: se escribe fila a fila (openpyxl en modo solo escritura) leyendo la base en tandas."""
+    from openpyxl import Workbook
+    from core.exports import safe_cell
+
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet()
+    sheet.append(list(EXCEL_COLUMNS) + ['Valuacion Costo', 'Valuacion Venta'])
+    for row in _filter_inventory_queryset(request).values_list(*EXCEL_COLUMNS).iterator(chunk_size=EXPORT_CHUNK):
+        stock, cost, price = row[8], row[7], row[6]
+        sheet.append([safe_cell(value) for value in row] + [stock * cost, stock * price])
 
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    is_low = request.GET.get('low_stock') in ('1', 'true', 'True') or request.GET.get('status') in ('low', 'warning', 'danger')
-    filename = "Inventario_Stock_Bajo.xlsx" if is_low else "Inventario_Completo.xlsx"
+    filename = "Inventario_Stock_Bajo.xlsx" if _is_low_stock_export(request) else "Inventario_Completo.xlsx"
     response['Content-Disposition'] = f'attachment; filename={filename}'
-    with pd.ExcelWriter(response, engine='openpyxl') as writer:
-        safe_dataframe(df).to_excel(writer, index=False)
+    book.save(response)
     return response
+
+
+class _Echo:
+    """Pseudo-archivo para csv.writer: devuelve la línea en vez de guardarla."""
+    def write(self, value):
+        return value
+
 
 @capability_required('productos.exportar')
 def export_inventory_csv(request):
-    """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario CSV (completo o filtrado por stock bajo)."""
+    """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario CSV (completo o filtrado por stock bajo).
+    14-12-2026: se envía a medida que se genera (tandas de EXPORT_CHUNK productos), sin tope de tiempo."""
     products = _filter_inventory_queryset(request)
-    is_low = request.GET.get('low_stock') in ('1', 'true', 'True') or request.GET.get('status') in ('low', 'warning', 'danger')
-    filename = "Inventario_Stock_Bajo.csv" if is_low else "Inventario_Completo.csv"
+    filename = "Inventario_Stock_Bajo.csv" if _is_low_stock_export(request) else "Inventario_Completo.csv"
+    writer = csv.writer(_Echo())
 
-    response = HttpResponse(content_type='text/csv; charset=utf-8-sig')
+    def rows():
+        # bytes ya codificados: con charset utf-8-sig cada tanda llevaría su propia marca BOM
+        yield codecs.BOM_UTF8 + writer.writerow([
+            'SKU', 'Código de Barras', 'Producto', 'Categoría', 'Proveedor',
+            'Unidad', 'Stock Actual', 'Stock Mínimo', 'Precio Costo ($)', 'Precio Venta ($)',
+            'Valuación Costo ($)', 'Valuación Venta ($)'
+        ]).encode('utf-8')
+        for p in products.iterator(chunk_size=EXPORT_CHUNK):
+            val_cost = (p.stock * p.cost_price).quantize(Decimal('0.01'))
+            val_sale = (p.stock * p.price).quantize(Decimal('0.01'))
+            yield writer.writerow(safe_row([
+                p.sku or '',
+                p.barcode or '',
+                p.name,
+                p.category.name if p.category else 'Sin Categoría',
+                p.supplier.name if p.supplier else 'Sin Proveedor',
+                p.get_unit_display(),
+                p.stock,
+                p.min_stock,
+                p.cost_price,
+                p.price,
+                val_cost,
+                val_sale
+            ])).encode('utf-8')
+
+    response = StreamingHttpResponse(rows(), content_type='text/csv; charset=utf-8-sig')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
-
-    writer = csv.writer(response)
-    writer.writerow([
-        'SKU', 'Código de Barras', 'Producto', 'Categoría', 'Proveedor',
-        'Unidad', 'Stock Actual', 'Stock Mínimo', 'Precio Costo ($)', 'Precio Venta ($)',
-        'Valuación Costo ($)', 'Valuación Venta ($)'
-    ])
-
-    for p in products:
-        val_cost = (p.stock * p.cost_price).quantize(Decimal('0.01'))
-        val_sale = (p.stock * p.price).quantize(Decimal('0.01'))
-        writer.writerow(safe_row([
-            p.sku or '',
-            p.barcode or '',
-            p.name,
-            p.category.name if p.category else 'Sin Categoría',
-            p.supplier.name if p.supplier else 'Sin Proveedor',
-            p.get_unit_display(),
-            p.stock,
-            p.min_stock,
-            p.cost_price,
-            p.price,
-            val_cost,
-            val_sale
-        ]))
-
     return response
 
 @capability_required('productos.exportar')
 def export_inventory_pdf(request):
     """SPEC-AUD-STOCK-06 §6.3.10: Exportación de inventario en PDF valorizado."""
-    products = list(_filter_inventory_queryset(request))
-    is_low = request.GET.get('low_stock') in ('1', 'true', 'True') or request.GET.get('status') in ('low', 'warning', 'danger')
+    products = _filter_inventory_queryset(request).iterator(chunk_size=EXPORT_CHUNK)
+    is_low = _is_low_stock_export(request)
     title = "Inventario Valorizado — Stock Crítico / Por Reponer" if is_low else "Inventario Valorizado — Catálogo Completo"
 
     buffer = BytesIO()
@@ -803,11 +831,71 @@ def import_inventory_excel(request):
             messages.error(request, f"No se pudo leer el archivo: {e}")
             return redirect('products:product_list')
 
-        for warning in warnings[:MAX_IMPORT_WARNINGS]:
-            messages.warning(request, warning)
-        if len(warnings) > MAX_IMPORT_WARNINGS:
-            messages.warning(request, f"... y {len(warnings) - MAX_IMPORT_WARNINGS} filas omitidas más.")
-        messages.success(request, f"Importación completada: {created} productos creados, {updated} actualizados, {len(warnings)} filas omitidas.")
+        omitted = sum(1 for warning in warnings if warning.startswith('Fila '))
+        _import_messages(request, created, updated, omitted, warnings)
+    return redirect('products:product_list')
+
+
+def _import_messages(request, created, updated, omitted, warnings):
+    for warning in warnings[:MAX_IMPORT_WARNINGS]:
+        messages.warning(request, warning)
+    if len(warnings) > MAX_IMPORT_WARNINGS:
+        messages.warning(request, f"... y {len(warnings) - MAX_IMPORT_WARNINGS} avisos más.")
+    messages.success(request, f"Importación completada: {created} productos creados, {updated} actualizados, "
+                              f"{omitted} filas omitidas.")
+
+
+# Importación en tandas (14-12-2026): ver products/import_jobs.py
+@require_POST
+@capability_required('productos.importar')
+def import_start(request):
+    uploaded = request.FILES.get('excel_file') or request.FILES.get('file')
+    if not uploaded:
+        return JsonResponse({'error': 'Elegí un archivo CSV o Excel.'}, status=400)
+    try:
+        job = import_jobs.start_import(uploaded, request.user)
+    except import_jobs.ImportStartError as e:
+        logger.info("Importación rechazada (%s): %s", uploaded.name, e)
+        return JsonResponse({'error': str(e)}, status=400)
+    return JsonResponse(_job_payload(job))
+
+
+def _job_payload(job):
+    data = import_jobs.progress(job)
+    data['batch_url'] = reverse('products:import_batch', args=[job.pk])
+    data['finish_url'] = reverse('products:import_finish', args=[job.pk])
+    return data
+
+
+def _own_job(request, pk):
+    return get_object_or_404(ProductImportJob, pk=pk, user=request.user)
+
+
+@require_POST
+@capability_required('productos.importar')
+def import_batch(request, pk):
+    return JsonResponse(_job_payload(import_jobs.run_batch(_own_job(request, pk))))
+
+
+@capability_required('productos.importar')
+def import_finish(request, pk):
+    job = _own_job(request, pk)
+    if job.status != ProductImportJob.DONE:
+        messages.warning(request, f"La importación de {job.filename} quedó en {job.position} de {job.total} filas: "
+                                  f"podés continuarla desde el aviso de arriba.")
+        return redirect('products:product_list')
+    _import_messages(request, job.created, job.updated, import_jobs.omitted_count(job), job.warnings)
+    job.delete()
+    return redirect('products:product_list')
+
+
+@require_POST
+@capability_required('productos.importar')
+def import_discard(request, pk):
+    job = _own_job(request, pk)
+    messages.info(request, f"Se descartó la importación de {job.filename}: quedó lo ya importado "
+                           f"({job.position} de {job.total} filas).")
+    job.delete()
     return redirect('products:product_list')
 
 @capability_required('compras.cargar')

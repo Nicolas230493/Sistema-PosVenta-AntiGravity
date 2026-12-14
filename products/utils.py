@@ -50,6 +50,14 @@ def generate_product_labels(buffer, products):
     c.save()
 
 
+def pdf_blocks(rows, first_page, per_page):
+    """Parte las filas en bloques del alto de una página (el primero, más corto por el título)."""
+    blocks = [rows[:first_page]]
+    for start in range(first_page, len(rows), per_page):
+        blocks.append(rows[start:start + per_page])
+    return blocks
+
+
 def generate_inventory_valuation_pdf(buffer, products, report_title="Reporte de Inventario Valorizado"):
     """
     SPEC-AUD-STOCK-06 §6.3.10: Generación de reporte PDF valorizado
@@ -82,41 +90,11 @@ def generate_inventory_valuation_pdf(buffer, products, report_title="Reporte de 
         textColor=colors.HexColor("#64748b"),
         fontName="Helvetica",
     )
-    cell_style = ParagraphStyle(
-        'CellText',
-        parent=styles['Normal'],
-        fontSize=8,
-        leading=10,
-        fontName="Helvetica",
-    )
-    cell_bold_style = ParagraphStyle(
-        'CellBold',
-        parent=styles['Normal'],
-        fontSize=8,
-        leading=10,
-        fontName="Helvetica-Bold",
-    )
-
-    now_str = timezone.localtime(timezone.now()).strftime("%d/%m/%Y %H:%M")
-    elements = [
-        Paragraph("IMPULSO SMART — SISTEMA DE GESTIÓN", meta_style),
-        Paragraph(report_title, title_style),
-        Paragraph(f"Fecha de emisión: {now_str} | Productos listados: {len(products)}", meta_style),
-        Spacer(1, 10),
-    ]
-
-    # Tabla de Inventario
-    headers = [
-        Paragraph("<b>Código / SKU</b>", cell_bold_style),
-        Paragraph("<b>Producto</b>", cell_bold_style),
-        Paragraph("<b>Categoría</b>", cell_bold_style),
-        Paragraph("<b>Stock</b>", cell_bold_style),
-        Paragraph("<b>P. Costo</b>", cell_bold_style),
-        Paragraph("<b>Val. Costo</b>", cell_bold_style),
-        Paragraph("<b>P. Venta</b>", cell_bold_style),
-        Paragraph("<b>Val. Venta</b>", cell_bold_style),
-    ]
-    data = [headers]
+    # 14-12-2026: celdas de texto simple (no Paragraph: 8 por fila hacían lento el PDF y un "&" o "<" en el
+    # nombre lo rompía) y la tabla se arma en bloques del alto de una página: reportlab corta una tabla larga
+    # entre páginas con un costo que crece con su largo; con bloques de una página no corta nada.
+    headers = ["Código / SKU", "Producto", "Categoría", "Stock", "P. Costo", "Val. Costo", "P. Venta", "Val. Venta"]
+    rows = []
 
     total_stock = Decimal('0.000')
     total_val_cost = Decimal('0.00')
@@ -125,51 +103,66 @@ def generate_inventory_valuation_pdf(buffer, products, report_title="Reporte de 
     for p in products:
         val_cost = (p.stock * p.cost_price).quantize(Decimal('0.01'))
         val_sale = (p.stock * p.price).quantize(Decimal('0.01'))
-        
+
         total_stock += p.stock
         total_val_cost += val_cost
         total_val_sale += val_sale
 
         sku_display = p.barcode or p.sku or '---'
         cat_display = p.category.name if p.category else '---'
-        stock_display = f"{p.stock:g} {p.get_unit_display()}"
-
-        data.append([
-            Paragraph(sku_display, cell_style),
-            Paragraph(p.name[:35], cell_style),
-            Paragraph(cat_display[:20], cell_style),
-            Paragraph(stock_display, cell_style),
-            Paragraph(f"${p.cost_price:.2f}", cell_style),
-            Paragraph(f"${val_cost:.2f}", cell_style),
-            Paragraph(f"${p.price:.2f}", cell_style),
-            Paragraph(f"${val_sale:.2f}", cell_style),
+        rows.append([
+            sku_display[:22],
+            p.name[:35],
+            cat_display[:20],
+            f"{p.stock:g} {p.get_unit_display()}",
+            f"${p.cost_price:.2f}",
+            f"${val_cost:.2f}",
+            f"${p.price:.2f}",
+            f"${val_sale:.2f}",
         ])
 
-    # Fila de Totales
-    data.append([
-        Paragraph("<b>TOTALES</b>", cell_bold_style),
-        Paragraph(f"<b>{len(products)} ítems</b>", cell_bold_style),
-        Paragraph("", cell_bold_style),
-        Paragraph(f"<b>{total_stock:g}</b>", cell_bold_style),
-        Paragraph("", cell_bold_style),
-        Paragraph(f"<b>${total_val_cost:.2f}</b>", cell_bold_style),
-        Paragraph("", cell_bold_style),
-        Paragraph(f"<b>${total_val_sale:.2f}</b>", cell_bold_style),
-    ])
+    now_str = timezone.localtime(timezone.now()).strftime("%d/%m/%Y %H:%M")
+    elements = [
+        Paragraph("IMPULSO SMART — SISTEMA DE GESTIÓN", meta_style),
+        Paragraph(report_title, title_style),
+        Paragraph(f"Fecha de emisión: {now_str} | Productos listados: {len(rows)}", meta_style),
+        Spacer(1, 10),
+    ]
 
+    totals_row = ["TOTALES", f"{len(rows)} ítems", "", f"{total_stock:g}", "", f"${total_val_cost:.2f}", "",
+                  f"${total_val_sale:.2f}"]
     col_widths = [90, 180, 95, 80, 70, 85, 70, 85]
-    table = Table(data, colWidths=col_widths, repeatRows=1)
-    table.setStyle(TableStyle([
+    base_style = [
+        ('FONTNAME', (0, 0), (-1, -1), 'Helvetica'),
+        ('FONTSIZE', (0, 0), (-1, -1), 8),
+        ('LEADING', (0, 0), (-1, -1), 10),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor("#f1f5f9")),
         ('TEXTCOLOR', (0, 0), (-1, 0), colors.HexColor("#0f172a")),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
         ('TOPPADDING', (0, 0), (-1, -1), 4),
         ('ALIGN', (3, 0), (-1, -1), 'RIGHT'),
         ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor("#e2e8f0")),
-        ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, colors.HexColor("#f8fafc")]),
-    ]))
-    elements.append(table)
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+    ]
+    probe = Table([headers, rows[0] if rows else totals_row], colWidths=col_widths)
+    probe.setStyle(TableStyle(base_style))
+    row_height = probe.wrap(doc.width, doc.height)[1] / 2
+    title_height = sum(element.wrap(doc.width, doc.height)[1] + element.getSpaceAfter() + element.getSpaceBefore()
+                       for element in elements)
+    per_page = max(int(doc.height // row_height) - 2, 1)  # cabecera + margen de seguridad
+    first_page = max(int((doc.height - title_height) // row_height) - 2, 1)
+    blocks = pdf_blocks(rows, first_page, per_page)
+    for index, block in enumerate(blocks):
+        data = [headers] + block
+        style = list(base_style)
+        if index == len(blocks) - 1:
+            data.append(totals_row)
+            style += [('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
+                      ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor("#e2e8f0"))]
+        table = Table(data, colWidths=col_widths, repeatRows=1)
+        table.setStyle(TableStyle(style))
+        elements.append(table)
 
     # Resumen Financiero
     elements.append(Spacer(1, 15))

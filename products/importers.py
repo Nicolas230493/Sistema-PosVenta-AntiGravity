@@ -227,6 +227,39 @@ def import_product_row(row, allow_price_changes=True):
     return product, False, prices_skipped
 
 
+NO_KEY_COLUMN = "No se encontró una columna de nombre o SKU en la cabecera."
+
+
+def read_import_file(uploaded_file):
+    """Lee un CSV o Excel y devuelve (cabeceras, filas) con cada fila como (nº de línea, {campo: valor})."""
+    filename = (uploaded_file.name or '').lower()
+    if filename.endswith(('.xlsx', '.xls')):
+        return read_excel_rows(uploaded_file)
+    return read_csv_rows(uploaded_file)
+
+
+def prices_skipped_warning(count):
+    plural = 's' if count != 1 else ''
+    return (f"{count} producto{plural} existente{plural} sin cambio de precio: solo el superadministrador "
+            f"o el dueño del negocio pueden cambiar precios.")
+
+
+def import_one_row(line_number, row, allow_price_changes):
+    """
+    Importa una fila en su propio savepoint. Devuelve (creado, precios_omitidos, advertencia):
+    advertencia es None si la fila entró y el texto del motivo si se omitió.
+    """
+    try:
+        with transaction.atomic():
+            _, was_created, skipped = import_product_row(row, allow_price_changes)
+        return was_created, skipped, None
+    except (ValueError, ArithmeticError, ValidationError, IntegrityError) as e:
+        return False, False, f"Fila {line_number} omitida: {e}"
+    except Exception as e:
+        logger.exception("Importación: error inesperado en la fila %s", line_number)
+        return False, False, f"Fila {line_number} omitida: {e}"
+
+
 def import_products(uploaded_file, user=None):
     """
     Procesa el archivo fila por fila, cada una en su propio savepoint.
@@ -234,34 +267,24 @@ def import_products(uploaded_file, user=None):
     los productos existentes se actualizan sin tocar su precio ni su costo.
     """
     allow_price_changes = can_change_prices(user)
-    filename = (uploaded_file.name or '').lower()
-    if filename.endswith(('.xlsx', '.xls')):
-        headers, rows = read_excel_rows(uploaded_file)
-    else:
-        headers, rows = read_csv_rows(uploaded_file)
+    headers, rows = read_import_file(uploaded_file)
 
     if 'name' not in headers and 'sku' not in headers:
-        return 0, 0, ["No se encontró una columna de nombre o SKU en la cabecera."]
+        return 0, 0, [NO_KEY_COLUMN]
 
     created = updated = 0
     warnings = []
     prices_skipped = 0
     with price_change_reason("Importación de archivo"):
         for line_number, row in rows:
-            try:
-                with transaction.atomic():
-                    _, was_created, skipped = import_product_row(row, allow_price_changes)
-                if was_created:
-                    created += 1
-                else:
-                    updated += 1
-                prices_skipped += skipped
-            except (ValueError, ArithmeticError, ValidationError, IntegrityError) as e:
-                warnings.append(f"Fila {line_number} omitida: {e}")
-            except Exception as e:
-                logger.exception("Importación: error inesperado en la fila %s", line_number)
-                warnings.append(f"Fila {line_number} omitida: {e}")
+            was_created, skipped, warning = import_one_row(line_number, row, allow_price_changes)
+            if warning:
+                warnings.append(warning)
+            elif was_created:
+                created += 1
+            else:
+                updated += 1
+            prices_skipped += skipped
     if prices_skipped:
-        warnings.append(f"{prices_skipped} producto{'s' if prices_skipped != 1 else ''} existente{'s' if prices_skipped != 1 else ''} "
-                        f"sin cambio de precio: solo el superadministrador o el dueño del negocio pueden cambiar precios.")
+        warnings.append(prices_skipped_warning(prices_skipped))
     return created, updated, warnings

@@ -224,7 +224,8 @@ class ExportFormulaTests(TestCase):
     def test_inventory_csv_neutralizes_formulas(self):
         Product.objects.create(name='=CMD("calc")', price=Decimal('1'), cost_price=Decimal('1'), stock=Decimal('1'))
         self.client.force_login(_user('enc_csv', ROLE_MANAGER))
-        content = self.client.get(reverse('products:export_inventory_csv')).content.decode('utf-8-sig')
+        response = self.client.get(reverse('products:export_inventory_csv'))
+        content = b''.join(response.streaming_content).decode('utf-8-sig')  # CSV en tandas (14-12)
         self.assertIn("'=CMD", content)
 
 
