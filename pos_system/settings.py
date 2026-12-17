@@ -110,6 +110,8 @@ INSTALLED_APPS = [
     'customers',
     'finance',
     'users',
+    # SPEC-38: Centro de diagnóstico
+    'diagnostics',
     'widget_tweaks', # Recommended for form styling
 ]
 
@@ -129,6 +131,8 @@ MIDDLEWARE = [
     # Después de MessageMiddleware: ambos usan messages.error() al redirigir
     'core.middleware.RoleAccessMiddleware',
     'core.middleware.ExpirationCheckMiddleware',
+    # SPEC-38 §3.1: guarda los errores 500 (página con código E-XXXX) y los enlaces internos rotos
+    'diagnostics.middleware.ErrorCaptureMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -313,3 +317,19 @@ OFFLINE_CONTEXT_HOURS = min(24, max(1, int(os.getenv('OFFLINE_CONTEXT_HOURS', '8
 # SPEC-35 §3.3: una venta offline más vieja que esto se graba con la hora de llegada y queda en rojo
 OFFLINE_MAX_AGE_HOURS = max(1, int(os.getenv('OFFLINE_MAX_AGE_HOURS', '72')))
 OFFLINE_CONTEXT_ISSUANCE_ENABLED = os.getenv('OFFLINE_CONTEXT_ISSUANCE_ENABLED', 'True').lower() in ('1', 'true', 'yes')
+
+
+# SPEC-38: Centro de diagnóstico
+# Días que se conservan los errores registrados (el comando diario `diagnostico` borra los más viejos)
+DIAG_RETENTION_DAYS = max(1, int(os.getenv('DIAG_RETENTION_DAYS', '90')))
+# Alícuota que pone el arreglo automático de producto.iva
+DIAG_DEFAULT_IVA = os.getenv('DIAG_DEFAULT_IVA', '21')
+# Límite de la base en el hosting (MB) para el chequeo sistema.disco; 0 = no se controla
+DIAG_DB_LIMIT_MB = float(os.getenv('DIAG_DB_LIMIT_MB', '0') or 0)
+# Errores del navegador aceptados por minuto y por IP
+DIAG_CLIENT_ERRORS_PER_MINUTE = int(os.getenv('DIAG_CLIENT_ERRORS_PER_MINUTE', '20'))
+# Carpeta de "Hacer backup ahora" (Centro de diagnóstico)
+BACKUP_DIR = os.getenv('BACKUP_DIR', str(BASE_DIR / 'backups'))
+# None = se deduce (DEBUG sin dominio público es desarrollo); True/False lo fuerza
+_diag_production = os.getenv('DIAG_PRODUCTION', '').strip().lower()
+DIAG_PRODUCTION = None if not _diag_production else _diag_production in ('1', 'true', 'yes')

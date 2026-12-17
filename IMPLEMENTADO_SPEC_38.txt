@@ -1,0 +1,131 @@
+SPEC-38 — CENTRO DE DIAGNÓSTICO: DETECTAR ERRORES Y ARREGLARLOS
+Fecha: 16-12-2026
+El número 38 estaba libre.
+
+Nota: la spec habla de la "SPEC 36 (factura electrónica, ARCA)" y del "resumen diario por WhatsApp
+(Fase 4)". En este repo no existen todavía: los chequeos fiscales quedan registrados como "No aplica" y
+no hay resumen diario al que sumarle la línea del diagnóstico (ver DECISIONES).
+
+======================================================================
+1. PASO 1: RELEVAMIENTO (cómo estaba antes de la SPEC-38)
+======================================================================
+   Tema                        Antes                                        Ahora
+   --------------------------  -------------------------------------------  ---------------------------------------------
+   audit_system_bugs           Comando con 5 capas (core/audit/):           Alias de `diagnostico --solo-auditoria` (misma
+                               1 integridad contable (ventas, turnos,       lógica en diagnostics/audit_runner.py, mismas
+                                 Caja Grande, clientes, proveedores,        opciones y códigos de salida). Las funciones de
+                                 Ganancia Neta, paridad de promos JS);      datos de la capa 1 se separaron (sale_total_issues,
+                               2 stock, pesables y balanza (truncamientos,  shift_close_issues, treasury_ledger_state,
+                                 unidades, stock negativo, etiquetas);      customer/supplier_balance_drift) y las usan los
+                               3 frontend (unlocalize, selectores, URLs);   chequeos del catálogo sin duplicar lógica.
+                               4 seguridad (matriz de acceso por rol,       Las 5 capas son chequeos auditoria.capa1…5 (solo
+                                 escrituras protegidas) en base temporal;   Superadmin); lo que ya cubre un chequeo propio
+                               5 offline (idempotencia, payloads rotos,     (venta.totales, tesoreria.saldo…) no se repite.
+                                 caja cerrada) en base temporal.            Capas 3, 4 y 5 son "pesadas" (no corren a diario).
+                               Se corría a mano; salida en consola/MD/JSON.
+   Log de actividad            core.ActivityLog (usuario, acción, módulo,   Igual. Cada arreglo e "Ignorar" deja una entrada
+                               detalle, IP), escrito por cada vista.        (módulo "Diagnóstico"); los backups dejan
+                                                                            "Backup creado"/"Backup falló" (módulo Backup).
+   Errores 500                 templates/500.html genérico; el error solo   Middleware diagnostics.ErrorCaptureMiddleware +
+                               iba a la consola (LOGGING) del hosting.      handler500: ErrorEvent agrupado por huella, página
+                                                                            con código E-XXXX, traceback sanitizado.
+   404                         templates/404.html; no se registraba.        Los de enlaces internos (Referer del propio sitio,
+                                                                            con sesión) se guardan como aviso.
+   JS del POS                  Sin captura. pos-offline.js avisa con        static/js/client-errors.js en todas las pantallas
+                               notify(); device-report.js informa la        con sesión: onerror + unhandledrejection, cola en
+                               cantidad de ventas pendientes.               IndexedDB (50), 1 vez por minuto por error, POST a
+                                                                            /api/diagnostico/client-error/ (20/min por IP).
+                                                                            Ticket térmico bloqueado → error "impresión".
+   Fallas de sincronización    Respuesta al equipo y ActivityLog            También ErrorEvent "sincronización" (rechazos,
+                               ("POS Offline") en el modo seguro.           conflictos, errores inesperados y ventas marcadas
+                                                                            para revisión, agrupadas por código o marca).
+   Comandos programados        backup_database (a mano o cron externo),     + `diagnostico` (diario, instrucciones en el manual,
+                               ninguno documentado como diario.             sección 21). build.sh lo corre sin frenar el deploy.
+   Versión                     "Impulso Smart v1.0" fijo en el pie.         Archivo VERSION (1.0.0) + commit (RENDER_GIT_COMMIT,
+                                                                            IMPULSO_COMMIT, BUILD_COMMIT o git): pie, menú de
+                                                                            usuario, Centro, /health/ y cada ErrorEvent.
+
+======================================================================
+2. QUÉ SE HIZO
+======================================================================
+- App diagnostics/: modelos ErrorEvent, CheckRun, Finding (abierto, arreglado, ignorado, reabierto, con
+  hash de los datos) y FixLog. Migraciones diagnostics 0001, finance 0013 (PosDevice.pending_since y
+  reminder_requested_at) y core 0014 (filas de fábrica de diagnostico.ver).
+- Captura (§3): capture.py (agrupa por huella, ventana de 24 h, reapertura por versión, Sentry opcional
+  con SENTRY_DSN), sanitize.py (contraseñas, tokens, CSRF, cookies, bloques PEM, DNI/CUIT/tarjetas/
+  teléfonos, correos), middleware y handler500, retención DIAG_RETENTION_DAYS (90).
+- Chequeos (§4): diagnostics/checks/ con los 36 del catálogo + 5 de auditoría. Cada uno: código, título,
+  explicación, por qué importa, área, severidad, tipo de arreglo, run/preview/apply. Un chequeo que falla
+  aparece como "No se pudo revisar X" y no frena a los demás.
+- Arreglos (§2) en runner.py: motivo obligatorio, vista previa, atómico, idempotente (vuelve a detectar
+  y compara el hash antes de tocar nada), FixLog + ActivityLog, lote todo-o-nada, backup ofrecido con más
+  de 20 registros. Nunca se editan ventas, turnos, Caja Grande ni cuentas corrientes (esos chequeos son
+  👨‍💻 y no tienen botón).
+- Stock vs. kardex: products/kardex.py (signo de cada movimiento, incluidos "Ajuste Negativo (-x)" y
+  "Conteo Físico (a -> b)"). La pantalla del kardex usa el mismo cálculo (antes sumaba los ajustes
+  negativos y los conteos hacia abajo como positivos). La corrección crea "Corrección por diagnóstico:
+  stock (30 -> 28)" (documenta el cambio del campo stock, neutro en el kardex) o "Corrección por
+  diagnóstico: kardex (+2)" (registra la diferencia).
+- Pantalla (§5): Menú de usuario → Centro de diagnóstico: semáforo, "Revisar ahora", pestañas Problemas /
+  Errores / Historial, tarjetas por área y severidad, Arreglar / Resolver / Copiar reporte técnico /
+  Ignorar con motivo, "Arreglar los N", "Resuelto en versión X". Banda roja en el Dashboard con críticos.
+- Permiso diagnostico.ver (catálogo SPEC-33, delegable solo al Encargado, apagado de fábrica): ve
+  Inventario y Promociones, sin arreglar; también por URL y por /api/diagnostico/hallazgos/.
+- Herramientas (§6): comando diagnostico (--json, --solo, --arreglar-seguros --confirmar,
+  --incluir-pesados, --solo-auditoria), reporte técnico en Markdown sin datos personales, /health/.
+- Equipos offline: el servidor sabe desde cuándo un equipo tiene ventas pendientes; "Avisar" hace que el
+  equipo muestre un aviso para sincronizar la próxima vez que informa (device-report.js).
+- Manual: secciones 21 (comando, programación diaria en PythonAnywhere/Render/cron, /health/, variables),
+  22 (código E-…, ¿es seguro Arreglar?) y 24 nueva (Centro de diagnóstico). CACHE_NAME del SW a v20.
+
+Arreglos colaterales encontrados al relevar:
+- El ajuste negativo de stock recortado a 0 registraba en el kardex la cantidad pedida y no la
+  descontada (products/views.py stock_adjust): ahora registra lo que realmente bajó.
+- El alta de un producto con stock y la importación (alta o cambio de stock) no dejaban movimiento en el
+  kardex: ahora dejan "Stock inicial", "Stock inicial (importación)" o "Ajuste por importación (±x)".
+- core/audit/layer4_security.py: /health/ es una ruta pública a propósito.
+
+======================================================================
+3. PRUEBAS
+======================================================================
+diagnostics/tests_spec38_diagnostico.py: T1–T27 y extras (404 internos, endpoint sin sesión, eventos
+repetidos de la cola, retención, stock negativo, PLU, SKU, IVA, vencidos, promos superpuestas, cliente y
+proveedor, flujo completo por pantallas, Revisar ahora e Ignorar, versión en el menú, alias de auditoría).
+Van en diagnostics/ (convención del proyecto) y no en tests/. T5 (cola offline del navegador) corre
+client-errors.js en node con una cola y un fetch falsos.
+
+Resultado (16-12-2026):
+- manage.py test diagnostics: 52 pruebas OK (T1–T27 + extras).
+- manage.py test --parallel 4: Ran 695 tests, OK (skipped=6). Antes de la spec: 622 (SPEC-37); nuevas: 73
+  contando las de la SPEC-38 y las de otras apps que suman casos.
+- manage.py check: sin problemas. makemigrations --check: sin cambios pendientes.
+- manage.py diagnostico sobre una COPIA migrada de db.sqlite3: 32 chequeos, 0 problemas, salida 0.
+  Sobre una copia de la demo chica: 1 importante (auditoria.capa1, renglones con subtotal redondeado
+  distinto; es de la auditoría vieja, no se toca), salida 0. Las bases reales y la demo NO se migraron.
+
+======================================================================
+4. DECISIONES A CONFIRMAR
+======================================================================
+- Versión inicial 1.0.0 en el archivo VERSION (confirmado por el dueño; tag git v1.0.0).
+- Fiscal: fiscal.sin_cae, fiscal.rechazados y fiscal.certificado están en el catálogo pero dicen "No
+  aplica" hasta que exista la app de factura electrónica. T12 se cumple para caja.turno_viejo y
+  caja.offline_pendiente; la parte fiscal se prueba como "No aplica".
+- Sin resumen diario por WhatsApp en el repo: la línea "Diagnóstico: 1 crítico, 3 avisos" queda para
+  cuando exista.
+- stock.kardex no revisa productos sin ningún movimiento (su stock entero es el saldo inicial y no hay
+  contra qué comparar). Productos creados antes de esta spec con stock y que después se vendieron sí
+  aparecen: se resuelven con "El stock está bien" (también en lote).
+- El Encargado con diagnostico.ver ve pero no arregla ni ignora (solo Dueño y Superadmin).
+- En la PC de desarrollo (DEBUG sin dominio público) no aplican sistema.backup, sistema.https ni
+  sistema.secret. DIAG_PRODUCTION=True los fuerza.
+- producto.plu_dup: dos PLU "se leen igual" cuando coinciden con los dígitos configurados en la balanza
+  (123 y 10123 con 4 dígitos); el PLU repetido exacto ya lo impide la base.
+- producto.barcode_dup: mismos dígitos ignorando ceros a la izquierda y espacios (el código exacto
+  repetido ya lo impide la base).
+- El backup antes de un lote: el Superadmin lo puede descargar; el Dueño puede guardarlo en el servidor
+  (BACKUP_DIR), porque la descarga de backups es solo del Superadmin.
+- Con DEBUG=True también se muestra la página con código (para la prueba manual de la spec). El
+  programador puede volver a la página técnica de Django con DIAG_DEBUG_PAGE=1.
+- El sanitizador enmascara cualquier número de 7 o más dígitos (también códigos de barras) en mensajes y
+  tracebacks: se pierde algo de detalle a cambio de no guardar DNI, CUIT, teléfonos ni tarjetas.
+- build.sh corre `diagnostico || true` (informa pero no frena el deploy).

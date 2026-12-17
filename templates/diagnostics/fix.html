@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+
+{% block title %}Arreglar problema | Impulso Smart{% endblock %}
+{% block page_title %}Centro de diagnóstico{% endblock %}
+
+{% block extra_css %}{% include 'diagnostics/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>{{ check.title }}</h2>
+        <p>{{ finding.message }}</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'diagnostics:centro' %}"><i class="bi bi-arrow-left me-1"></i>Volver</a>
+</div>
+
+<div class="panel p-3" style="max-width: 46rem;">
+    <p class="text-muted mb-2">{{ check.why }}</p>
+    {% if finding.records %}
+    <div class="diag-records mb-2">{% for r in finding.records %}{% if r.url %}<a href="{{ r.url }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</div>
+    {% endif %}
+
+    {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+
+    {% if options %}
+    <form method="get" class="diag-options mb-2">
+        <fieldset>
+            <legend class="h6">¿Cómo lo resolvemos?</legend>
+            {% for opt in options %}
+            <label>
+                <input type="radio" name="option" value="{{ opt.value }}"{% if opt.value == option %} checked{% endif %}>
+                <span>{{ opt.label }}</span>
+            </label>
+            {% if opt.input == 'number' and opt.value == option %}
+            <label class="ms-4">Conteo físico
+                <input type="text" inputmode="decimal" name="count" value="{{ count }}" class="form-control w-auto" aria-label="Conteo físico">
+            </label>
+            {% endif %}
+            {% endfor %}
+        </fieldset>
+        <button class="btn btn-outline-secondary" type="submit">Ver la vista previa</button>
+    </form>
+    {% endif %}
+
+    {% if preview %}
+    <div class="diag-preview">
+        <strong>Esto va a pasar:</strong>
+        <ul>{% for line in preview.lines %}<li>{{ line }}</li>{% endfor %}</ul>
+    </div>
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="option" value="{{ option|default:'' }}">
+        <input type="hidden" name="count" value="{{ count }}">
+        <input type="hidden" name="confirm" value="1">
+        <label class="form-label" for="fix-reason">Motivo (queda en el historial)</label>
+        <input id="fix-reason" type="text" name="reason" value="{{ reason }}" class="form-control mb-2" required maxlength="300" placeholder="Ej.: conté la mercadería y son 28">
+        <button class="btn btn-primary" type="submit"><i class="bi bi-check2 me-1"></i>Confirmar el arreglo</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

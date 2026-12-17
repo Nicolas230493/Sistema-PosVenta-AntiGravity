@@ -13,6 +13,7 @@ from suppliers.models import Supplier
 
 from .models import Category, PriceLog, Product
 from .signals import can_change_prices, get_current_user, mark_cost_logged, mark_system_price_update, price_change_reason
+from .kardex import record_initial_stock, record_stock_change
 from .sku import SKU_FORMAT_ERROR, is_valid_sku, normalize_sku, save_with_auto_sku
 
 logger = logging.getLogger(__name__)
@@ -204,7 +205,9 @@ def import_product_row(row, allow_price_changes=True):
             raise ValueError(f"SKU '{sku}' no existe y la fila no tiene nombre para crearlo")
         defaults.setdefault('price', Decimal('0.00'))
         # Sin código: el SKU se genera con las siglas de la categoría (R2)
-        return save_with_auto_sku(Product(name=name, sku=sku or None, **defaults)), True, False
+        product = save_with_auto_sku(Product(name=name, sku=sku or None, **defaults))
+        record_initial_stock(product, get_current_user(), 'Stock inicial (importación)')
+        return product, True, False
 
     prices_skipped = False
     if not allow_price_changes:
@@ -216,11 +219,13 @@ def import_product_row(row, allow_price_changes=True):
         product.name = name
     # El SKU de un producto existente nunca se cambia desde la importación
     old_cost = product.cost_price
+    old_stock = product.stock
     for field, value in defaults.items():
         setattr(product, field, value)
     # Importación: flujo del sistema; sin permiso de precios ya se descartaron precio y costo arriba.
     # Un cambio de precio de venta queda en el historial por la señal.
     mark_cost_logged(mark_system_price_update(product)).save()
+    record_stock_change(product, old_stock, get_current_user())
     if product.cost_price != old_cost:
         PriceLog.objects.create(product=product, old_price=old_cost, new_price=product.cost_price,
                                 price_type='COST', reason="Importación de archivo", user=get_current_user())

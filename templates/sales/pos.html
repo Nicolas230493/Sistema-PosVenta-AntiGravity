@@ -58,7 +58,11 @@
         (function () {
             let width = '80';
             try { width = localStorage.getItem('pos_ticket_width') || '80'; } catch (e) { /* sin storage */ }
-            window.open("{% url 'sales:ticket_escpos' pk=last_sale_id %}?width=" + width, "_blank");
+            const ticket = window.open("{% url 'sales:ticket_escpos' pk=last_sale_id %}?width=" + width, "_blank");
+            // SPEC-38 §3.3: si el navegador bloqueó la ventana del ticket, queda en el Centro de diagnóstico
+            if (!ticket && window.ImpulsoErrors) {
+                window.ImpulsoErrors.report('print', 'No se pudo abrir el ticket térmico (ventana emergente bloqueada)');
+            }
         })();
     </script>
 {% endif %}

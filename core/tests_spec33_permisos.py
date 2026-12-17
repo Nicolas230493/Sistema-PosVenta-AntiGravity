@@ -45,6 +45,8 @@ STEP0 = {
     'precios.cambiar': (0, 0), 'precios.listas': (0, 0),
     'informes.bi': (0, 0), 'informes.ganancia': (0, 0), 'informes.fiscales': (0, 1),
     'tesoreria.ver': (0, 0), 'tesoreria.operar': (0, 0),
+    # SPEC-38: Centro de diagnóstico (apagado de fábrica, delegable solo al Encargado)
+    'diagnostico.ver': (0, 0),
 }
 
 

@@ -23,6 +23,8 @@ from django.middleware.csrf import get_token
 from django.templatetags.static import static
 from django.urls import reverse
 from core.models import ActivityLog, ConfiguracionSistema
+from diagnostics.capture import record_exception, record_process_error
+from diagnostics.models import ErrorEvent
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from datetime import timedelta
@@ -280,13 +282,24 @@ def device_status(request):
         return JsonResponse({'ok': False, 'error': 'Datos inválidos.'}, status=400)
     if not DEVICE_ID_RE.match(device_id) or not (0 <= pending <= 100000):
         return JsonResponse({'ok': False, 'error': 'Datos inválidos.'}, status=400)
+    now = timezone.now()
+    previous = PosDevice.objects.filter(device_id=device_id).values('pending_sales', 'pending_since',
+                                                                     'reminder_requested_at').first() or {}
+    # SPEC-38: desde cuándo tiene pendientes; el aviso del Centro se muestra hasta que sincroniza
+    if pending:
+        pending_since = previous.get('pending_since') if previous.get('pending_sales') else now
+        reminder = previous.get('reminder_requested_at')
+    else:
+        pending_since = reminder = None
     PosDevice.objects.update_or_create(device_id=device_id, defaults={
         'pending_sales': pending,
         'user': request.user,
         'label': str(payload.get('label', ''))[:80],
-        'last_seen': timezone.now(),
+        'last_seen': now,
+        'pending_since': pending_since or (now if pending else None),
+        'reminder_requested_at': reminder,
     })
-    return JsonResponse({'ok': True})
+    return JsonResponse({'ok': True, 'sync_reminder': bool(pending and reminder)})
 
 
 @action_required('sell')
@@ -394,11 +407,20 @@ def sync_sales(request):
                 'status': 'created' if created else 'duplicate',
                 'sale_id': sale.id,
             })
+            if created:
+                # SPEC-38 §3.3: ventas marcadas para revisión (SPEC-34/35/37), agrupadas por marca
+                for flag in sale.offline_flags or []:
+                    flag_code = flag.get('code') if isinstance(flag, dict) else str(flag)
+                    record_process_error(ErrorEvent.CAT_SYNC, f"Venta offline marcada para revisión: {flag_code}",
+                                         key=f"marca:{flag_code}", severity=ErrorEvent.SEV_INFO, request=request)
         except SaleError as e:
             results.append({'client_uuid': client_uuid, 'status': 'error', 'error': str(e)})
-        except Exception:
+            record_process_error(ErrorEvent.CAT_SYNC, f"Venta offline rechazada: {e}", key=f"rechazo:{str(e)[:60]}",
+                                 request=request)
+        except Exception as exc:
             # Un fallo inesperado no corta el lote: la venta queda en la cola del equipo para reintentar
             logger.exception("Sincronización offline: error inesperado en la venta %s", client_uuid)
+            record_exception(exc, request=request, category=ErrorEvent.CAT_SYNC)
             results.append({'client_uuid': client_uuid, 'status': 'error',
                             'error': 'Error inesperado del servidor al registrar la venta.'})
 

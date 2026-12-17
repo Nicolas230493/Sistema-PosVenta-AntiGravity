@@ -1,0 +1,170 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Centro de diagnóstico | Impulso Smart{% endblock %}
+{% block page_title %}Centro de diagnóstico{% endblock %}
+
+{% block extra_css %}{% include 'diagnostics/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Centro de diagnóstico</h2>
+        <p>Problemas de datos y errores del sistema, explicados y con qué hacer.</p>
+    </div>
+</div>
+
+<section class="diag-light is-{{ semaphore.level }}" aria-live="polite">
+    <div>
+        <h3><span aria-hidden="true">{{ semaphore.icon }}</span> {{ semaphore.text }}</h3>
+        <div class="meta">
+            Última revisión:
+            {% if last_run %}{{ last_run.finished_at|date:"d/m/Y H:i" }}{% else %}nunca{% endif %}
+            · Versión <span class="num">{{ version }}</span>{% if commit %} ({{ commit }}){% endif %}
+        </div>
+    </div>
+    {% if can_fix %}
+    <form method="post" action="{% url 'diagnostics:run' %}">
+        {% csrf_token %}
+        <button class="btn btn-primary" type="submit"><i class="bi bi-arrow-repeat me-1"></i>Revisar ahora</button>
+    </form>
+    {% endif %}
+</section>
+
+<nav class="diag-tabs" aria-label="Secciones del Centro de diagnóstico">
+    <a href="?tab=problemas" class="{% if tab == 'problemas' %}is-active{% endif %}"{% if tab == 'problemas' %} aria-current="page"{% endif %}>Problemas de datos</a>
+    {% if can_see_errors %}
+    <a href="?tab=errores" class="{% if tab == 'errores' %}is-active{% endif %}"{% if tab == 'errores' %} aria-current="page"{% endif %}>Errores del sistema</a>
+    <a href="?tab=historial" class="{% if tab == 'historial' %}is-active{% endif %}"{% if tab == 'historial' %} aria-current="page"{% endif %}>Historial de arreglos</a>
+    {% endif %}
+</nav>
+
+{% if tab == 'problemas' %}
+    {% for row in failed %}
+    <div class="alert alert-warning">⚠️ {{ row.title }}: {{ row.error }}</div>
+    {% endfor %}
+
+    {% if bulk %}
+    <div class="panel mb-3">
+        <div class="panel-head"><h3 class="section-title mb-0">Arreglos en lote</h3></div>
+        <div class="d-flex flex-wrap gap-2 p-2">
+            {% for item in bulk %}
+            <a class="btn btn-outline-primary" href="{% url 'diagnostics:bulk' item.check.code %}">Arreglar los <span class="num">{{ item.count }}</span>: {{ item.check.title }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% for group in groups %}
+    <section class="diag-area">
+        <h3>{{ group.label }}</h3>
+        {% for card in group.cards %}
+        {% with f=card.finding %}
+        <article class="diag-card sev-{{ f.severity }}">
+            <div class="diag-card-head">
+                <span class="what">{{ f.message }}</span>
+                <span class="chip">{{ card.severity_label }}</span>
+            </div>
+            {% if card.check %}<div class="why"><strong>{{ card.check.title }}.</strong> {{ card.check.why }}</div>{% endif %}
+            <div class="code">{{ f.check_code }} · {{ card.fix_label }}{% if f.status == 'reabierto' %} · reabierto{% endif %}</div>
+            {% if f.records %}
+            <div class="diag-records">
+                {% for r in f.records %}{% if r.url %}<a href="{{ r.url }}">{{ r.label }}</a>{% else %}<span>{{ r.label }}</span>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}
+            </div>
+            {% endif %}
+            <div class="diag-actions">
+                {% if card.can_apply %}
+                <a class="btn btn-primary" href="{% url 'diagnostics:fix' f.pk %}">{% if f.fix_kind == 'auto' %}Arreglar{% else %}Resolver{% endif %}</a>
+                {% endif %}
+                {% for label, link in card.links %}{% if link %}<a class="btn btn-outline-secondary" href="{{ link }}">{{ label }}</a>{% endif %}{% endfor %}
+                {% if card.report %}
+                <button type="button" class="btn btn-outline-secondary" data-copy-target="report-{{ f.pk }}"><i class="bi bi-clipboard me-1"></i>Copiar reporte técnico</button>
+                {% endif %}
+                {% if can_fix %}
+                <details>
+                    <summary>Ignorar</summary>
+                    <form method="post" action="{% url 'diagnostics:ignore' f.pk %}" class="diag-ignore">
+                        {% csrf_token %}
+                        <input type="text" name="reason" class="form-control" required maxlength="300" placeholder='Motivo (ej. "Es mercadería en consignación")' aria-label="Motivo para ignorar">
+                        <button class="btn btn-outline-secondary" type="submit">Ignorar</button>
+                    </form>
+                </details>
+                {% endif %}
+            </div>
+            {% if card.report %}<textarea id="report-{{ f.pk }}" class="visually-hidden" readonly aria-hidden="true" tabindex="-1">{{ card.report }}</textarea>{% endif %}
+        </article>
+        {% endwith %}
+        {% endfor %}
+    </section>
+    {% empty %}
+    <div class="panel p-4 text-center">🟢 No hay problemas abiertos{% if not last_run %}: todavía no se corrió ninguna revisión{% endif %}.</div>
+    {% endfor %}
+
+    {% if ignored %}
+    <details class="mt-3">
+        <summary>Ignorados (<span class="num">{{ ignored|length }}</span>)</summary>
+        <ul class="mt-2">
+            {% for f in ignored %}<li>{{ f.message }} — <em>{{ f.ignored_reason }}</em> ({{ f.ignored_by.username|default:"—" }}, {{ f.ignored_at|date:"d/m/Y" }})</li>{% endfor %}
+        </ul>
+    </details>
+    {% endif %}
+
+{% elif tab == 'errores' %}
+    {% for row in events %}
+    {% with e=row.event %}
+    <article class="diag-card {% if e.status == 'resuelto' %}sev-info{% else %}sev-{{ e.severity }}{% endif %}">
+        <div class="diag-card-head">
+            <span class="what">{{ e.get_category_display }}: {{ e.message|truncatechars:180 }}</span>
+            <span class="chip">{{ e.code }}</span>
+        </div>
+        <div class="why">
+            <span class="num">{{ e.count }}</span> vez/veces · primera {{ e.first_seen|date:"d/m/Y H:i" }} · última {{ e.last_seen|date:"d/m/Y H:i" }}
+            · versión {{ e.version|default:"—" }} · {{ e.get_status_display }}{% if e.resolved_in_version %} en {{ e.resolved_in_version }}{% endif %}
+        </div>
+        {% if e.pages %}<div class="diag-records">Pantallas: {% for p in e.pages %}<span>{{ p }}</span>{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+        {% if can_see_traceback and e.traceback %}
+        <details><summary>Traceback</summary><pre class="diag-trace">{{ e.traceback }}</pre></details>
+        {% endif %}
+        <div class="diag-actions">
+            <button type="button" class="btn btn-outline-secondary" data-copy-target="error-{{ e.pk }}"><i class="bi bi-clipboard me-1"></i>Copiar reporte técnico</button>
+            {% if e.status != 'resuelto' %}
+            <form method="post" action="{% url 'diagnostics:error_resolve' e.pk %}" class="d-flex flex-wrap gap-2">
+                {% csrf_token %}
+                <input type="text" name="version" value="{{ version }}" class="form-control w-auto" aria-label="Resuelto en la versión" maxlength="40">
+                <button class="btn btn-outline-secondary" type="submit">Resuelto en esta versión</button>
+            </form>
+            {% endif %}
+        </div>
+        <textarea id="error-{{ e.pk }}" class="visually-hidden" readonly aria-hidden="true" tabindex="-1">{{ row.report }}</textarea>
+    </article>
+    {% endwith %}
+    {% empty %}
+    <div class="panel p-4 text-center">🟢 No hay errores registrados.</div>
+    {% endfor %}
+
+{% else %}
+    <div class="panel">
+        <div class="table-responsive">
+            <table class="table diag-table mb-0">
+                <thead><tr><th>Cuándo</th><th>Quién</th><th>Problema</th><th>Qué cambió</th><th>Motivo</th></tr></thead>
+                <tbody>
+                {% for log in fixes %}
+                <tr>
+                    <td class="num">{{ log.created_at|date:"d/m/Y H:i" }}</td>
+                    <td>{{ log.user.username|default:log.actor }}</td>
+                    <td><span class="code">{{ log.check_code }}</span></td>
+                    <td>{{ log.action }}<details><summary class="small">Antes y después</summary><pre class="diag-trace">Antes: {{ log.before }}
+Después: {{ log.after }}</pre></details></td>
+                    <td>{{ log.reason }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="5" class="text-center text-muted">Todavía no se aplicó ningún arreglo.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/diagnostico.js' %}"></script>{% endblock %}

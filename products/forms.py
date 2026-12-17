@@ -2,6 +2,7 @@ from decimal import Decimal
 from django import forms
 from .models import Product, InventoryMovement, Category, PriceLog, ADJUSTMENT_REASONS
 from .signals import can_change_prices, mark_cost_logged, price_change_reason
+from .kardex import record_initial_stock
 from .sku import SKU_FORMAT_ERROR, SKU_LOCKED_HELP, duplicate_error, is_valid_sku, normalize_sku, save_with_auto_sku
 
 class CategoryForm(forms.ModelForm):
@@ -100,6 +101,8 @@ class ProductForm(forms.ModelForm):
                 product = super().save(commit=False)
                 save_with_auto_sku(product)
                 self._save_m2m()
+                # SPEC-38: el stock del alta queda en el kardex
+                record_initial_stock(product, self.user)
             else:
                 product = super().save(commit=commit)
 

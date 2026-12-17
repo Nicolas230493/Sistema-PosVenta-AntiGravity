@@ -14,7 +14,8 @@ from .utils import line_of
 LAYER = 4
 ROLES = ('Anónimo', 'Cajero', 'Encargado', 'Administrador')
 
-PUBLIC = {'login', 'logout', 'cuenta_expirada', 'service_worker_root', 'web_manifest', 'sales:service_worker', None}
+# SPEC-38 §6.3: /health/ es público a propósito (monitor externo) y no muestra datos
+PUBLIC = {'login', 'logout', 'cuenta_expirada', 'service_worker_root', 'web_manifest', 'sales:service_worker', 'health', None}
 # Rutas que un Cajero nunca debe ver (SPEC-SEC-23, SPEC-FIN-22, SPEC-FIN-06)
 CASHIER_FORBIDDEN = {
     'finance:treasury_dashboard', 'finance:treasury_movement_create', 'finance:treasury_supplier_payment',

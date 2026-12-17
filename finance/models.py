@@ -192,6 +192,9 @@ class PosDevice(models.Model):
     user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Último usuario")
     pending_sales = models.PositiveIntegerField(default=0, verbose_name="Ventas sin sincronizar")
     last_seen = models.DateTimeField(db_index=True, verbose_name="Último aviso")
+    # SPEC-38: desde cuándo tiene ventas sin sincronizar (caja.offline_pendiente) y aviso pedido desde el Centro
+    pending_since = models.DateTimeField(null=True, blank=True, verbose_name="Con pendientes desde")
+    reminder_requested_at = models.DateTimeField(null=True, blank=True, verbose_name="Aviso de sincronizar pedido")
 
     class Meta:
         verbose_name = "Equipo POS"

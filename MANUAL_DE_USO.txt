@@ -34,6 +34,7 @@ Cómo leer este manual
   21. Instalación técnica y despliegue
   22. Preguntas frecuentes y solución de problemas
   23. Glosario
+  24. Centro de diagnóstico: detectar errores y arreglarlos
 
 
 ======================================================================
@@ -1191,8 +1192,56 @@ BAJA DE UNA CUENTA TÉCNICA (SUPERADMIN) — spec 36
 
 VERIFICACIÓN
   .venv/bin/python manage.py check
-  .venv/bin/python manage.py test        (591 pruebas)
-  .venv/bin/python manage.py audit_system_bugs   (auditor de 5 capas)
+  .venv/bin/python manage.py test        (ver el total en IMPLEMENTADO_SPEC_38.txt)
+  .venv/bin/python manage.py diagnostico   (Centro de diagnóstico, sección 24)
+  .venv/bin/python manage.py audit_system_bugs   (auditor de 5 capas; desde la
+      spec 38 es lo mismo que "diagnostico --solo-auditoria")
+
+CENTRO DE DIAGNÓSTICO DESDE LA CONSOLA — spec 38
+  python manage.py diagnostico                  corre todos los chequeos y muestra un resumen
+  python manage.py diagnostico --json           lo mismo en JSON (para automatizar)
+  python manage.py diagnostico --solo stock.kardex,promo.vencida_activa
+  python manage.py diagnostico --arreglar-seguros             muestra qué arreglaría (solo los ✅)
+  python manage.py diagnostico --arreglar-seguros --confirmar  los aplica (quedan en el historial)
+  python manage.py diagnostico --incluir-pesados   suma la auditoría de código y las pruebas en
+                                                   base temporal (tarda varios minutos)
+  python manage.py diagnostico --solo-auditoria    el viejo audit_system_bugs (mismas opciones)
+  - Código de salida: 0 sin problemas críticos, 1 con críticos. build.sh lo
+    corre al desplegar sin frenar el deploy.
+  - Cada corrida borra los errores registrados que no se repiten hace más de
+    DIAG_RETENTION_DAYS días (90 por defecto).
+
+PROGRAMARLO TODOS LOS DÍAS (06:00)
+  - PythonAnywhere: pestaña "Tasks" → Scheduled tasks → Daily, 06:00 (la hora
+    es UTC: 09:00 UTC = 06:00 de Argentina). Comando:
+      cd ~/impulso && .venv/bin/python manage.py diagnostico
+  - Render: New → Cron Job, mismo repositorio y variables de entorno,
+    Schedule "0 9 * * *" (UTC), Command: python manage.py diagnostico
+  - Linux propio: crontab -e →
+      0 6 * * * cd /ruta/impulso && .venv/bin/python manage.py diagnostico
+  - El backup diario (backup_database) se programa igual; el chequeo
+    sistema.backup avisa si el último correcto tiene más de 26 horas.
+
+MONITOR EXTERNO: /health/
+  - https://tu-dominio/health/ responde {"status": "ok", "db": "ok",
+    "version": "1.0.0"} (200), o 503 si la base no responde. No muestra datos.
+  - Cargarlo en un monitor gratuito (UptimeRobot o similar) para que avise
+    por mail si el sistema se cae.
+
+VARIABLES DE ENTORNO DEL CENTRO DE DIAGNÓSTICO
+  DIAG_RETENTION_DAYS ....... días que se guardan los errores (90).
+  SENTRY_DSN ................ opcional: además los manda a Sentry (instalar
+                              el paquete sentry-sdk). Por defecto, apagado.
+  DIAG_DB_LIMIT_MB .......... límite de la base del hosting en MB: avisa al 80 %.
+  DIAG_DEFAULT_IVA .......... IVA que pone el arreglo de producto.iva (21).
+  BACKUP_DIR ................ carpeta de "Hacer backup ahora" (./backups).
+  DIAG_PRODUCTION ........... True/False: fuerza si es la instalación real
+                              (por defecto: DEBUG sin dominio público = desarrollo).
+  DIAG_DEBUG_PAGE=1 ......... con DEBUG, muestra la página técnica de Django
+                              en vez de la página con código (el error se
+                              registra igual).
+  VERSION (archivo) ......... número de versión visible; el commit sale de
+                              RENDER_GIT_COMMIT, IMPULSO_COMMIT o BUILD_COMMIT.
 
 
 ======================================================================
@@ -1299,6 +1348,22 @@ R: Es intencional (spec 36): la cuenta técnica de soporte no se muestra
    "Cuentas técnicas". Para darla de baja: comando quitar_superadmin
    (sección 21).
 
+P: Me apareció "Algo salió mal" con un código de error E-…
+R: El error ya quedó registrado en el Centro de diagnóstico (spec 38).
+   Anotá el código (ej. E-7F3A) y pasáselo a soporte: con ese código se
+   encuentra el error exacto, cuántas veces pasó y en qué pantalla. El
+   Dueño lo ve en Centro de diagnóstico → Errores del sistema, con el botón
+   "Copiar reporte técnico" para mandarlo al programador.
+
+P: ¿Es seguro el botón "Arreglar" del Centro de diagnóstico?
+R: Sí. Antes de tocar nada muestra "Esto va a pasar: …", pide un motivo y
+   una confirmación, y deja todo en el Historial de arreglos (quién, cuándo,
+   antes y después). Nunca edita ni borra ventas, turnos cerrados, la Caja
+   Grande ni cuentas corrientes: esos problemas solo se reportan. Las
+   correcciones de stock se hacen con un movimiento nuevo "Corrección por
+   diagnóstico". Si los datos cambiaron desde la revisión, no aplica nada y
+   pide revisar de nuevo. Correrlo dos veces no duplica nada.
+
 
 ======================================================================
 23. GLOSARIO
@@ -1316,6 +1381,87 @@ PLU .............. Código del producto en la balanza.
 PWA .............. Aplicación web instalable que funciona sin conexión.
 Rendición ........ Paso del dinero del turno a Caja Grande al cerrar.
 Seña ............. Pago parcial anticipado de un pedido.
+
+======================================================================
+24. CENTRO DE DIAGNÓSTICO: DETECTAR ERRORES Y ARREGLARLOS (spec 38)
+======================================================================
+Menú de usuario → Centro de diagnóstico. Lo ven el Dueño y el Superadmin.
+El Encargado lo ve solo si el Dueño le habilita "Ver el Centro de
+diagnóstico" en Permisos por rol, y entonces ve únicamente los problemas de
+Inventario y Promociones (nunca Dinero ni Sistema) y no puede arreglarlos.
+Los Cajeros no lo ven.
+
+QUÉ HACE
+  1. Guarda los errores en el momento: errores del servidor (la persona ve
+     "Algo salió mal" con un código E-XXXX, nunca detalles técnicos),
+     errores de la pantalla del navegador (incluso sin conexión: se mandan
+     al volver internet), fallas de sincronización offline y enlaces
+     internos rotos. Sin contraseñas, tokens, DNI ni tarjetas.
+  2. Revisa la salud de los datos todos los días (comando programado,
+     sección 21) o cuando tocás "Revisar ahora".
+  3. Muestra cada problema en simple, con su gravedad y qué hacer.
+  4. Arregla lo que es seguro arreglar, con vista previa, motivo y registro.
+
+ARRIBA: EL SEMÁFORO
+  🟢 Todo en orden · 🟠 "3 cosas para revisar" · 🔴 "2 problemas críticos".
+  Al lado, la última revisión y el botón "Revisar ahora". Con un problema
+  crítico, el Dashboard muestra una banda roja "N problemas críticos · Ver".
+
+PESTAÑA "PROBLEMAS DE DATOS"
+  Agrupados por área (Inventario, Caja y ventas, Dinero, Promociones,
+  Fiscal, Datos maestros, Sistema) y ordenados por gravedad:
+  🔴 Crítico · 🟠 Importante · 🟡 Aviso · 🔵 Info.
+  Cada tarjeta dice qué pasa ("La 7Up 1.5 L dice 30 en stock, pero sus
+  movimientos suman 28"), por qué importa, los registros afectados (con
+  enlace) y un botón según el tipo de arreglo:
+    ✅ Arreglar ........ automático y seguro (ej. desactivar una promo
+                         vencida, poner IVA 21 % a un producto sin IVA).
+    🛠 Resolver ........ paso a paso: elegís la opción (ej. "los movimientos
+                         están bien", "el stock está bien" o "conté la
+                         mercadería: son N") y ves la vista previa.
+    👨‍💻 Copiar reporte técnico: el sistema NO lo toca (ventas, Caja Grande,
+                         cuentas corrientes); copia un texto listo para el
+                         programador o el agente, sin datos de clientes.
+  "Ignorar" pide un motivo (ej. "Es mercadería en consignación"): el
+  problema no vuelve a aparecer hasta que cambien esos datos.
+  Si hay varios problemas ✅ del mismo tipo aparece "Arreglar los N", con la
+  vista previa de todos. Con más de 20 registros ofrece hacer un backup
+  antes. Si falla uno, no se aplica ninguno.
+
+PESTAÑA "ERRORES DEL SISTEMA" (Dueño y Superadmin)
+  Cada error agrupado: mensaje, código, cuántas veces, primera y última vez,
+  pantallas afectadas y versión. El Superadmin ve además el detalle técnico
+  (traceback). "Resuelto en esta versión": si vuelve a pasar en una versión
+  posterior, se reabre solo.
+
+PESTAÑA "HISTORIAL DE ARREGLOS"
+  Quién arregló qué, cuándo, antes y después, y el motivo. Cada arreglo
+  también queda en el log de actividad (módulo "Diagnóstico").
+
+LOS CHEQUEOS
+  Inventario: stock distinto del kardex, stock negativo, código de barras o
+  PLU repetido, SKU repetido o fuera de formato, producto sin precio, precio
+  menor o igual al costo, IVA inválido, producto vencido a la venta.
+  Caja y ventas: turno abierto hace más de 24 h, equipo con ventas sin
+  sincronizar hace más de 12 h (botón "Avisar": el equipo muestra un aviso
+  para sincronizar), venta cuyo total no cierra, venta sin productos, turno
+  cerrado sin rendición.
+  Dinero: saldo de Caja Grande distinto del libro mayor, saldo de cliente o
+  proveedor distinto de su cuenta corriente, cliente pasado de su límite.
+  Promociones: vencidas que siguen activas, packs/2x1/combos con productos
+  por kg, promos no combinables superpuestas.
+  Fiscal: aparecen como "No aplica" hasta que el sistema emita factura
+  electrónica.
+  Datos maestros: categorías casi iguales, teléfonos que no sirven para
+  WhatsApp, usuarios sin rol, ningún Superadmin activo.
+  Sistema (solo Superadmin): backup atrasado o fallido ("Hacer backup
+  ahora"), migraciones pendientes, DEBUG en producción, sitio sin https,
+  clave secreta débil, base o disco casi llenos, un error que se repite más
+  de 10 veces en 24 h, y la auditoría técnica (audit_system_bugs).
+
+LA VERSIÓN
+  En el pie del menú de usuario y en el Centro se ve la versión (ej. 1.0.0)
+  y el commit. Cada error guarda en qué versión ocurrió.
 
 ======================================================================
                          Fin del manual

@@ -44,7 +44,12 @@ def run(report):
 
 
 # ---------------------------------------------------------------- ventas
-def check_sale_totals(report):
+def sale_total_issues():
+    """
+    Datos de los controles de ventas (los usan check_sale_totals y los chequeos venta.* de la SPEC-38).
+    Devuelve un dict con: bad_lines [sale_id], mismatch [(sale_id, esperado, total)], empty [sale_id],
+    unpaid [(sale_id, pagado, total)], overpaid_reserved [sale_id], no_method [sale_id], count.
+    """
     from sales.models import Sale, SaleDetail, SalePayment
 
     lines = defaultdict(lambda: ZERO)
@@ -82,6 +87,16 @@ def check_sale_totals(report):
                 no_method.append(sale_id)
         elif status == Sale.STATUS_RESERVED and paid.get(sale_id, ZERO) > total:
             overpaid_reserved.append(sale_id)
+    return {'bad_lines': bad_lines, 'mismatch': mismatch, 'empty': empty, 'unpaid': unpaid,
+            'overpaid_reserved': overpaid_reserved, 'no_method': no_method, 'count': count, 'lines': lines,
+            'paid': paid}
+
+
+def check_sale_totals(report):
+    issues = sale_total_issues()
+    bad_lines, mismatch, empty = issues['bad_lines'], issues['mismatch'], issues['empty']
+    unpaid, overpaid_reserved, no_method, count = (issues['unpaid'], issues['overpaid_reserved'],
+                                                   issues['no_method'], issues['count'])
     report.check(LAYER, 'Renglones vs. total de cada venta', count)
 
     if bad_lines:
@@ -166,6 +181,38 @@ def check_cash_sessions(report):
                    file='finance/views.py', line=_line('finance/views.py', 'def treasury_relief'),
                    fix='Deshabilitar el botón al enviar y/o exigir un token de idempotencia en el POST.')
 
+    altered, missing, wrong, count = shift_close_issues()
+    missing_transfer = [f"Caja #{sid} {cat} (debía rendir ${want})" for sid, cat, want in missing]
+    wrong_transfer = [f"Caja #{sid} {cat}: rindió ${have}, correspondía ${want}" for sid, cat, have, want in wrong]
+    report.check(LAYER, 'Turnos cerrados: esperado congelado y rendición', count)
+
+    if altered:
+        sid, cash, new_cash, dig, new_dig = altered[0]
+        report.add(LAYER, ALTO, 'L1-TURNO-ALTERADO', 'Turnos cerrados cuyo esperado cambió después del cierre',
+                   detail=(f"{len(altered)} turnos: {_sample(a[0] for a in altered)}. Ejemplo Caja #{sid}: "
+                           f"efectivo congelado ${cash} → hoy da ${new_cash}; digital ${dig} → ${new_dig}."),
+                   file='finance/services.py', line=_line('finance/services.py', 'def session_sale_payments'),
+                   reproduce=f"compute_expected(CashSession.objects.get(pk={sid})) vs. expected_cash/expected_digital guardados.",
+                   fix=('Un turno cerrado es inmutable (SPEC-FIX-25): algún movimiento posterior (anulación, cobro de '
+                        'cliente con fecha dentro del turno, venta con cash_session vieja) se sigue contando en él. '
+                        'Si son turnos anteriores a SPEC-FIX-25 la diferencia es histórica.'))
+    if missing_transfer:
+        report.add(LAYER, ALTO, 'L1-RENDICION-FALTA', 'Turnos cerrados sin rendición a Caja Grande',
+                   detail='; '.join(missing_transfer[:SAMPLE]) + (f" (+{len(missing_transfer) - SAMPLE})" if len(missing_transfer) > SAMPLE else ''),
+                   file='finance/treasury.py', line=_line('finance/treasury.py', 'def transfer_session_close'),
+                   fix='El cierre debe rendir efectivo (declarado − fondo) y digital (esperado) en la misma transacción.')
+    if wrong_transfer:
+        report.add(LAYER, ALTO, 'L1-RENDICION-MONTO', 'Rendiciones de turno con monto distinto al cierre',
+                   detail='; '.join(wrong_transfer[:SAMPLE]),
+                   file='finance/treasury.py', line=_line('finance/treasury.py', 'def transfer_session_close'),
+                   fix='Rendición efectivo = declarado − fondo próximo turno; digital = esperado digital.')
+
+
+def shift_close_issues():
+    """Turnos cerrados: esperado alterado, rendición faltante [(id, categoría, monto)] y rendición distinta."""
+    from finance.models import CashSession, TreasuryMovement
+    from finance.services import compute_expected
+
     # Turnos cerrados: el esperado congelado debe seguir dando lo mismo; la rendición debe coincidir
     first_treasury = TreasuryMovement.objects.order_by('date').values_list('date', flat=True).first()
     closes = defaultdict(dict)
@@ -195,39 +242,19 @@ def check_cash_sessions(report):
                                (TreasuryMovement.SHIFT_CLOSE_DIGITAL, want_digital)):
             have = got.get(category)
             if want > 0 and have is None:
-                missing_transfer.append(f"Caja #{session.id} {category} (debía rendir ${want})")
+                missing_transfer.append((session.id, category, want))
             elif have is not None and have != want:
-                wrong_transfer.append(f"Caja #{session.id} {category}: rindió ${have}, correspondía ${want}")
-    report.check(LAYER, 'Turnos cerrados: esperado congelado y rendición', count)
-
-    if altered:
-        sid, cash, new_cash, dig, new_dig = altered[0]
-        report.add(LAYER, ALTO, 'L1-TURNO-ALTERADO', 'Turnos cerrados cuyo esperado cambió después del cierre',
-                   detail=(f"{len(altered)} turnos: {_sample(a[0] for a in altered)}. Ejemplo Caja #{sid}: "
-                           f"efectivo congelado ${cash} → hoy da ${new_cash}; digital ${dig} → ${new_dig}."),
-                   file='finance/services.py', line=_line('finance/services.py', 'def session_sale_payments'),
-                   reproduce=f"compute_expected(CashSession.objects.get(pk={sid})) vs. expected_cash/expected_digital guardados.",
-                   fix=('Un turno cerrado es inmutable (SPEC-FIX-25): algún movimiento posterior (anulación, cobro de '
-                        'cliente con fecha dentro del turno, venta con cash_session vieja) se sigue contando en él. '
-                        'Si son turnos anteriores a SPEC-FIX-25 la diferencia es histórica.'))
-    if missing_transfer:
-        report.add(LAYER, ALTO, 'L1-RENDICION-FALTA', 'Turnos cerrados sin rendición a Caja Grande',
-                   detail='; '.join(missing_transfer[:SAMPLE]) + (f" (+{len(missing_transfer) - SAMPLE})" if len(missing_transfer) > SAMPLE else ''),
-                   file='finance/treasury.py', line=_line('finance/treasury.py', 'def transfer_session_close'),
-                   fix='El cierre debe rendir efectivo (declarado − fondo) y digital (esperado) en la misma transacción.')
-    if wrong_transfer:
-        report.add(LAYER, ALTO, 'L1-RENDICION-MONTO', 'Rendiciones de turno con monto distinto al cierre',
-                   detail='; '.join(wrong_transfer[:SAMPLE]),
-                   file='finance/treasury.py', line=_line('finance/treasury.py', 'def transfer_session_close'),
-                   fix='Rendición efectivo = declarado − fondo próximo turno; digital = esperado digital.')
+                wrong_transfer.append((session.id, category, have, want))
+    return altered, missing_transfer, wrong_transfer, count
 
 
-def check_treasury_ledger(report):
+def treasury_ledger_state():
+    """(cuenta, Σ efectivo, Σ digital, primer corte de la cadena, movimiento que dejó saldo negativo, cantidad)."""
     from finance.models import TreasuryAccount, TreasuryMovement
 
     account = TreasuryAccount.objects.filter(pk=1).first()
     cash = digital = ZERO
-    broken = None
+    broken = negative = None
     count = 0
     for mov in TreasuryMovement.objects.order_by('id').iterator():
         count += 1
@@ -238,12 +265,28 @@ def check_treasury_ledger(report):
             digital += signed
         if broken is None and (cash != _money(mov.cash_balance_after) or digital != _money(mov.digital_balance_after)):
             broken = (mov.id, cash, mov.cash_balance_after, digital, mov.digital_balance_after)
-        if cash < 0 or digital < 0:
-            report.add(LAYER, ALTO, 'L1-TESORERIA-NEGATIVA', 'Caja Grande quedó con saldo negativo',
-                       detail=f"Tras el movimiento #{mov.id}: efectivo ${cash}, digital ${digital}.",
-                       file='finance/treasury.py', line=_line('finance/treasury.py', 'def record_movement'),
-                       fix='record_movement rechaza egresos sin saldo: revisar asientos cargados por fuera del servicio.')
-            break
+        if negative is None and (cash < 0 or digital < 0):
+            negative = (mov.id, cash, digital)
+    return account, cash, digital, broken, negative, count
+
+
+def treasury_balance_drift():
+    """None si el saldo de Caja Grande coincide con su libro mayor; si no, los dos pares de saldos."""
+    account, cash, digital, _broken, _negative, count = treasury_ledger_state()
+    if account and count and (_money(account.cash_balance) != cash or _money(account.digital_balance) != digital):
+        return {'cash_balance': _money(account.cash_balance), 'digital_balance': _money(account.digital_balance),
+                'ledger_cash': cash, 'ledger_digital': digital}
+    return None
+
+
+def check_treasury_ledger(report):
+    account, cash, digital, broken, negative, count = treasury_ledger_state()
+    if negative:
+        mid, neg_cash, neg_digital = negative
+        report.add(LAYER, ALTO, 'L1-TESORERIA-NEGATIVA', 'Caja Grande quedó con saldo negativo',
+                   detail=f"Tras el movimiento #{mid}: efectivo ${neg_cash}, digital ${neg_digital}.",
+                   file='finance/treasury.py', line=_line('finance/treasury.py', 'def record_movement'),
+                   fix='record_movement rechaza egresos sin saldo: revisar asientos cargados por fuera del servicio.')
     report.check(LAYER, 'Libro mayor de Caja Grande', count)
     if broken:
         mid, c, ca, d, da = broken
@@ -257,6 +300,31 @@ def check_treasury_ledger(report):
                            f"Σ movimientos: efectivo ${cash}, digital ${digital}."),
                    file='finance/models.py', line=_line('finance/models.py', 'class TreasuryAccount'),
                    fix='Alguien editó el saldo a mano (admin) o hubo un movimiento fuera de record_movement.')
+
+
+def customer_balance_drift():
+    """[(cliente_id, saldo, saldo de la cuenta corriente)] distintos, y cuántos se revisaron."""
+    from customers.models import CurrentAccount, Customer
+
+    last = {}
+    for customer_id, balance_after in CurrentAccount.objects.order_by('customer_id', 'date', 'id').values_list(
+            'customer_id', 'balance_after'):
+        last[customer_id] = _money(balance_after)
+    drift = [(cid, _money(bal), last[cid]) for cid, bal in Customer.objects.filter(id__in=list(last)).values_list('id', 'balance')
+             if _money(bal) != last[cid]]
+    return drift, len(last)
+
+
+def supplier_balance_drift():
+    """[(proveedor_id, saldo, saldo de la cuenta)] distintos, y cuántos se revisaron."""
+    from suppliers.models import Supplier, SupplierAccountMovement as Mov
+
+    last = {}
+    for supplier_id, balance_after in Mov.objects.order_by('supplier_id', 'date', 'id').values_list('supplier_id', 'balance_after'):
+        last[supplier_id] = _money(balance_after)
+    drift = [(sid, _money(bal), last[sid]) for sid, bal in Supplier.objects.filter(id__in=list(last)).values_list('id', 'balance')
+             if _money(bal) != last[sid]]
+    return drift, len(last)
 
 
 # ---------------------------------------------------------------- clientes
@@ -283,13 +351,8 @@ def check_customers(report):
                    file='sales/services.py', line=_line('sales/services.py', 'def points_earned'),
                    fix='Consumidor Final no acumula puntos ni puede fiar: poner ambos en cero.')
 
-    last = {}
-    for customer_id, balance_after in CurrentAccount.objects.order_by('customer_id', 'date', 'id').values_list(
-            'customer_id', 'balance_after'):
-        last[customer_id] = _money(balance_after)
-    drift = [(cid, bal, last[cid]) for cid, bal in Customer.objects.filter(id__in=list(last)).values_list('id', 'balance')
-             if _money(bal) != last[cid]]
-    report.check(LAYER, 'Saldo de clientes vs. cuenta corriente', len(last))
+    drift, checked = customer_balance_drift()
+    report.check(LAYER, 'Saldo de clientes vs. cuenta corriente', checked)
     if drift:
         cid, bal, led = drift[0]
         report.add(LAYER, MEDIO, 'L1-CC-CLIENTE', 'Saldo del cliente distinto del último movimiento de su cuenta corriente',
@@ -337,12 +400,8 @@ def check_suppliers(report):
                    file='suppliers/services.py',
                    fix='Registrar los pagos a proveedor solo desde su cuenta corriente.')
 
-    last = {}
-    for supplier_id, balance_after in Mov.objects.order_by('supplier_id', 'date', 'id').values_list('supplier_id', 'balance_after'):
-        last[supplier_id] = _money(balance_after)
-    drift = [(sid, bal, last[sid]) for sid, bal in Supplier.objects.filter(id__in=list(last)).values_list('id', 'balance')
-             if _money(bal) != last[sid]]
-    report.check(LAYER, 'Saldo de proveedores vs. cuenta corriente', len(last))
+    drift, checked = supplier_balance_drift()
+    report.check(LAYER, 'Saldo de proveedores vs. cuenta corriente', checked)
     if drift:
         sid, bal, led = drift[0]
         report.add(LAYER, MEDIO, 'L1-CC-PROVEEDOR', 'Saldo del proveedor distinto de su cuenta corriente',

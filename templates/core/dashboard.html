@@ -4,6 +4,13 @@
 
 {% block content %}
 <div class="container-fluid p-0">
+    {% if diag_critical %}
+    <!-- SPEC-38 §5.1: problemas críticos del Centro de diagnóstico -->
+    <a class="alert alert-danger d-flex align-items-center justify-content-between gap-2 mb-3 text-decoration-none" href="{% url 'diagnostics:centro' %}" role="alert">
+        <span><span aria-hidden="true">🔴</span> <strong class="num">{{ diag_critical }}</strong> problema{{ diag_critical|pluralize }} crítico{{ diag_critical|pluralize }} en el Centro de diagnóstico</span>
+        <span class="fw-semibold">Ver <i class="bi bi-arrow-right"></i></span>
+    </a>
+    {% endif %}
     <!-- SPEC-POS-UX-27 §27.4: estado de caja en tiempo real (finance.CashSession) -->
     {% with w=cash_widget %}
     {% if not w.is_open %}

@@ -235,6 +235,9 @@
                         <a class="dropdown-item rounded-2" href="{% url 'configuracion' %}"><i class="bi bi-gear me-2"></i>Configuración</a>
                         <a class="dropdown-item rounded-2" href="{% url 'role_permissions' %}"><i class="bi bi-person-lock me-2"></i>Permisos por rol</a>
                         {% endif %}
+                        {% if diag_can_open %}
+                        <a class="dropdown-item rounded-2" href="{% url 'diagnostics:centro' %}"><i class="bi bi-heart-pulse me-2"></i>Centro de diagnóstico</a>
+                        {% endif %}
                         {% if user.is_staff %}
                         <a class="dropdown-item rounded-2" href="/admin/"><i class="bi bi-database-gear me-2"></i>Administración Django</a>
                         {% endif %}
@@ -244,6 +247,7 @@
                             {% csrf_token %}
                             <button type="submit" class="dropdown-item rounded-2 text-danger-soft"><i class="bi bi-box-arrow-left me-2"></i>Cerrar Sesión</button>
                         </form>
+                        <div class="px-2 pt-2 small text-muted num" title="Versión del sistema">Impulso Smart v{{ app_version }}{% if app_commit %} · {{ app_commit }}{% endif %}</div>
                     </div>
                 </div>
             </div>
@@ -271,7 +275,7 @@
 
         <footer class="app-footer">
             <span>&copy; 2026 Impulso Digital Sgo Todos los Derechos Reservados</span>
-            <span class="fw-semibold">Impulso Smart v1.0</span>
+            <span class="fw-semibold">Impulso Smart v{{ app_version }}</span>
         </footer>
     </div>
 </div>
@@ -299,6 +303,9 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/js/bootstrap.bundle.min.js" integrity="sha384-WyOxWvTyr1QaMPfiPJSv76iReVthorl5uWlFtZPyK0IEB0hGzo9y5Bp9mYanr8Bu" crossorigin="anonymous"></script>
     <script src="{% static 'js/impulso-ui.js' %}"></script>
     {% if user.is_authenticated %}
+    <!-- SPEC-38 §3.2: errores del navegador al Centro de diagnóstico (con cola offline) -->
+    <script nonce="{{ csp_nonce }}">window.IMPULSO_CLIENT_ERROR_URL = "{% url 'diagnostics:client_error' %}"; window.IMPULSO_VERSION = "{{ app_version|escapejs }}";</script>
+    <script src="{% static 'js/client-errors.js' %}"></script>
     <!-- SPEC-PROD-30 §30.3.1: el equipo informa sus ventas offline pendientes -->
     {% if secure_offline_enabled %}
     <script nonce="{{ csp_nonce }}">window.IMPULSO_SECURE_OFFLINE = {operator: {{ request.user.pk|default:"null" }}};</script>

@@ -70,6 +70,7 @@ def category_update(request, pk):
     return render(request, 'products/category_form.html', {'form': form, 'title': 'Editar Categoría'})
 
 from core.models import ActivityLog
+from .kardex import signed_quantity
 from finance.services import net_profit
 
 logger = logging.getLogger(__name__)
@@ -741,15 +742,8 @@ def product_kardex(request, pk):
     kardex_rows = []
     running_balance = Decimal('0.000')
     for m in chronological_movements:
-        if m.movement_type in ('IN', 'PURCHASE_IN', 'SALE_CANCEL_IN', 'AUTO_ADJUST_IN'):
-            running_balance += m.quantity
-        elif m.movement_type in ('OUT',):
-            running_balance -= m.quantity
-        elif m.movement_type == 'ADJ':
-            if m.reference and m.reference.startswith('Ajuste Manual (-'):
-                running_balance -= m.quantity
-            else:
-                running_balance += m.quantity
+        # SPEC-38: mismo signo que el chequeo stock.kardex (ajustes negativos, conteos y correcciones)
+        running_balance += signed_quantity(m.movement_type, m.quantity, m.reference)
 
         kardex_rows.append({
             'movement': m,
@@ -793,8 +787,9 @@ def stock_adjust(request):
                     ref = f"Ajuste Positivo (+{qty})"
                 elif adj_type == 'SUB':
                     prod.stock = max(Decimal('0.000'), old_stock - qty)
-                    mov_qty = qty
-                    ref = f"Ajuste Negativo (-{qty})"
+                    # SPEC-38: si no alcanzaba el stock, el kardex registra lo que realmente se descontó
+                    mov_qty = max(Decimal("0.000"), old_stock - prod.stock)
+                    ref = f"Ajuste Negativo (-{mov_qty})"
 
                 prod.save()
                 InventoryMovement.objects.create(

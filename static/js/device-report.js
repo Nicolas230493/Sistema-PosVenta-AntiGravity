@@ -60,7 +60,31 @@
             keepalive: true,
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
             body: JSON.stringify({ device_id: id, pending: count, label: label() }),
-        }).catch(() => { lastSent.at = 0; /* se reintenta en el próximo conteo */ });
+        }).then((response) => (response.ok ? response.json() : null))
+            .then((data) => { if (data && data.sync_reminder) showReminder(count); })
+            .catch(() => { lastSent.at = 0; /* se reintenta en el próximo conteo */ });
+    }
+
+    // SPEC-38: el Dueño pidió desde el Centro de diagnóstico que este equipo sincronice
+    function showReminder(count) {
+        if (document.getElementById('impulso-sync-reminder')) return;
+        const box = document.createElement('div');
+        box.id = 'impulso-sync-reminder';
+        box.setAttribute('role', 'alert');
+        box.className = 'alert alert-warning d-flex align-items-start gap-2 mb-0';
+        box.style.cssText = 'position:fixed;left:50%;top:1rem;transform:translateX(-50%);z-index:2100;'
+            + 'max-width:min(560px,calc(100vw - 2rem));box-shadow:0 .5rem 1.5rem rgba(0,0,0,.35);';
+        const text = document.createElement('div');
+        text.className = 'flex-grow-1';
+        text.textContent = `Este equipo tiene ${count} venta${count === 1 ? '' : 's'} sin sincronizar. `
+            + 'Conectate a internet y abrí el POS para que se envíen.';
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'btn-close';
+        close.setAttribute('aria-label', 'Cerrar aviso');
+        close.addEventListener('click', () => box.remove());
+        box.append(text, close);
+        document.body.appendChild(box);
     }
 
     window.ImpulsoDevice = { report, deviceId };

@@ -7,6 +7,8 @@ from .access import allows
 from .capabilities import is_owner_or_superadmin
 from .decorators import role_badge
 from .models import ConfiguracionSistema
+from diagnostics import access as diag_access
+from diagnostics.version import get_commit, get_version
 
 DEFAULT_ACCENT = '#0ea5e9'
 HEX_COLOR = re.compile(r'^#[0-9a-fA-F]{6}$')
@@ -53,4 +55,8 @@ def global_config_processor(request):
         'ui_role': SimpleLazyObject(lambda: role_badge(user)) if authenticated else None,
         'ui_cash_session': SimpleLazyObject(_active_session) if authenticated else None,
         'trial_expiration_enabled': settings.ENABLE_TRIAL_EXPIRATION,
+        # SPEC-38 §7: versión visible (pie del menú de usuario)
+        'app_version': get_version(),
+        'app_commit': get_commit(),
+        'diag_can_open': SimpleLazyObject(lambda: diag_access.can_open(user)) if authenticated else False,
     }

@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+
+{% block title %}Arreglo en lote | Impulso Smart{% endblock %}
+{% block page_title %}Centro de diagnóstico{% endblock %}
+
+{% block extra_css %}{% include 'diagnostics/_styles.html' %}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h2>Arreglar los <span class="num">{{ count }}</span>: {{ check.title }}</h2>
+        <p>{{ check.why }} Si falla uno, no se aplica ninguno.</p>
+    </div>
+    <a class="btn btn-outline-secondary" href="{% url 'diagnostics:centro' %}"><i class="bi bi-arrow-left me-1"></i>Volver</a>
+</div>
+
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+
+{% if offer_backup %}
+<div class="alert alert-warning">
+    <strong>Son más de <span class="num">{{ threshold }}</span> registros: antes de seguir, hacé un backup.</strong>
+    <div class="d-flex flex-wrap gap-2 mt-2">
+        {% if can_download_backup %}<a class="btn btn-outline-secondary" href="{% url 'products:download_backup' %}"><i class="bi bi-download me-1"></i>Descargar backup</a>{% endif %}
+        <form method="post" action="{% url 'diagnostics:backup_now' %}">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-hdd me-1"></i>Guardar un backup en el servidor</button>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<div class="diag-preview">
+    <strong>Esto va a pasar:</strong>
+    <ul>{% for finding, lines in items %}{% for line in lines %}<li>{{ line }}</li>{% endfor %}{% endfor %}</ul>
+</div>
+
+<form method="post" class="panel p-3" style="max-width: 46rem;">
+    {% csrf_token %}
+    <input type="hidden" name="confirm" value="1">
+    <label class="form-label" for="bulk-reason">Motivo (queda en el historial de cada arreglo)</label>
+    <input id="bulk-reason" type="text" name="reason" value="{{ reason }}" class="form-control mb-2" required maxlength="300">
+    <button class="btn btn-primary" type="submit"><i class="bi bi-check2-all me-1"></i>Confirmar los <span class="num">{{ count }}</span> arreglos</button>
+</form>
+{% endblock %}

@@ -147,19 +147,32 @@ def sync(request, *, live=False):
                 _grant_receipt(request, sale)
                 request.session['last_sale_id'] = sale.pk
             results.append(item)
+            if item.get('status') in ('CONFLICT', 'REJECTED'):
+                _diag_sync(request, f"Venta offline en {item['status'].lower()}: {item.get('code', '')}", item.get('code', ''))
         except offline.LiveRejected as error:
             offline.audit(request.user, f'Venta en línea rechazada: {error.code}', terminal=terminal.pk if terminal else None,
                           operation=op_id)
             results.append({'operation_id': op_id, 'status': 'REJECTED', 'code': error.code, 'detail': error.detail})
+            _diag_sync(request, f"Venta en línea rechazada: {error.code}", error.code)
         except PermissionDenied as error:
             offline.audit(request.user, str(error), terminal=terminal.pk if terminal else None)
             results.append({'operation_id': op_id, 'status': 'REJECTED', 'code': str(error)})
+            _diag_sync(request, f"Sincronización rechazada: {error}", str(error))
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             results.append({'operation_id': op_id, 'status': 'REJECTED', 'code': 'INVALID_SCHEMA'})
+            _diag_sync(request, 'Sincronización rechazada: INVALID_SCHEMA', 'INVALID_SCHEMA')
         except OperationalError:
             logger.exception('Error temporal de sincronización de POS')
+            _diag_sync(request, 'Error temporal de sincronización (base ocupada)', 'TEMPORARY_ERROR')
             results.append({'operation_id': op_id, 'status': 'RETRY_PENDING', 'code': 'TEMPORARY_ERROR'})
     return JsonResponse({'results': results})
+
+
+def _diag_sync(request, message, code):
+    """SPEC-38 §3.3: las fallas de sincronización quedan en el Centro de diagnóstico, agrupadas por código."""
+    from diagnostics.capture import record_process_error
+    from diagnostics.models import ErrorEvent
+    record_process_error(ErrorEvent.CAT_SYNC, message, key=f"seguro:{code}", request=request)
 
 
 @never_cache

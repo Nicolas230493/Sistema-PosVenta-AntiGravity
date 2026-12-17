@@ -1,0 +1,36 @@
+<style>
+    /* SPEC-38: Centro de diagnóstico (tokens de la Propuesta C) */
+    .diag-light { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-left-width: 6px; border-radius: var(--radius); background: var(--surface); margin-bottom: 1rem; }
+    .diag-light.is-success { border-left-color: var(--ok); }
+    .diag-light.is-warning { border-left-color: var(--warn); }
+    .diag-light.is-danger { border-left-color: var(--danger); }
+    .diag-light h3 { margin: 0; font-size: 1.25rem; }
+    .diag-light .meta { color: var(--text-muted); font-size: .88rem; }
+    .diag-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+    .diag-tabs a { display: inline-flex; align-items: center; gap: .4rem; min-height: var(--touch); padding: .4rem .9rem; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text); text-decoration: none; background: var(--surface); }
+    .diag-tabs a.is-active { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+    .diag-area { margin-bottom: 1.25rem; }
+    .diag-area h3 { font-size: 1.05rem; margin-bottom: .5rem; }
+    .diag-card { display: flex; flex-direction: column; gap: .45rem; padding: .9rem 1rem; border: 1px solid var(--line); border-left-width: 4px; border-radius: var(--radius); background: var(--surface); margin-bottom: .6rem; }
+    .diag-card.sev-critico { border-left-color: var(--danger); }
+    .diag-card.sev-importante { border-left-color: var(--warn); }
+    .diag-card.sev-aviso { border-left-color: #eab308; }
+    .diag-card.sev-info { border-left-color: var(--accent); }
+    .diag-card-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; justify-content: space-between; }
+    .diag-card .what { font-weight: 600; overflow-wrap: anywhere; }
+    .diag-card .why { color: var(--text-muted); font-size: .9rem; }
+    .diag-card .code { font-family: var(--font-mono, monospace); font-size: .8rem; color: var(--text-muted); }
+    .diag-records { display: flex; flex-wrap: wrap; gap: .35rem; font-size: .88rem; }
+    .diag-actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-start; }
+    .diag-actions .btn { min-height: var(--touch); display: inline-flex; align-items: center; }
+    .diag-actions details { flex: 1 1 18rem; }
+    .diag-actions summary { min-height: var(--touch); display: inline-flex; align-items: center; cursor: pointer; padding: 0 .75rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+    .diag-ignore { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+    .diag-ignore input { flex: 1 1 14rem; min-height: var(--touch); }
+    .diag-report { width: 100%; min-height: 9rem; font-family: var(--font-mono, monospace); font-size: .8rem; }
+    .diag-trace { max-height: 20rem; overflow: auto; font-size: .78rem; white-space: pre-wrap; background: var(--app-bg); padding: .6rem; border-radius: var(--radius-sm); }
+    .diag-preview { padding: .9rem 1rem; border: 1px dashed var(--accent); border-radius: var(--radius); background: var(--accent-soft); margin: .75rem 0; }
+    .diag-preview ul { margin: 0; padding-left: 1.2rem; }
+    .diag-options label { display: flex; gap: .6rem; align-items: center; min-height: var(--touch); padding: .3rem .6rem; border: 1px solid var(--line); border-radius: var(--radius-sm); margin-bottom: .4rem; cursor: pointer; }
+    .diag-table td, .diag-table th { vertical-align: top; }
+</style>

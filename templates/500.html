@@ -1,10 +1,11 @@
 {% extends 'base.html' %}
-{% block page_title %}Error del servidor{% endblock %}
+{% block page_title %}Algo salió mal{% endblock %}
 {% block content %}
 <div class="panel confirm-panel">
     <div class="confirm-icon is-danger"><i class="bi bi-exclamation-octagon"></i></div>
-    <h2>Error interno del servidor</h2>
-    <p>Ocurrió un error inesperado y quedó registrado. Volvé al inicio e intentá de nuevo; si se repite, avisale al administrador.</p>
+    <h2>Algo salió mal</h2>
+    <p>Ya quedó registrado.{% if error_code %} Si llamás a soporte, decí el código <strong class="num">{{ error_code }}</strong>.{% endif %}</p>
+    <p>Volvé al inicio e intentá de nuevo.</p>
     <div class="confirm-actions">
         <a href="/" class="btn btn-primary"><i class="bi bi-house me-2"></i>Volver al inicio</a>
     </div>

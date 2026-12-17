@@ -325,6 +325,14 @@ def dashboard_view(request):
         }
     }
 
+    # SPEC-38 §5.1: banda con los problemas críticos del Centro de diagnóstico (Dueño y Superadmin)
+    if is_owner_or_superadmin(request.user):
+        from diagnostics import access as diag_access
+        from diagnostics.models import Finding
+        context['diag_critical'] = Finding.objects.filter(
+            status__in=Finding.VISIBLE_STATUSES, severity='critico',
+            area__in=diag_access.visible_areas(request.user)).count()
+
     return render(request, 'core/dashboard.html', context)
 
 

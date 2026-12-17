@@ -5,6 +5,7 @@ from django.conf.urls.static import static
 from django.templatetags.static import static as static_url
 from django.views.generic import RedirectView
 from sales import views as sales_views
+from diagnostics import views as diagnostics_views
 
 
 class FaviconView(RedirectView):
@@ -31,7 +32,13 @@ urlpatterns = [
     path('customers/', include('customers.urls')),
     path('finance/', include('finance.urls')),
     path('users/', include('users.urls')),
+    # SPEC-38: Centro de diagnóstico, errores del navegador y /health/
+    path('', include('diagnostics.urls')),
+    path('health/', diagnostics_views.health, name='health'),
 ]
+
+# SPEC-38 §3.1: página de error con código (errores fuera de las vistas, con DEBUG=False)
+handler500 = 'diagnostics.views.server_error'
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

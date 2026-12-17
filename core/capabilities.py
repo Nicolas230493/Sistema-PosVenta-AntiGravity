@@ -152,6 +152,10 @@ CATALOG = (
     Capability('tesoreria.operar', 'Movimientos en Caja Grande', 'Registrar ingresos, egresos y pagos desde la Caja Grande.',
                'Tesorería', False, False, delegable_a=E, sensible=True, requires=('tesoreria.ver',),
                risk='podrá mover dinero de la Caja Grande.'),
+    # SPEC-38: Centro de diagnóstico (el Encargado ve solo Inventario y Promociones, sin arreglar)
+    Capability('diagnostico.ver', 'Ver el Centro de diagnóstico',
+               'Problemas de Inventario y Promociones detectados por el sistema (sin Dinero ni Sistema).',
+               'Diagnóstico', False, False, delegable_a=E),
 )
 
 CATALOG_BY_CODE = {cap.code: cap for cap in CATALOG}
